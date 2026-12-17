@@ -125,12 +125,17 @@ dependencies = [
 [[package]]
 name = "esbuild_go_url"
 version = "0.0.0"
+dependencies = [
+ "esbuild_go_std",
+]
 
 [[package]]
 name = "esbuild_helpers"
 version = "0.0.0"
 dependencies = [
+ "esbuild_fs",
  "esbuild_go_std",
+ "esbuild_go_url",
  "esbuild_logger",
  "memchr",
 ]

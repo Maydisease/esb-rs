@@ -55,6 +55,8 @@ fn decode_wtf8(text: &[u8]) -> String {
 fn matches_go() {
     let golden = include_str!("golden/helpers.tsv");
     let mut counts: HashMap<&str, usize> = HashMap::new();
+    let unix = fs::mock_fs(Vec::<(String, Vec<u8>)>::new(), fs::MockUnix, "/work");
+    let windows = fs::mock_fs(Vec::<(String, Vec<u8>)>::new(), fs::MockWindows, "C:\\work");
 
     for (line_index, line) in golden.lines().enumerate() {
         let context = format!("golden line {}", line_index + 1);
@@ -62,6 +64,26 @@ fn matches_go() {
         *counts.entry(f[0]).or_default() += 1;
 
         match f[0] {
+            "filepath" | "fileurl" => {
+                let input = unhex(f[1]);
+                let url = if f[0] == "filepath" {
+                    helpers::file_url_from_file_path(&input)
+                } else {
+                    go_url::parse(&input).unwrap()
+                };
+                assert_eq!(helpers::is_file_url(&url), f[6] == "1", "{context}");
+                assert_eq!(url.path, unhex(f[2]), "{context}");
+                assert_eq!(url.string(), unhex(f[3]), "{context}");
+                for (fs, field) in [(&unix, f[4]), (&windows, f[5])] {
+                    let path = unhex(field);
+                    assert_eq!(helpers::file_path_from_file_url_bytes(fs.as_ref(), &url), path, "{context}");
+                    assert_eq!(
+                        helpers::file_path_from_file_url(fs.as_ref(), &url),
+                        String::from_utf8_lossy(&path),
+                        "{context}"
+                    );
+                }
+            }
             "quote" => {
                 let text = unhex(f[1]);
                 let ascii_only = f[2] == "1";
@@ -237,6 +259,8 @@ fn matches_go() {
 
     // Make sure the data wasn't accidentally truncated
     for (kind, minimum) in [
+        ("filepath", 154),
+        ("fileurl", 578),
         ("quote", 3000),
         ("utf16", 2000),
         ("utf16raw", 2000),

@@ -250,4 +250,6 @@ func main() {
 		}
 		emit("bitset", fmt.Sprint(count), strings.Join(set, ","), strings.Join(has, ""), h(a.String()))
 	}
+
+	fileURLCases()
 }
