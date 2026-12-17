@@ -325,4 +325,7 @@ func TestZZOracle(t *testing.T) {
 			emitContextError(texts, false)
 		}
 	}
+
+	// 5. Option validation, conversion, summary, formatting, metafile, stripDirPrefix
+	emitValidateOracle(emit)
 }
