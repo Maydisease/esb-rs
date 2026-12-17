@@ -176,6 +176,12 @@ dependencies = [
 [[package]]
 name = "esbuild_renamer"
 version = "0.0.0"
+dependencies = [
+ "esbuild_ast",
+ "esbuild_go_std",
+ "esbuild_js_ast",
+ "esbuild_js_lexer",
+]
 
 [[package]]
 name = "esbuild_runtime"
