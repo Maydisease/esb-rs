@@ -170,6 +170,7 @@ dependencies = [
  "esbuild_css_ast",
  "esbuild_css_lexer",
  "esbuild_go_std",
+ "esbuild_helpers",
  "esbuild_logger",
  "esbuild_test",
 ]

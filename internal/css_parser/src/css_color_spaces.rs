@@ -6,7 +6,7 @@
 // Note: Go explicitly rounds after each F64 operation, including in matrix
 // products and interpolation. Do not fuse them with mul_add. The elementary
 // functions themselves use the arm64 operations in go_std::math.
-pub(crate) use crate::seam_color::float::*;
+pub(crate) use helpers::{lerp, max2, max3, min2, min3, new_f64, F64};
 
 // Reference: https://drafts.csswg.org/css-color/#color-conversion-code
 

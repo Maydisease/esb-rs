@@ -18,7 +18,6 @@ import (
 	"github.com/evanw/esbuild/internal/compat"
 	"github.com/evanw/esbuild/internal/config"
 	"github.com/evanw/esbuild/internal/css_ast"
-	"github.com/evanw/esbuild/internal/css_lexer"
 	"github.com/evanw/esbuild/internal/logger"
 	"github.com/evanw/esbuild/internal/test"
 )
@@ -33,12 +32,15 @@ type oracleCase struct {
 }
 
 const (
-	flagMinifySyntax      uint32 = 1 << 0
-	flagMinifyWhitespace  uint32 = 1 << 1
-	flagMinifyIdentifiers uint32 = 1 << 2
-	flagCompatNesting     uint32 = 1 << 3
-	flagCompatMediaRange  uint32 = 1 << 4
-	flagCompatIsPseudo    uint32 = 1 << 5
+	flagMinifySyntax        uint32 = 1 << 0
+	flagMinifyWhitespace    uint32 = 1 << 1
+	flagMinifyIdentifiers   uint32 = 1 << 2
+	flagCompatNesting       uint32 = 1 << 3
+	flagCompatMediaRange    uint32 = 1 << 4
+	flagCompatIsPseudo      uint32 = 1 << 5
+	flagCompatInsetProperty uint32 = 1 << 6
+	flagAllPrefixes         uint32 = 1 << 7
+	flagCustomMozWidth      uint32 = 1 << 8
 )
 
 func optionsFromFlags(loader config.Loader, flags uint32, targetEnv string) Options {
@@ -52,12 +54,35 @@ func optionsFromFlags(loader config.Loader, flags uint32, targetEnv string) Opti
 	if (flags & flagCompatIsPseudo) != 0 {
 		unsupported |= compat.IsPseudoClass
 	}
+	if (flags & flagCompatInsetProperty) != 0 {
+		unsupported |= compat.InsetProperty
+	}
+	var prefixData map[css_ast.D]compat.CSSPrefix
+	if (flags & flagAllPrefixes) != 0 {
+		prefixData = compat.CSSPrefixData(map[compat.Engine]compat.Semver{
+			compat.Chrome:  {Parts: []int{0}},
+			compat.Edge:    {Parts: []int{0}},
+			compat.Firefox: {Parts: []int{0}},
+			compat.IE:      {Parts: []int{0}},
+			compat.IOS:     {Parts: []int{0}},
+			compat.Opera:   {Parts: []int{0}},
+			compat.Safari:  {Parts: []int{0}},
+		})
+	}
+	if (flags & flagCustomMozWidth) != 0 {
+		if prefixData == nil {
+			prefixData = make(map[css_ast.D]compat.CSSPrefix)
+		}
+		prefixData[css_ast.DWidth] = compat.WebkitPrefix | compat.MozPrefix
+		prefixData[css_ast.DHeight] = compat.MozPrefix
+	}
 	return OptionsFromConfig(loader, &config.Options{
 		MinifySyntax:           (flags & flagMinifySyntax) != 0,
 		MinifyWhitespace:       (flags & flagMinifyWhitespace) != 0,
 		MinifyIdentifiers:      (flags & flagMinifyIdentifiers) != 0,
 		UnsupportedCSSFeatures: unsupported,
 		OriginalTargetEnv:      targetEnv,
+		CSSPrefixData:          prefixData,
 	})
 }
 
@@ -422,6 +447,44 @@ func (s *serializer) layers(ls [][]string) {
 	}
 }
 
+func (s *serializer) composes(m map[esast.Ref]*css_ast.Composes) {
+	refs := make([]esast.Ref, 0, len(m))
+	for r := range m {
+		refs = append(refs, r)
+	}
+	sort.Slice(refs, func(i, j int) bool {
+		if refs[i].SourceIndex != refs[j].SourceIndex {
+			return refs[i].SourceIndex < refs[j].SourceIndex
+		}
+		return refs[i].InnerIndex < refs[j].InnerIndex
+	})
+	s.num(int64(len(refs)))
+	for _, r := range refs {
+		s.ref(r)
+		c := m[r]
+		s.num(int64(len(c.Names)))
+		for _, name := range c.Names {
+			s.locRef(name)
+		}
+		s.num(int64(len(c.ImportedNames)))
+		for _, imp := range c.ImportedNames {
+			s.str(imp.Alias)
+			s.loc(imp.AliasLoc)
+			s.unum(uint64(imp.ImportRecordIndex))
+		}
+		props := make([]string, 0, len(c.Properties))
+		for k := range c.Properties {
+			props = append(props, k)
+		}
+		sort.Strings(props)
+		s.num(int64(len(props)))
+		for _, k := range props {
+			s.str(k)
+			s.loc(c.Properties[k])
+		}
+	}
+}
+
 func serializeAST(tree css_ast.AST) string {
 	var s serializer
 	s.rules(tree.Rules)
@@ -449,6 +512,8 @@ func serializeAST(tree css_ast.AST) string {
 	// Scopes
 	s.scope(tree.LocalScope)
 	s.scope(tree.GlobalScope)
+	// Composes
+	s.composes(tree.Composes)
 	// Layers
 	s.layers(tree.LayersPreImport)
 	s.layers(tree.LayersPostImport)
@@ -481,99 +546,10 @@ func serializeLogs(msgs []logger.Msg) string {
 	return sb.String()
 }
 
-// Detect whether an input under the given options reaches any function in decls_seam.rs.
+// Detect whether an input under the given options reaches any function in seam_decls.rs
+// (colors and gradients).
 func reachesSeam(input string, loader config.Loader, flags uint32) bool {
-	// Quick lexical scan for seam triggers
-	log := logger.NewDeferLog(logger.DeferLogNoVerboseOrDebug, nil)
-	res := css_lexer.Tokenize(log, test.SourceForTest(input), css_lexer.Options{})
-	minifySyntax := (flags & flagMinifySyntax) != 0
-
-	for i, tok := range res.Tokens {
-		if tok.Kind == css_lexer.TAtKeyword {
-			at := strings.ToLower(tok.DecodedText(input))
-			if at == "keyframes" || at == "-webkit-keyframes" || at == "-moz-keyframes" || at == "-ms-keyframes" || at == "-o-keyframes" {
-				// Look ahead for the keyframes name
-				j := i + 1
-				for j < len(res.Tokens) && res.Tokens[j].Kind == css_lexer.TWhitespace {
-					j++
-				}
-				if j < len(res.Tokens) && (res.Tokens[j].Kind == css_lexer.TIdent || res.Tokens[j].Kind == css_lexer.TString) {
-					if isInvalidAnimationName(res.Tokens[j].DecodedText(input)) {
-						return true
-					}
-				}
-			}
-		}
-		if minifySyntax && tok.Kind == css_lexer.TFunction && strings.EqualFold(tok.DecodedText(input), "calc") {
-			return true
-		}
-		if tok.Kind == css_lexer.TFunction {
-			fn := strings.ToLower(tok.DecodedText(input))
-			if strings.HasSuffix(fn, "-gradient") {
-				return true
-			}
-		}
-		if tok.Kind == css_lexer.TIdent {
-			lower := strings.ToLower(tok.DecodedText(input))
-			// Check if followed by colon (declaration key)
-			j := i + 1
-			for j < len(res.Tokens) && res.Tokens[j].Kind == css_lexer.TWhitespace {
-				j++
-			}
-			if j < len(res.Tokens) && res.Tokens[j].Kind == css_lexer.TColon {
-				d := css_ast.KnownDeclarations[lower]
-				switch d {
-				case css_ast.DComposes:
-					if loader != config.LoaderCSS {
-						return true
-					}
-				case css_ast.DContainer, css_ast.DContainerName,
-					css_ast.DAnimation, css_ast.DAnimationName,
-					css_ast.DListStyle, css_ast.DListStyleType,
-					css_ast.DBoxShadow:
-					return true
-				case css_ast.DBackground,
-					css_ast.DBackgroundColor, css_ast.DBorderBlockEndColor, css_ast.DBorderBlockStartColor,
-					css_ast.DBorderBottomColor, css_ast.DBorderColor, css_ast.DBorderInlineEndColor,
-					css_ast.DBorderInlineStartColor, css_ast.DBorderLeftColor, css_ast.DBorderRightColor,
-					css_ast.DBorderTopColor, css_ast.DCaretColor, css_ast.DColor, css_ast.DColumnRuleColor,
-					css_ast.DFill, css_ast.DFloodColor, css_ast.DLightingColor, css_ast.DOutlineColor,
-					css_ast.DStopColor, css_ast.DStroke, css_ast.DTextDecorationColor, css_ast.DTextEmphasisColor,
-					css_ast.DTransform, css_ast.DFont, css_ast.DFontFamily, css_ast.DFontWeight,
-					css_ast.DMargin, css_ast.DMarginTop, css_ast.DMarginRight, css_ast.DMarginBottom, css_ast.DMarginLeft,
-					css_ast.DPadding, css_ast.DPaddingTop, css_ast.DPaddingRight, css_ast.DPaddingBottom, css_ast.DPaddingLeft,
-					css_ast.DInset, css_ast.DTop, css_ast.DRight, css_ast.DBottom, css_ast.DLeft,
-					css_ast.DBorderRadius, css_ast.DBorderTopLeftRadius, css_ast.DBorderTopRightRadius,
-					css_ast.DBorderBottomRightRadius, css_ast.DBorderBottomLeftRadius:
-					if minifySyntax {
-						// In minifySyntax mode, skip declarations handled by css_decls.go unless
-						// it's the harmless "color: red" / "color: green" used across core tests.
-						if d == css_ast.DColor {
-							k := j + 1
-							for k < len(res.Tokens) && res.Tokens[k].Kind == css_lexer.TWhitespace {
-								k++
-							}
-							if k < len(res.Tokens) && res.Tokens[k].Kind == css_lexer.TIdent {
-								val := res.Tokens[k].DecodedText(input)
-								if val == "red" || val == "green" {
-									// Check next non-whitespace token is ; or } or EOF
-									m := k + 1
-									for m < len(res.Tokens) && res.Tokens[m].Kind == css_lexer.TWhitespace {
-										m++
-									}
-									if m >= len(res.Tokens) || res.Tokens[m].Kind == css_lexer.TSemicolon || res.Tokens[m].Kind == css_lexer.TCloseBrace {
-										continue
-									}
-								}
-							}
-						}
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
+	return reachesColorSeam(input, loader, flags)
 }
 
 // Extract string literals from constant expressions in css_parser_test.go.
@@ -610,6 +586,8 @@ func evalFeatureExpr(e goast.Expr) (uint32, bool) {
 			return flagCompatMediaRange, true
 		case "IsPseudoClass":
 			return flagCompatIsPseudo, true
+		case "InsetProperty":
+			return flagCompatInsetProperty, true
 		default:
 			return 0, true
 		}
@@ -664,15 +642,18 @@ func extractCorpusFromGoTests(t *testing.T) []oracleCase {
 		case "expectPrintedMangleMinify":
 			argIdx = 1
 			flags = flagMinifySyntax | flagMinifyWhitespace
+		case "expectPrintedWithAllPrefixes":
+			argIdx = 1
+			flags = flagAllPrefixes
 		case "expectPrintedLower":
 			argIdx = 1
-			flags = flagCompatNesting | flagCompatMediaRange | flagCompatIsPseudo
+			flags = flagCompatNesting | flagCompatMediaRange | flagCompatIsPseudo | flagCompatInsetProperty
 		case "expectPrintedLowerMangle":
 			argIdx = 1
-			flags = flagMinifySyntax | flagCompatNesting | flagCompatMediaRange | flagCompatIsPseudo
+			flags = flagMinifySyntax | flagCompatNesting | flagCompatMediaRange | flagCompatIsPseudo | flagCompatInsetProperty
 		case "expectPrintedLowerMinify":
 			argIdx = 1
-			flags = flagMinifyWhitespace | flagCompatNesting | flagCompatMediaRange | flagCompatIsPseudo
+			flags = flagMinifyWhitespace | flagCompatNesting | flagCompatMediaRange | flagCompatIsPseudo | flagCompatInsetProperty
 		case "expectPrintedLowerUnsupported":
 			if len(call.Args) < 3 {
 				return true
@@ -698,12 +679,10 @@ func extractCorpusFromGoTests(t *testing.T) []oracleCase {
 		if !utf8.ValidString(input) {
 			return true
 		}
-		if reachesSeam(input, loader, flags) {
-			// Still test the input under default non-seam options if that doesn't reach the seam
-			if flags != 0 && !reachesSeam(input, config.LoaderCSS, 0) {
-				cases = append(cases, oracleCase{input: input, loader: config.LoaderCSS, flags: 0})
-			}
-			return true
+		// Mark color/gradient seam cases in the TSV instead of dropping them,
+		// while still testing the non-seam version if default options don't hit the seam.
+		if reachesSeam(input, loader, flags) && flags != 0 && !reachesSeam(input, config.LoaderCSS, 0) {
+			cases = append(cases, oracleCase{input: input, loader: config.LoaderCSS, flags: 0})
 		}
 		cases = append(cases, oracleCase{input: input, loader: loader, flags: flags})
 		return true
@@ -1199,6 +1178,7 @@ func TestZZOracle(t *testing.T) {
 	w := bufio.NewWriter(f)
 
 	all := append(extractCorpusFromGoTests(t), generatedCases()...)
+	all = append(all, declsCases()...)
 
 	// Deduplicate identical (input, loader, flags, targetEnv) cases while preserving order
 	type key struct {
@@ -1220,13 +1200,18 @@ func TestZZOracle(t *testing.T) {
 		tree := Parse(log, test.SourceForTest(c.input), opts)
 		msgs := log.Done()
 
-		fmt.Fprintf(w, "parse\t%s\t%d\t%d\t%s\t%s\t%s\n",
+		colorSeam := 0
+		if reachesColorSeam(c.input, c.loader, c.flags) {
+			colorSeam = 1
+		}
+		fmt.Fprintf(w, "parse\t%s\t%d\t%d\t%s\t%s\t%s\t%d\n",
 			hex.EncodeToString([]byte(c.input)),
 			loaderNum(c.loader),
 			c.flags,
 			hex.EncodeToString([]byte(c.targetEnv)),
 			serializeAST(tree),
 			hex.EncodeToString([]byte(serializeLogs(msgs))),
+			colorSeam,
 		)
 	}
 

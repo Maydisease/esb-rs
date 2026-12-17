@@ -39,8 +39,9 @@ use logger::{
     MSG_ID_CSS_UNSUPPORTED_AT_NAMESPACE, MSG_ID_CSS_UNSUPPORTED_CSS_PROPERTY,
 };
 
+use crate::css_decls_animation::is_invalid_animation_name;
+use crate::css_decls_composes::ComposesContext;
 use crate::css_parser_selector::ParseSelectorOpts;
-use crate::decls_seam::{is_invalid_animation_name, ComposesContext};
 
 pub(crate) struct Parser<'a, 's> {
     pub(crate) alloc: Alloc<'a>,
@@ -76,7 +77,6 @@ pub(crate) struct Parser<'a, 's> {
 
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Options {
-    #[allow(dead_code)] // Used by css_decls.go (ported in a later task)
     pub(crate) css_prefix_data: HashMap<D, CSSPrefix>,
     pub(crate) original_target_env: String,
     pub(crate) unsupported_css_features: CSSFeature,
@@ -2881,7 +2881,7 @@ fn is_safe_selectors(complex_selectors: &[ComplexSelector<'_>]) -> bool {
     true
 }
 
-fn shift_dot<'a>(alloc: Alloc<'a>, mut text: &[u8], dot_offset: isize) -> Option<&'a [u8]> {
+pub(crate) fn shift_dot<'a>(alloc: Alloc<'a>, mut text: &[u8], dot_offset: isize) -> Option<&'a [u8]> {
     // This doesn't handle numbers with exponents
     if text.contains(&b'e') || text.contains(&b'E') {
         return None;

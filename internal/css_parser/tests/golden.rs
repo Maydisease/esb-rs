@@ -5,11 +5,14 @@ use std::fmt::Write as _;
 
 use arena::Arena;
 use ast::{LocRef, Ref, SymbolMap};
-use compat::{CSSFeature, IS_PSEUDO_CLASS, MEDIA_RANGE, MOZ_PREFIX, NESTING, WEBKIT_PREFIX};
+use compat::{
+    css_prefix_data, CSSFeature, Chrome, Edge, Firefox, Opera, Safari, Semver, IE, INSET_PROPERTY, IOS,
+    IS_PSEUDO_CLASS, MEDIA_RANGE, MOZ_PREFIX, NESTING, WEBKIT_PREFIX,
+};
 use config::{LoaderCSS, LoaderGlobalCSS, LoaderLocalCSS};
 use css_ast::{
-    ComplexSelector, CompoundSelector, DAppearance, DUserSelect, ImportConditions, MediaQuery, NameToken,
-    NamespacedName, NthIndex, Rule, SubclassSelector, Token, MQ, R, SS,
+    ComplexSelector, Composes, CompoundSelector, DAppearance, DHeight, DUserSelect, DWidth, ImportConditions,
+    MediaQuery, NameToken, NamespacedName, NthIndex, Rule, SubclassSelector, Token, MQ, R, SS,
 };
 use esbuild_css_parser::{make_dead_rule_mangler, options_from_config, parse, Options};
 use go_std::strconv;
@@ -23,6 +26,9 @@ const FLAG_MINIFY_IDENTIFIERS: u32 = 1 << 2;
 const FLAG_COMPAT_NESTING: u32 = 1 << 3;
 const FLAG_COMPAT_MEDIA_RANGE: u32 = 1 << 4;
 const FLAG_COMPAT_IS_PSEUDO: u32 = 1 << 5;
+const FLAG_COMPAT_INSET_PROPERTY: u32 = 1 << 6;
+const FLAG_ALL_PREFIXES: u32 = 1 << 7;
+const FLAG_CUSTOM_MOZ_WIDTH: u32 = 1 << 8;
 
 fn unhex(s: &str) -> Vec<u8> {
     assert_eq!(s.len() % 2, 0);
@@ -48,12 +54,30 @@ fn options_from_flags(loader: config::Loader, flags: u32, target_env: String) ->
     if (flags & FLAG_COMPAT_IS_PSEUDO) != 0 {
         unsupported_css_features |= IS_PSEUDO_CLASS;
     }
+    if (flags & FLAG_COMPAT_INSET_PROPERTY) != 0 {
+        unsupported_css_features |= INSET_PROPERTY;
+    }
+    let mut prefix_data = if (flags & FLAG_ALL_PREFIXES) != 0 {
+        css_prefix_data(
+            &[Chrome, Edge, Firefox, IE, IOS, Opera, Safari]
+                .into_iter()
+                .map(|e| (e, Semver { parts: vec![0], ..Default::default() }))
+                .collect(),
+        )
+    } else {
+        std::collections::HashMap::new()
+    };
+    if (flags & FLAG_CUSTOM_MOZ_WIDTH) != 0 {
+        prefix_data.insert(DWidth, WEBKIT_PREFIX | MOZ_PREFIX);
+        prefix_data.insert(DHeight, MOZ_PREFIX);
+    }
     let opts = config::Options {
         minify_syntax: (flags & FLAG_MINIFY_SYNTAX) != 0,
         minify_whitespace: (flags & FLAG_MINIFY_WHITESPACE) != 0,
         minify_identifiers: (flags & FLAG_MINIFY_IDENTIFIERS) != 0,
         unsupported_css_features,
         original_target_env: target_env,
+        css_prefix_data: prefix_data,
         ..Default::default()
     };
     options_from_config(loader, &opts)
@@ -429,6 +453,33 @@ impl Serializer {
             }
         }
     }
+
+    fn composes(&mut self, m: &std::collections::HashMap<Ref, Composes<'_>>) {
+        let mut refs: Vec<Ref> = m.keys().copied().collect();
+        refs.sort_unstable_by_key(|r| (r.source_index, r.inner_index));
+        self.num(refs.len() as i64);
+        for r in refs {
+            self.ref_(r);
+            let c = &m[&r];
+            self.num(c.names.len() as i64);
+            for &name in &c.names {
+                self.loc_ref(name);
+            }
+            self.num(c.imported_names.len() as i64);
+            for imp in &c.imported_names {
+                self.str(imp.alias);
+                self.loc(imp.alias_loc);
+                self.unum(u64::from(imp.import_record_index));
+            }
+            let mut props: Vec<&str> = c.properties.keys().copied().collect();
+            props.sort_unstable();
+            self.num(props.len() as i64);
+            for k in props {
+                self.str(k);
+                self.loc(c.properties[k]);
+            }
+        }
+    }
 }
 
 fn serialize_ast(tree: &css_ast::AST<'_>) -> String {
@@ -454,6 +505,7 @@ fn serialize_ast(tree: &css_ast::AST<'_>) -> String {
     }
     s.scope(&tree.local_scope);
     s.scope(&tree.global_scope);
+    s.composes(&tree.composes);
     s.layers(&tree.layers_pre_import);
     s.layers(&tree.layers_post_import);
     s.num(i64::from(tree.approximate_line_count));
@@ -488,13 +540,17 @@ fn serialize_logs(msgs: &[Msg]) -> String {
 
 #[test]
 fn golden_parse() {
-    let mut count = 0;
+    let mut verified = 0;
+    let mut color_cases = 0;
     for (line_no, line) in DATA.lines().enumerate() {
         let cols: Vec<&str> = line.split('\t').collect();
         if cols[0] != "parse" {
             continue;
         }
-        count += 1;
+        if cols[7] == "1" {
+            color_cases += 1;
+        }
+        verified += 1;
         let input = unhex(cols[1]);
         let loader = loader_from_num(cols[2].parse().unwrap());
         let flags: u32 = cols[3].parse().unwrap();
@@ -528,7 +584,8 @@ fn golden_parse() {
             loader,
         );
     }
-    assert!(count >= 3000, "expected >= 3000 parse cases, got {count}");
+    assert!(verified >= 4400, "expected >= 4400 verified parse cases, got {verified}");
+    assert!(color_cases > 0, "expected color/gradient parse cases, got 0");
 }
 
 #[test]
