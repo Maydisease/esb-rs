@@ -1,4 +1,4 @@
-// Writes golden data for the Rust port of "internal/resolver" (dataurl.go) by
+// Writes golden data for the Rust port of "internal/resolver" by
 // running the real Go implementation on handcrafted and generated inputs.
 // This is a test inside package resolver so it can also check unexported
 // DataURL fields (mimeType, data, isBase64).
@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/evanw/esbuild/internal/logger"
 )
 
 type oracleRng struct{ state uint64 }
@@ -127,9 +129,9 @@ func TestZZOracle(t *testing.T) {
 		"Zg==",
 		"Zm8=",
 		"Zm9v",
-		"Zh==",         // non-canonical trailing bits (non-strict)
-		"Zm9=",         // non-canonical trailing bits (non-strict)
-		"Z\ng=\r=\n",   // newlines everywhere including between ==
+		"Zh==",       // non-canonical trailing bits (non-strict)
+		"Zm9=",       // non-canonical trailing bits (non-strict)
+		"Z\ng=\r=\n", // newlines everywhere including between ==
 		"\r\nZ\rg\n=\r=\r\n",
 		"Z\nm\r8\n=",
 		"AAAA\r\nBBBB\nCCCC\r",
@@ -319,4 +321,34 @@ func TestZZOracle(t *testing.T) {
 		}
 		emit(p + m + sep + sb.String())
 	}
+
+	oracleESM(out)
+	oraclePackage(out)
+	oracleTSConfig(out)
+	yarnOracle(out)
+}
+
+// Use a dash for an empty trailing hex field so the TSV ends in visible text.
+func trailingHex(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return oh(s)
+}
+
+func oracleMessages(msgs []logger.Msg) string {
+	if len(msgs) == 0 {
+		return "-"
+	}
+	var out strings.Builder
+	for _, msg := range msgs {
+		fmt.Fprintf(&out, "|%d,%d,%x", msg.Kind, msg.ID, msg.PluginName)
+		for _, data := range append([]logger.MsgData{msg.Data}, msg.Notes...) {
+			fmt.Fprintf(&out, ";%x,%t", data.Text, data.DisableMaximumWidth)
+			if loc := data.Location; loc != nil {
+				fmt.Fprintf(&out, ",%x,%x,%x,%d,%d,%d,%x,%x", loc.File.Abs, loc.File.Rel, loc.Namespace, loc.Line, loc.Column, loc.Length, loc.LineText, loc.Suggestion)
+			}
+		}
+	}
+	return out.String()
 }
