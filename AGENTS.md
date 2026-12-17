@@ -154,6 +154,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
+| `pkg/api` | The types of `api.go`, `api_js_table.go` and `favicon.go`. The functions of `api.go` and everything else aren't ported. |
 | `internal/xxhash` | Done. |
 | `internal/runtime` | Done. The Rust parser doesn't exist yet, so the runtime source isn't parsed by it in a test like the Go test does. |
 | `internal/cli_helpers` | Done. It has its own `Loader` enum until `pkg/api` is ported. |

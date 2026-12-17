@@ -36,6 +36,8 @@ PORTED = {
     'internal/js_parser': {'json_parser.go': 1.0, 'sourcemap_parser.go': 1.0, 'global_name_parser.go': 1.0},
     'internal/resolver': {'dataurl.go': 1.0},
     'cmd/esbuild': {'stdio_protocol.go': 1.0, 'version.go': 1.0},
+    # api.go: the types; the functions at the end need api_impl.go
+    'pkg/api': {'api.go': 0.9, 'api_js_table.go': 1.0, 'favicon.go': 1.0},
     'internal/xxhash': 'all',
     'internal/runtime': 'all',
     'internal/cli_helpers': 'all',
