@@ -1,0 +1,24 @@
+[package]
+name = "esbuild_bundler_tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ast.workspace = true
+bundler.workspace = true
+cache.workspace = true
+compat.workspace = true
+config.workspace = true
+fs.workspace = true
+go_std.workspace = true
+graph.workspace = true
+helpers.workspace = true
+js_ast.workspace = true
+js_parser.workspace = true
+linker.workspace = true
+logger.workspace = true
+resolver.workspace = true
+test_util.workspace = true

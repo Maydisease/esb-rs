@@ -16,6 +16,7 @@ members = [
     "cmd/esbuild",
     "internal/api_helpers",
     "internal/bundler",
+    "internal/bundler_tests",
     "internal/cache",
     "internal/cli_helpers",
     "internal/css_parser",

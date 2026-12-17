@@ -49,19 +49,29 @@ dependencies = [
 name = "esbuild_api"
 version = "0.0.0"
 dependencies = [
+ "esbuild_api_helpers",
  "esbuild_arena",
  "esbuild_ast",
+ "esbuild_bundler",
+ "esbuild_cache",
  "esbuild_cli_helpers",
  "esbuild_compat",
  "esbuild_config",
  "esbuild_css_ast",
+ "esbuild_css_parser",
  "esbuild_fs",
  "esbuild_go_std",
+ "esbuild_graph",
  "esbuild_helpers",
  "esbuild_js_ast",
  "esbuild_js_lexer",
  "esbuild_js_parser",
+ "esbuild_linker",
  "esbuild_logger",
+ "esbuild_resolver",
+ "esbuild_sourcemap",
+ "esbuild_test",
+ "esbuild_xxhash",
 ]
 
 [[package]]
@@ -115,6 +125,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbuild_bundler_tests"
+version = "0.0.0"
+dependencies = [
+ "esbuild_ast",
+ "esbuild_bundler",
+ "esbuild_cache",
+ "esbuild_compat",
+ "esbuild_config",
+ "esbuild_fs",
+ "esbuild_go_std",
+ "esbuild_graph",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_parser",
+ "esbuild_linker",
+ "esbuild_logger",
+ "esbuild_resolver",
+ "esbuild_test",
+]
+
+[[package]]
 name = "esbuild_cache"
 version = "0.0.0"
 dependencies = [
@@ -145,6 +176,7 @@ dependencies = [
  "esbuild_js_lexer",
  "esbuild_js_parser",
  "esbuild_logger",
+ "esbuild_resolver",
 ]
 
 [[package]]
@@ -157,6 +189,17 @@ dependencies = [
 [[package]]
 name = "esbuild_cmd"
 version = "0.0.0"
+dependencies = [
+ "esbuild_api",
+ "esbuild_api_helpers",
+ "esbuild_cli",
+ "esbuild_cli_helpers",
+ "esbuild_config",
+ "esbuild_fs",
+ "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_logger",
+]
 
 [[package]]
 name = "esbuild_compat"
