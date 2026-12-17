@@ -239,6 +239,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbuild_graph"
+version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_cache",
+ "esbuild_config",
+ "esbuild_css_ast",
+ "esbuild_css_parser",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_ast_text",
+ "esbuild_js_parser",
+ "esbuild_logger",
+ "esbuild_resolver",
+ "esbuild_runtime",
+ "esbuild_sourcemap",
+ "esbuild_test",
+]
+
+[[package]]
 name = "esbuild_helpers"
 version = "0.0.0"
 dependencies = [

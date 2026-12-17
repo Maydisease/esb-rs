@@ -1,0 +1,26 @@
+[package]
+name = "esbuild_graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arena.workspace = true
+ast.workspace = true
+cache.workspace = true
+config.workspace = true
+css_ast.workspace = true
+helpers.workspace = true
+js_ast.workspace = true
+logger.workspace = true
+resolver.workspace = true
+runtime.workspace = true
+sourcemap.workspace = true
+
+[dev-dependencies]
+css_parser.workspace = true
+js_ast_text.workspace = true
+js_parser.workspace = true
+test_util.workspace = true

@@ -18,6 +18,7 @@ members = [
     "internal/cache",
     "internal/cli_helpers",
     "internal/css_parser",
+    "internal/graph",
     "internal/js_ast_text",
     "internal/resolver",
     "pkg/api",
@@ -60,6 +61,7 @@ cli = { package = "esbuild_cli", path = "pkg/cli" }
 cache = { package = "esbuild_cache", path = "internal/cache" }
 cli_helpers = { package = "esbuild_cli_helpers", path = "internal/cli_helpers" }
 css_parser = { package = "esbuild_css_parser", path = "internal/css_parser" }
+graph = { package = "esbuild_graph", path = "internal/graph" }
 js_ast_text = { package = "esbuild_js_ast_text", path = "internal/js_ast_text" }
 resolver = { package = "esbuild_resolver", path = "internal/resolver" }
 css_printer = { package = "esbuild_css_printer", path = "internal/css_printer" }
