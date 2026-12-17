@@ -15,6 +15,7 @@ members = [
     "internal/js_lexer",
     "cmd/esbuild",
     "internal/api_helpers",
+    "internal/bundler",
     "internal/cache",
     "internal/cli_helpers",
     "internal/css_parser",
@@ -28,6 +29,7 @@ members = [
     "internal/go_url",
     "internal/js_parser",
     "internal/js_printer",
+    "internal/linker",
     "internal/renamer",
     "internal/runtime",
     "internal/sourcemap",
@@ -57,6 +59,7 @@ config = { package = "esbuild_config", path = "internal/config" }
 fs = { package = "esbuild_fs", path = "internal/fs" }
 api = { package = "esbuild_api", path = "pkg/api" }
 api_helpers = { package = "esbuild_api_helpers", path = "internal/api_helpers" }
+bundler = { package = "esbuild_bundler", path = "internal/bundler" }
 cli = { package = "esbuild_cli", path = "pkg/cli" }
 cache = { package = "esbuild_cache", path = "internal/cache" }
 cli_helpers = { package = "esbuild_cli_helpers", path = "internal/cli_helpers" }
@@ -69,6 +72,7 @@ go_regexp = { package = "esbuild_go_regexp", path = "internal/go_regexp" }
 go_url = { package = "esbuild_go_url", path = "internal/go_url" }
 js_parser = { package = "esbuild_js_parser", path = "internal/js_parser" }
 js_printer = { package = "esbuild_js_printer", path = "internal/js_printer" }
+linker = { package = "esbuild_linker", path = "internal/linker" }
 renamer = { package = "esbuild_renamer", path = "internal/renamer" }
 runtime = { package = "esbuild_runtime", path = "internal/runtime" }
 sourcemap = { package = "esbuild_sourcemap", path = "internal/sourcemap" }

@@ -22,4 +22,6 @@ sourcemap.workspace = true
 
 [dev-dependencies]
 js_ast_text.workspace = true
+js_printer.workspace = true
+renamer.workspace = true
 test_util.workspace = true

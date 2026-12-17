@@ -1,0 +1,35 @@
+[package]
+name = "esbuild_bundler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arena.workspace = true
+ast.workspace = true
+cache.workspace = true
+compat.workspace = true
+config.workspace = true
+css_ast.workspace = true
+css_parser.workspace = true
+fs.workspace = true
+go_std.workspace = true
+go_url.workspace = true
+graph.workspace = true
+helpers.workspace = true
+js_ast.workspace = true
+js_lexer.workspace = true
+js_parser.workspace = true
+logger.workspace = true
+resolver.workspace = true
+runtime.workspace = true
+sourcemap.workspace = true
+xxhash.workspace = true
+
+[dev-dependencies]
+js_ast_text.workspace = true
+js_printer.workspace = true
+renamer.workspace = true
+test_util.workspace = true

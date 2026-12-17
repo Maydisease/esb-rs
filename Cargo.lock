@@ -85,6 +85,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbuild_bundler"
+version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_cache",
+ "esbuild_compat",
+ "esbuild_config",
+ "esbuild_css_ast",
+ "esbuild_css_parser",
+ "esbuild_fs",
+ "esbuild_go_std",
+ "esbuild_go_url",
+ "esbuild_graph",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_ast_text",
+ "esbuild_js_lexer",
+ "esbuild_js_parser",
+ "esbuild_js_printer",
+ "esbuild_logger",
+ "esbuild_renamer",
+ "esbuild_resolver",
+ "esbuild_runtime",
+ "esbuild_sourcemap",
+ "esbuild_test",
+ "esbuild_xxhash",
+]
+
+[[package]]
 name = "esbuild_cache"
 version = "0.0.0"
 dependencies = [
@@ -320,7 +350,9 @@ dependencies = [
  "esbuild_js_ast",
  "esbuild_js_ast_text",
  "esbuild_js_lexer",
+ "esbuild_js_printer",
  "esbuild_logger",
+ "esbuild_renamer",
  "esbuild_runtime",
  "esbuild_sourcemap",
  "esbuild_test",
@@ -341,6 +373,39 @@ dependencies = [
  "esbuild_logger",
  "esbuild_renamer",
  "esbuild_sourcemap",
+]
+
+[[package]]
+name = "esbuild_linker"
+version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_bundler",
+ "esbuild_cache",
+ "esbuild_compat",
+ "esbuild_config",
+ "esbuild_css_ast",
+ "esbuild_css_lexer",
+ "esbuild_css_parser",
+ "esbuild_css_printer",
+ "esbuild_fs",
+ "esbuild_go_std",
+ "esbuild_go_url",
+ "esbuild_graph",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_ast_text",
+ "esbuild_js_lexer",
+ "esbuild_js_parser",
+ "esbuild_js_printer",
+ "esbuild_logger",
+ "esbuild_renamer",
+ "esbuild_resolver",
+ "esbuild_runtime",
+ "esbuild_sourcemap",
+ "esbuild_test",
+ "esbuild_xxhash",
 ]
 
 [[package]]
