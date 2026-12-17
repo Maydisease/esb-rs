@@ -258,7 +258,7 @@ fn msg_less(ai: &Msg, aj: &Msg) -> bool {
 }
 
 /// Go's "sort.Stable(SortableMsgs(msgs))"
-fn sort_msgs_stable(msgs: &mut [Msg]) {
+pub fn sort_msgs_stable(msgs: &mut [Msg]) {
     msgs.sort_by(|a, b| {
         if msg_less(a, b) {
             std::cmp::Ordering::Less
