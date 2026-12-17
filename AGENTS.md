@@ -197,7 +197,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/js_ast_text` | Not an esbuild package: a text form of a whole `js_ast::AST` that Go writes (`tools/oracle/js_ast_text/dump.go`) and Rust reads and writes. It lets the parser and the printer be compared with Go separately. Done. |
 | `internal/css_parser` | `css_parser.go`, `css_parser_selector.go`, `css_parser_media.go` and `css_nesting.go`. The files that process declarations (`css_decls*.go`, `css_color_spaces.go`, `css_reduce_calc.go`, 5,400 lines) aren't ported: what the parser calls from them is in `decls_seam.rs` and does nothing, so the parser only matches Go for input and options that don't get there (the oracle leaves those out). |
 | `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
-| `internal/js_parser` | Only `json_parser.go`, `sourcemap_parser.go` and `global_name_parser.go`. |
+| `internal/js_parser` | `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`, and the start of the parse pass: `js_parser.go` lines 1–2165 (the parser struct, options, scopes, symbols, literals), `newParser` and `ParseDefineExpr`. Next is `parseProperty` (line 2166): expressions, functions and classes, statements, TypeScript (`ts_parser.go`), JSX, then the visit pass and the lowering files. Nothing can be parsed yet. `tools/agents/js_parser_parse.md` has the decisions and the test method. |
 | `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
@@ -220,9 +220,8 @@ the same token count and checksum.
 |---|---|---|
 | JS lexer, `typescript.js` (9.1 MB, 1.25M tokens), Apple M2 Max, best of 30 | 37–40 ms | 29–30 ms |
 
-Known places where the lexer still does more work than it has to: every string token allocates a
-`Vec<u16>` (Go does the same), and `Lexer` is `Clone` with owned `Vec`s, which will be too slow for the
-parser's backtracking (Go copies the struct, which shares the slices). Revisit both with the AST decision.
+Every string token allocates a `Vec<u16>` (Go does the same). Backtracking doesn't copy the lexer:
+`Lexer::snapshot` / `restore` / `commit` (`internal/js_lexer/src/snapshot.rs`) save a position.
 
 ## AST memory model (decided: one owner per node, storage chosen in the `arena` crate)
 

@@ -35,7 +35,8 @@ PORTED = {
     # The files about declarations (css_decls*.go, css_color_spaces.go, css_reduce_calc.go) are missing
     'internal/css_parser': {'css_parser.go': 1.0, 'css_parser_selector.go': 1.0, 'css_parser_media.go': 1.0, 'css_nesting.go': 1.0},
     'internal/api_helpers': 'all',
-    'internal/js_parser': {'json_parser.go': 1.0, 'sourcemap_parser.go': 1.0, 'global_name_parser.go': 1.0},
+    # js_parser.go: lines 1-2165, 2837-2883, newParser and ParseDefineExpr (2,378 of 18,846 lines)
+    'internal/js_parser': {'json_parser.go': 1.0, 'sourcemap_parser.go': 1.0, 'global_name_parser.go': 1.0, 'js_parser.go': 0.126},
     'internal/resolver': {'dataurl.go': 1.0},
     'cmd/esbuild': {'stdio_protocol.go': 1.0, 'version.go': 1.0},
     # api.go: the types; the functions at the end need api_impl.go
