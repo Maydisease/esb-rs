@@ -200,6 +200,9 @@ version = "0.0.0"
 [[package]]
 name = "esbuild_resolver"
 version = "0.0.0"
+dependencies = [
+ "esbuild_go_std",
+]
 
 [[package]]
 name = "esbuild_runtime"
