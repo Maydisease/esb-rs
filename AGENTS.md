@@ -180,7 +180,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | Go package | Status |
 |---|---|
 | `internal/logger` | Done. Windows console code compiles but has never been run. |
-| `internal/helpers` | Done. `float.rs` still uses the platform math library for sin/cos/log2/cbrt/atan2 (see TODO there; `go_std::math` has Go-compatible `pow`, `log10` and `mod` now). `stack.rs` can't match Go's stack format. |
+| `internal/helpers` | Done. `stack.rs` can't match Go's stack format. |
 | `internal/ast` | Done. |
 | `internal/compat` | Done. |
 | `internal/css_ast` | Done. |
@@ -371,6 +371,10 @@ which needs a look at how often the Go parser asks for the same token's string t
 - `js_ast::expr_to_const_value`: Go converts a number to an integer in a way that depends on the
   processor when it doesn't fit. This does what Go does on arm64. It only matters for exactly 2^63,
   which Go inlines as a constant on arm64 and not on x86.
+- `go_std::math` (sin, cos, atan2, cbrt, exp, log, pow, ...) gives the results of Go on arm64, bit
+  for bit, on every platform. Go's own results differ in the last bits between arm64 and amd64
+  (arm64 fuses multiply and add), so for some CSS color and `calc()` values Go on amd64 can print a
+  different last digit than this port. `f64::mul_add` has no instruction on wasm32 and is slow there.
 - `sourcemap`: encoding the most negative value as a VLQ never ends in Go (a signed shift); here it
   uses an unsigned shift and ends. `Finalize` on data that can't be advanced through loops forever in
   Go and returns an error here.
