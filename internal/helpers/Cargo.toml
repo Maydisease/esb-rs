@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+fs.workspace = true
 go_std.workspace = true
+go_url.workspace = true
 logger.workspace = true
 memchr = "2.8.4"
