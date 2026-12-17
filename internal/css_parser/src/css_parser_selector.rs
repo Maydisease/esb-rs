@@ -18,8 +18,8 @@ use css_lexer::{
 use go_std::{strconv, strings::equal_fold};
 use logger::{Loc, Msg, MsgData, Range, Warning, MSG_ID_CSS_CSS_SYNTAX_ERROR};
 
+use crate::css_decls_composes::ComposesContext;
 use crate::css_parser::{Parser, SymbolMode};
-use crate::decls_seam::ComposesContext;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ParseSelectorOpts<'c> {
