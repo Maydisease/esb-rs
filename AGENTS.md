@@ -104,10 +104,16 @@ config points at the full git index, which hangs.
 The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, reasoning effort
 `xhigh`) with a lead who directs and reviews them. How that works:
 
+- At most five agents run at the same time (the user's limit).
 - A task is a file `tools/agents/<task>.md` that names the Go files to port and the files the agent
   may touch. Tasks that run at the same time must not share files. `tools/agents/RULES.md` is given
   to every agent. Start one with `tools/agents/launch.sh <task>`; its log and its report are in
   `target/agents/<task>/`. Agents run in the `workspace-write` sandbox and don't commit.
+- A task that depends on a crate that another agent is changing is started with
+  `tools/agents/launch.sh <task> --worktree`. It then works in `target/worktrees/<task>` on the branch
+  `agent/<task>`, against the last commit. To accept it: run `tools/accept.sh` inside the worktree,
+  review and commit there, merge the branch into `main`, run the gate again on `main`, then
+  `git worktree remove` it.
 - Shared files (root `Cargo.toml`, this file, `tools/progress.py`, `internal/arena`) are only
   changed by the lead. Create the crate and add it to the workspace before starting an agent on it.
 - Nothing is accepted on the agent's word. The lead runs `tools/accept.sh <crate>`, repeats a few
