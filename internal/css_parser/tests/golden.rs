@@ -173,7 +173,7 @@ impl Serializer {
     }
 
     fn name_token(&mut self, t: &NameToken<'_>) {
-        self.str(t.text);
+        self.bytes(t.text);
         self.rng(t.range);
         self.unum(t.kind as u64);
     }
@@ -190,8 +190,8 @@ impl Serializer {
     }
 
     fn nth(&mut self, n: &NthIndex<'_>) {
-        self.str(n.a);
-        self.str(n.b);
+        self.bytes(n.a);
+        self.bytes(n.b);
     }
 
     fn subclass(&mut self, ss: &SubclassSelector<'_>) {
@@ -208,13 +208,13 @@ impl Serializer {
             SS::SSAttribute(d) => {
                 self.b.push_str("SSAttribute ");
                 self.str(d.matcher_op);
-                self.str(d.matcher_value);
+                self.bytes(d.matcher_value);
                 self.namespaced_name(&d.namespaced_name);
                 self.unum(u64::from(d.matcher_modifier));
             }
             SS::SSPseudoClass(d) => {
                 self.b.push_str("SSPseudoClass ");
-                self.str(d.name);
+                self.bytes(d.name);
                 self.opt_tokens(d.args.as_deref());
                 self.flag(d.is_element);
             }
@@ -270,7 +270,7 @@ impl Serializer {
             MQ::MQType(d) => {
                 self.b.push_str("MQType ");
                 self.unum(d.op as u64);
-                self.str(d.r#type);
+                self.bytes(d.r#type);
                 self.query(&d.and_or_null);
             }
             MQ::MQNot(d) => {
@@ -288,13 +288,13 @@ impl Serializer {
             }
             MQ::MQPlainOrBoolean(d) => {
                 self.b.push_str("MQPlainOrBoolean ");
-                self.str(d.name);
+                self.bytes(d.name);
                 self.opt_tokens(d.value_or_nil.as_deref());
             }
             MQ::MQRange(d) => {
                 self.b.push_str("MQRange ");
                 self.tokens(&d.before);
-                self.str(d.name);
+                self.bytes(d.name);
                 self.tokens(&d.after);
                 self.loc(d.name_loc);
                 self.unum(d.before_cmp as u64);
@@ -351,17 +351,17 @@ impl Serializer {
             }
             R::RAtCharset(d) => {
                 self.b.push_str("RAtCharset ");
-                self.str(d.encoding);
+                self.bytes(d.encoding);
             }
             R::RAtKeyframes(d) => {
                 self.b.push_str("RAtKeyframes ");
-                self.str(d.at_token);
+                self.bytes(d.at_token);
                 self.loc_ref(d.name);
                 self.num(d.blocks.len() as i64);
                 for b in &d.blocks {
                     self.num(b.selectors.len() as i64);
                     for sel in &b.selectors {
-                        self.str(sel);
+                        self.bytes(sel);
                     }
                     self.rules(&b.rules);
                     self.loc(b.loc);
@@ -371,14 +371,14 @@ impl Serializer {
             }
             R::RKnownAt(d) => {
                 self.b.push_str("RKnownAt ");
-                self.str(d.at_token);
+                self.bytes(d.at_token);
                 self.tokens(&d.prelude);
                 self.opt_rules(d.rules.as_deref());
                 self.loc(d.close_brace_loc);
             }
             R::RUnknownAt(d) => {
                 self.b.push_str("RUnknownAt ");
-                self.str(d.at_token);
+                self.bytes(d.at_token);
                 self.tokens(&d.prelude);
                 self.tokens(&d.block);
             }
@@ -390,7 +390,7 @@ impl Serializer {
             }
             R::RDeclaration(d) => {
                 self.b.push_str("RDeclaration ");
-                self.str(d.key_text);
+                self.bytes(d.key_text);
                 self.tokens(&d.value);
                 self.rng(d.key_range);
                 self.unum(d.key as u64);
@@ -410,7 +410,7 @@ impl Serializer {
                 for parts in &d.names {
                     self.num(parts.len() as i64);
                     for part in parts {
-                        self.str(part);
+                        self.bytes(part);
                     }
                 }
                 self.opt_rules(d.rules.as_deref());
@@ -434,22 +434,22 @@ impl Serializer {
         }
     }
 
-    fn scope(&mut self, m: &std::collections::HashMap<&str, LocRef>) {
-        let mut keys: Vec<&str> = m.keys().copied().collect();
+    fn scope(&mut self, m: &std::collections::HashMap<&[u8], LocRef>) {
+        let mut keys: Vec<&[u8]> = m.keys().copied().collect();
         keys.sort_unstable();
         self.num(keys.len() as i64);
         for k in keys {
-            self.str(k);
+            self.bytes(k);
             self.loc_ref(m[k]);
         }
     }
 
-    fn layers(&mut self, ls: &[Vec<&str>]) {
+    fn layers(&mut self, ls: &[Vec<&[u8]>]) {
         self.num(ls.len() as i64);
         for parts in ls {
             self.num(parts.len() as i64);
             for part in parts {
-                self.str(part);
+                self.bytes(part);
             }
         }
     }
@@ -467,15 +467,15 @@ impl Serializer {
             }
             self.num(c.imported_names.len() as i64);
             for imp in &c.imported_names {
-                self.str(imp.alias);
+                self.bytes(imp.alias);
                 self.loc(imp.alias_loc);
                 self.unum(u64::from(imp.import_record_index));
             }
-            let mut props: Vec<&str> = c.properties.keys().copied().collect();
+            let mut props: Vec<&[u8]> = c.properties.keys().copied().collect();
             props.sort_unstable();
             self.num(props.len() as i64);
             for k in props {
-                self.str(k);
+                self.bytes(k);
                 self.loc(c.properties[k]);
             }
         }
@@ -488,7 +488,7 @@ fn serialize_ast(tree: &css_ast::AST<'_>) -> String {
     s.num(tree.symbols.len() as i64);
     for sym in &tree.symbols {
         s.unum(sym.kind as u64);
-        s.str(std::str::from_utf8(sym.original_name).unwrap());
+        s.bytes(sym.original_name);
         s.unum(u64::from(sym.use_count_estimate));
         s.ref_(sym.link());
     }
@@ -828,10 +828,9 @@ fn nesting_expansion_limit_boundaries() {
 }
 
 #[test]
-fn invalid_utf8_in_names_replaced_with_fffd() {
+fn invalid_utf8_in_names_is_preserved() {
     let arena = Arena::new();
     let log = new_defer_log(DeferLogNoVerboseOrDebug, Default::default());
-    // Invalid UTF-8 in class name and declaration key -> replaced with U+FFFD in &str fields
     let input = b".a\xff { b\xff: \"\xff\"; }".to_vec();
     let ast = parse(
         arena.alloc(),
@@ -840,10 +839,10 @@ fn invalid_utf8_in_names_replaced_with_fffd() {
         options_from_config(LoaderLocalCSS, &config::Options::default()),
     );
     assert_eq!(ast.symbols.len(), 1);
-    assert_eq!(ast.symbols[0].original_name, "a\u{FFFD}".as_bytes());
+    assert_eq!(ast.symbols[0].original_name, b"a\xff");
     if let R::RSelector(sel) = &ast.rules[0].data {
         if let R::RDeclaration(decl) = &sel.rules[0].data {
-            assert_eq!(decl.key_text, "b\u{FFFD}");
+            assert_eq!(decl.key_text, b"b\xff");
             // Token.text preserves raw arbitrary bytes!
             assert_eq!(decl.value[0].text, b"\xff");
         } else {
@@ -853,7 +852,7 @@ fn invalid_utf8_in_names_replaced_with_fffd() {
         panic!("expected selector");
     }
 
-    // Invalid UTF-8 in @charset: encoding field replaces with U+FFFD, while log message quotes raw bytes
+    // Invalid UTF-8 in @charset: preserve the bytes and quote them in diagnostics
     let arena2 = Arena::new();
     let log2 = new_defer_log(DeferLogNoVerboseOrDebug, Default::default());
     let ast2 = parse(
@@ -866,7 +865,7 @@ fn invalid_utf8_in_names_replaced_with_fffd() {
     assert_eq!(msgs2.len(), 1);
     assert_eq!(msgs2[0].data.text, "\"UTF-8\" will be used instead of unsupported charset \"\\xff\"");
     if let R::RAtCharset(cs) = &ast2.rules[0].data {
-        assert_eq!(cs.encoding, "\u{FFFD}");
+        assert_eq!(cs.encoding, b"\xff");
     } else {
         panic!("expected @charset");
     }

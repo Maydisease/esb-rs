@@ -124,7 +124,7 @@ pub enum MQTypeOp {
 #[derive(Debug, Default, PartialEq)]
 pub struct MQType<'a> {
     pub op: MQTypeOp,
-    pub r#type: &'a str,
+    pub r#type: &'a [u8],
     pub and_or_null: MediaQuery<'a>,
 }
 
@@ -154,14 +154,14 @@ pub struct MQArbitraryTokens<'a> {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct MQPlainOrBoolean<'a> {
-    pub name: &'a str,
+    pub name: &'a [u8],
     pub value_or_nil: Option<Vec<'a, Token<'a>>>,
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub struct MQRange<'a> {
     pub before: Vec<'a, Token<'a>>,
-    pub name: &'a str,
+    pub name: &'a [u8],
     pub after: Vec<'a, Token<'a>>,
     pub name_loc: Loc,
     pub before_cmp: MQCmp,

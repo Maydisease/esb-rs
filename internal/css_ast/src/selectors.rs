@@ -83,7 +83,7 @@ impl ComplexSelector<'_> {
                     // and ::first-letter) may, for legacy reasons, be represented using
                     // the <pseudo-class-selector> grammar, with only a single ":"
                     // character at their start.
-                    if matches!(class.name, "before" | "after" | "first-line" | "first-letter") {
+                    if matches!(class.name, b"before" | b"after" | b"first-line" | b"first-letter") {
                         return true;
                     }
                 }
@@ -188,7 +188,7 @@ impl<'a> CloneIn<'a> for CompoundSelector<'a> {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct NameToken<'a> {
-    pub text: &'a str,
+    pub text: &'a [u8],
     pub range: Range,
     pub kind: css_lexer::T,
 }
@@ -276,14 +276,14 @@ pub struct SSClass {
 #[derive(Debug, Default, PartialEq)]
 pub struct SSAttribute<'a> {
     pub matcher_op: &'a str, // Either "" or one of: "=" "~=" "|=" "^=" "$=" "*="
-    pub matcher_value: &'a str,
+    pub matcher_value: &'a [u8],
     pub namespaced_name: NamespacedName<'a>,
     pub matcher_modifier: u8, // Either 0 or one of: 'i' 'I' 's' 'S'
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub struct SSPseudoClass<'a> {
-    pub name: &'a str,
+    pub name: &'a [u8],
     // Note: The printer distinguishes a bare pseudo-class from empty parentheses.
     pub args: Option<Vec<'a, Token<'a>>>,
     pub is_element: bool, // If true, this is prefixed by "::" instead of ":"
@@ -328,36 +328,36 @@ impl PseudoClassKind {
 // This is the "An+B" syntax
 #[derive(Debug, Default, PartialEq)]
 pub struct NthIndex<'a> {
-    pub a: &'a str,
-    pub b: &'a str, // May be "even" or "odd"
+    pub a: &'a [u8],
+    pub b: &'a [u8], // May be "even" or "odd"
 }
 
 impl NthIndex<'_> {
     pub fn minify(&mut self) {
         // "even" => "2n"
-        if self.b == "even" {
-            self.a = "2";
-            self.b = "";
+        if self.b == b"even" {
+            self.a = b"2";
+            self.b = b"";
             return;
         }
         // "2n+1" => "odd"
-        if self.a == "2" && self.b == "1" {
-            self.a = "";
-            self.b = "odd";
+        if self.a == b"2" && self.b == b"1" {
+            self.a = b"";
+            self.b = b"odd";
             return;
         }
         // "0n+1" => "1"
-        if self.a == "0" {
-            self.a = "";
+        if self.a == b"0" {
+            self.a = b"";
             if self.b.is_empty() {
                 // "0n" => "0"
-                self.b = "0";
+                self.b = b"0";
             }
             return;
         }
         // "1n+0" => "1n"
-        if self.b == "0" && !self.a.is_empty() {
-            self.b = "";
+        if self.b == b"0" && !self.a.is_empty() {
+            self.b = b"";
         }
     }
 }

@@ -182,7 +182,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                 self.print("@charset ");
 
                 // It's not valid to print the string with single quotes
-                self.print_quoted_with_quote(r.encoding.as_bytes(), b'"', PrintQuotedFlags(0));
+                self.print_quoted_with_quote(r.encoding, b'"', PrintQuotedFlags(0));
                 self.print(";");
             }
             R::RAtImport(r) => {
@@ -216,7 +216,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
             }
             R::RAtKeyframes(r) => {
                 self.print("@");
-                self.print_ident(r.at_token.as_bytes(), IdentNormal, MayNeedWhitespaceAfter);
+                self.print_ident(r.at_token, IdentNormal, MayNeedWhitespaceAfter);
                 self.print(" ");
                 self.print_symbol(r.name.loc, r.name.r#ref, IdentNormal, CanDiscardWhitespaceAfter);
                 self.print(if minify { "{" } else { " {\n" });
@@ -274,7 +274,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                 self.print_rule_block(&r.rules, indent, r.close_brace_loc);
             }
             R::RDeclaration(r) => {
-                self.print_ident(r.key_text.as_bytes(), IdentNormal, CanDiscardWhitespaceAfter);
+                self.print_ident(r.key_text, IdentNormal, CanDiscardWhitespaceAfter);
                 self.print(":");
                 let has_whitespace_after =
                     self.print_tokens(&r.value, PrintTokensOpts { indent, is_declaration: true, ..Default::default() });
@@ -359,10 +359,10 @@ impl<'a, 'tree> Printer<'a, 'tree> {
         }
     }
 
-    fn print_at_prelude(&mut self, name: &str, prelude: &[Token], has_block: bool) {
+    fn print_at_prelude(&mut self, name: &[u8], prelude: &[Token], has_block: bool) {
         self.print("@");
         let whitespace = if prelude.is_empty() { CanDiscardWhitespaceAfter } else { MayNeedWhitespaceAfter };
-        self.print_ident(name.as_bytes(), IdentNormal, whitespace);
+        self.print_ident(name, IdentNormal, whitespace);
         let space_around_block = !self.options.minify_whitespace && has_block;
         if space_around_block || !prelude.is_empty() {
             self.print(" ");
@@ -404,7 +404,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                     css_ast::MQTypeOpOnly => self.print("only "),
                     css_ast::MQTypeOpNone => {}
                 }
-                self.print_ident(q.r#type.as_bytes(), IdentNormal, MayNeedWhitespaceAfter);
+                self.print_ident(q.r#type, IdentNormal, MayNeedWhitespaceAfter);
                 if !matches!(q.and_or_null.data, MQ::None) {
                     self.print(" and ");
                     let mut flags = MqFlags(0);
@@ -454,7 +454,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                 if self.options.add_source_mappings {
                     self.builder.add_source_mapping(query.loc, "", &self.css);
                 }
-                self.print_ident(q.name.as_bytes(), IdentNormal, MayNeedWhitespaceAfter);
+                self.print_ident(q.name, IdentNormal, MayNeedWhitespaceAfter);
                 if let Some(value) = &q.value_or_nil {
                     self.print(if minify { ":" } else { ": " });
                     self.print_tokens(value, PrintTokensOpts::default());
@@ -473,7 +473,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                 if self.options.add_source_mappings {
                     self.builder.add_source_mapping(q.name_loc, "", &self.css);
                 }
-                self.print_ident(q.name.as_bytes(), IdentNormal, MayNeedWhitespaceAfter);
+                self.print_ident(q.name, IdentNormal, MayNeedWhitespaceAfter);
                 if q.after_cmp != css_ast::MQCmpNone {
                     self.print(space);
                     self.print(q.after_cmp.string());
@@ -615,7 +615,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                     self.print_namespaced_name(&s.namespaced_name, CanDiscardWhitespaceAfter);
                     if !s.matcher_op.is_empty() {
                         self.print(s.matcher_op);
-                        let value = s.matcher_value.as_bytes();
+                        let value = s.matcher_value;
                         // Print the value as an identifier if it's possible
                         if css_lexer::would_start_identifier_without_escapes(value)
                             && utf8::runes(value).all(|(_, c)| css_lexer::is_name_continue(c))
@@ -656,14 +656,14 @@ impl<'a, 'tree> Printer<'a, 'tree> {
 
     fn print_nth_index(&mut self, index: &NthIndex) {
         if !index.a.is_empty() {
-            if index.a == "-1" {
+            if index.a == b"-1" {
                 self.print("-");
-            } else if index.a != "1" {
+            } else if index.a != b"1" {
                 self.print(index.a);
             }
             self.print("n");
             if !index.b.is_empty() {
-                if !index.b.starts_with('-') {
+                if !index.b.starts_with(b"-") {
                     self.print("+");
                 }
                 self.print(index.b);
@@ -679,7 +679,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                 self.builder.add_source_mapping(prefix.range.loc, "", &self.css);
             }
             match prefix.kind {
-                TIdent => self.print_ident(prefix.text.as_bytes(), IdentNormal, CanDiscardWhitespaceAfter),
+                TIdent => self.print_ident(prefix.text, IdentNormal, CanDiscardWhitespaceAfter),
                 TDelimAsterisk => self.print("*"),
                 _ => panic!("Internal error"),
             }
@@ -689,7 +689,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
             self.builder.add_source_mapping(ns_name.name.range.loc, "", &self.css);
         }
         match ns_name.name.kind {
-            TIdent => self.print_ident(ns_name.name.text.as_bytes(), IdentNormal, whitespace),
+            TIdent => self.print_ident(ns_name.name.text, IdentNormal, whitespace),
             TDelimAsterisk => self.print("*"),
             TDelimAmpersand => self.print("&"),
             _ => panic!("Internal error"),
@@ -700,12 +700,12 @@ impl<'a, 'tree> Printer<'a, 'tree> {
         self.print(if pseudo.is_element { "::" } else { ":" });
         // This checks for "nil" so we can distinguish ":is()" from ":is"
         if let Some(args) = &pseudo.args {
-            self.print_ident(pseudo.name.as_bytes(), IdentNormal, CanDiscardWhitespaceAfter);
+            self.print_ident(pseudo.name, IdentNormal, CanDiscardWhitespaceAfter);
             self.print("(");
             self.print_tokens(args, PrintTokensOpts::default());
             self.print(")");
         } else {
-            self.print_ident(pseudo.name.as_bytes(), IdentNormal, whitespace);
+            self.print_ident(pseudo.name, IdentNormal, whitespace);
         }
     }
 

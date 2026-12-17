@@ -76,20 +76,20 @@ fn composes_ast_fields_and_symbol_modes() {
         options_from_config(LoaderLocalCSS, &config::Options::default()),
     );
     assert!(log.done().is_empty());
-    let a_ref = ast.local_scope["a"].r#ref;
+    let a_ref = ast.local_scope[b"a".as_slice()].r#ref;
     let comp = &ast.composes[&a_ref];
     assert_eq!(comp.names.len(), 3);
     assert_eq!(comp.imported_names.len(), 1);
-    assert_eq!(comp.imported_names[0].alias, "ext");
+    assert_eq!(comp.imported_names[0].alias, b"ext");
     assert_eq!(comp.properties.len(), 1);
-    assert!(comp.properties.contains_key("display"));
+    assert!(comp.properties.contains_key(b"display".as_slice()));
     assert_eq!(ast.import_records.len(), 1);
     assert_eq!(ast.import_records[0].kind, ast::ImportComposesFrom);
     assert_eq!(ast.import_records[0].path.text, b"other.css");
     // "b" and "c" are local, "g" is global
-    assert!(ast.local_scope.contains_key("b"));
-    assert!(ast.local_scope.contains_key("c"));
-    assert!(ast.global_scope.contains_key("g"));
+    assert!(ast.local_scope.contains_key(b"b".as_slice()));
+    assert!(ast.local_scope.contains_key(b"c".as_slice()));
+    assert!(ast.global_scope.contains_key(b"g".as_slice()));
 }
 
 #[test]
@@ -145,4 +145,64 @@ fn decl_boundaries_direct() {
     assert_eq!(sel.rules.len(), 8);
     let R::RDeclaration(anim) = &sel.rules[7].data else { panic!("expected anim decl") };
     assert_eq!(anim.value[0].kind, TSymbol);
+}
+
+#[test]
+fn distinct_byte_names_survive_local_renaming() {
+    let arena = Arena::new();
+    let log = new_defer_log(DeferLogNoVerboseOrDebug, Default::default());
+    let source = test_util::source_for_test_bytes(
+        b"@layer pre\xff.inner\xfe; @import 'file\xff.css'; @layer post\x80;\
+          @keyframes f\xff { from { opacity: 0 } }\
+          .x\xff { composes: x\xfe; composes: x\xff from global; composes: e\x80 from 'other\xfe.css';\
+            --p\xff: 1; --p\xfe: 2; animation: 1s f\xff; container-name: c\xfe; background: url(img\x80) }\
+          .x\xfe, .x\xef\xbf\xbd, #x\xff, #\\78 \xff { container: c\xfe }",
+    );
+    let options = config::Options { minify_whitespace: true, ..Default::default() };
+    let mut tree = parse(arena.alloc(), &log, &source, options_from_config(LoaderLocalCSS, &options));
+    assert!(log.done().is_empty());
+
+    assert_eq!(tree.layers_pre_import, [vec![b"pre\xff".as_slice(), b"inner\xfe"]]);
+    assert_eq!(tree.layers_post_import, [vec![b"post\x80".as_slice()]]);
+    let x = tree.local_scope[b"x\xff".as_slice()].r#ref;
+    let y = tree.local_scope[b"x\xfe".as_slice()].r#ref;
+    let replacement = tree.local_scope["x\u{fffd}".as_bytes()].r#ref;
+    let global = tree.global_scope[b"x\xff".as_slice()].r#ref;
+    assert_ne!(x, global);
+    let composes = &tree.composes[&x];
+    assert_eq!(composes.names.iter().map(|n| n.r#ref).collect::<Vec<_>>(), [y, global]);
+    assert_eq!(composes.imported_names[0].alias, b"e\x80");
+    assert!(composes.properties.contains_key(b"--p\xff".as_slice()));
+    assert!(composes.properties.contains_key(b"--p\xfe".as_slice()));
+    let paths: Vec<_> = tree.import_records.iter().map(|r| r.path.text.as_slice()).collect();
+    assert_eq!(paths[composes.imported_names[0].import_record_index as usize], b"other\xfe.css");
+    assert!(paths.contains(&b"file\xff.css".as_slice()));
+    assert!(paths.contains(&b"img\x80".as_slice()));
+
+    let names = [
+        (x, b"x".to_vec()),
+        (y, b"y".to_vec()),
+        (replacement, b"z".to_vec()),
+        (tree.local_scope[b"f\xff".as_slice()].r#ref, b"f".to_vec()),
+        (tree.local_scope[b"c\xfe".as_slice()].r#ref, b"c".to_vec()),
+    ]
+    .into_iter()
+    .collect();
+    let mut symbols = ast::new_symbol_map(1);
+    symbols.symbols_for_source[0] = std::mem::take(&mut tree.symbols);
+    let result = css_printer::print(
+        &tree,
+        &symbols,
+        css_printer::Options { local_names: Some(&names), minify_whitespace: true, ..Default::default() },
+    );
+    // After the first escape, decodeEscapesInToken decodes the suffix as runes,
+    // so "#\\78 \xff" refers to "x\u{fffd}" while "#x\xff" keeps the raw byte.
+    // Go copies layer names and paths directly, but ranges over runes in printIdent.
+    assert_eq!(
+        result.css,
+        b"@layer pre\xff.inner\xfe;@import\"file\xff.css\";@layer post\x80;\
+          @keyframes f{from{opacity:0}}\
+          .x{--p\xef\xbf\xbd: 1;--p\xef\xbf\xbd: 2;animation:1s f;container-name:c;background:url(img\x80)}\
+          .y,.z,#x,#z{container:c}"
+    );
 }

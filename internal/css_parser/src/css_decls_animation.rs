@@ -5,7 +5,7 @@ use css_lexer::{TComma, TIdent, TNumber, TString, TSymbol};
 use go_std::{strings::to_lower, utf8::to_string_like_go};
 
 use crate::css_decls_font_family::is_css_wide_and_reserved_keyword;
-use crate::css_parser::{bytes_to_arena_str, Parser};
+use crate::css_parser::Parser;
 
 impl<'a> Parser<'a, '_> {
     // Scan for animation names in the "animation" shorthand property
@@ -122,7 +122,7 @@ impl<'a> Parser<'a, '_> {
         // will print them as keywords. However, we still want to unconditionally
         // transform strings into local symbols because local symbols are always
         // renamed, so they will never be printed as keywords.
-        let name = bytes_to_arena_str(self.alloc, token.text);
+        let name = token.text;
         if (token.kind == TIdent || (token.kind == TString && !self.make_local_symbols))
             && is_invalid_animation_name(name)
         {
@@ -134,7 +134,7 @@ impl<'a> Parser<'a, '_> {
     }
 }
 
-pub(crate) fn is_invalid_animation_name(text: &str) -> bool {
-    let lower = to_lower(text);
+pub(crate) fn is_invalid_animation_name(text: &[u8]) -> bool {
+    let lower = to_lower(&to_string_like_go(text));
     lower == "none" || is_css_wide_and_reserved_keyword(&lower)
 }

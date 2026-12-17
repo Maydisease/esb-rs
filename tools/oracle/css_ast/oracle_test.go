@@ -436,6 +436,13 @@ func ruleCases(w *bufio.Writer, g gen, checks []*CrossFileEqualityCheck) {
 		emit([]Rule{{Data: &RKnownAt{AtToken: "keyframes"}}}, []Rule{{Data: &RKnownAt{AtToken: name, Rules: []Rule{}}}})
 		emit([]Rule{{Data: &RUnknownAt{AtToken: "keyframes"}}}, []Rule{{Data: &RUnknownAt{AtToken: name}}})
 	}
+	// EqualFold decodes each invalid byte as RuneError. Hashing and exact
+	// comparisons of names, on the other hand, use the original bytes.
+	g = seeded(123)
+	for _, name := range []string{"\xff", "\xfe", "\xe2\x82", "�"} {
+		emit([]Rule{{Data: &RUnknownAt{AtToken: "a\xff"}}}, []Rule{{Data: &RUnknownAt{AtToken: "A" + name}}})
+		emit([]Rule{{Data: &RDeclaration{KeyText: "--\xff"}}}, []Rule{{Data: &RDeclaration{KeyText: "--" + name}}})
+	}
 }
 
 func (g gen) queries(depth int) []MediaQuery {

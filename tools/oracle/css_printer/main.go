@@ -15,9 +15,11 @@ import (
 	"github.com/evanw/esbuild/internal/compat"
 	"github.com/evanw/esbuild/internal/config"
 	"github.com/evanw/esbuild/internal/css_ast"
+	"github.com/evanw/esbuild/internal/css_parser"
 	"github.com/evanw/esbuild/internal/css_printer"
 	"github.com/evanw/esbuild/internal/logger"
 	"github.com/evanw/esbuild/internal/sourcemap"
+	"github.com/evanw/esbuild/internal/test"
 )
 
 // Prefix notation: fields in Go declaration order, counted lists (- for nil),
@@ -217,8 +219,58 @@ func main() {
 	mediaCases(w, gen{g})
 	selectorCases(w, gen{g})
 	randomTrees(w, gen{g})
+	emit(w, 8,
+		css_ast.Rule{Data: &css_ast.RAtCharset{Encoding: "a\xffb"}},
+		css_ast.Rule{Data: &css_ast.RAtKeyframes{AtToken: "k\xe2\x82", Blocks: []css_ast.KeyframeBlock{{Selectors: []string{"\xff", "\xfe%"}}}}},
+		css_ast.Rule{Data: &css_ast.RKnownAt{AtToken: "\x80a"}},
+		css_ast.Rule{Data: &css_ast.RUnknownAt{AtToken: "\x80abf"}},
+		css_ast.Rule{Data: &css_ast.RAtLayer{Names: [][]string{{"\xff", "\xed\xa0\x80"}}}})
 	invalidTrees(w)
+	parsedNames(w)
 	if err := w.Flush(); err != nil {
 		panic(err)
+	}
+}
+
+// Exercise the real parser too. Distinct malformed names can print alike in
+// identifier position but must still resolve to different symbols when renamed.
+func parsedNames(w *bufio.Writer) {
+	for _, source := range []string{
+		".x\xff, .x\xfe, .x\ufffd, #x\xff, #\\78 \xff { color: red }",
+		".a\xff { composes: b\xfe c\xff; color: red } .b\xfe, .c\xff { z: 1 }",
+		".a\xff { composes: x\xfe from 'b\xff.css'; composes: y\xff from url(c\x80.css); z: 1 }",
+		"@keyframes f\xff { from { opacity: 0 } } .a { animation: 1s f\xff; animation-name: f\xfe }",
+		".a { container: n\xff / size; container-name: n\xff n\xfe } @container n\xff (width > 1px) { b { color: red } }",
+		"@layer a\xff.b\xfe, c\xff; @import 'x\xff.css' layer(z\xfe); @layer c\xff { .a { x: y } }",
+		"a { --x\xff:var(--x\xfe); --x\xfe: \xff; z\xc2: '\x80' }",
+		"@import url(x\xff.css); .a { background: url('\xfe x.png'), url(y\xff.png) }",
+		"n\xff|e\xfe.a\xff#b\x80:p\xff[q\x80|r\xfe='x \x80'][s=\xfe]::t\xf0\x90 { z: 1 }",
+		"@media t\xff and (p\xfe: v\xff), (a\xff), (1px < w\xfe < 3px) { a { b: c } }",
+		"@x\xff a\xfe; @charset 'x\x80'; .x\xed\xa0\x80 { list-style: n\xff; list-style-type: n\xfe }",
+		".x\xff\\62, .x\\62\xff, .x\xff\\62\xfe { content: 'a\xe2\x82' }",
+	} {
+		for i, loader := range []config.Loader{config.LoaderCSS, config.LoaderGlobalCSS, config.LoaderLocalCSS} {
+			for flags := 0; flags < 16; flags++ {
+				opts := config.Options{MinifyWhitespace: flags&1 != 0, MinifySyntax: flags&2 != 0}
+				log := logger.NewDeferLog(logger.DeferLogNoVerboseOrDebug, nil)
+				t := css_parser.Parse(log, test.SourceForTest(source), css_parser.OptionsFromConfig(loader, &opts))
+				for _, msg := range log.Done() {
+					if msg.Kind == logger.Error {
+						panic(msg.Data.Text)
+					}
+				}
+				symbols := ast.NewSymbolMap(1)
+				symbols.SymbolsForSource[0] = t.Symbols
+				printOpts := css_printer.Options{MinifyWhitespace: opts.MinifyWhitespace, ASCIIOnly: flags&4 != 0}
+				if flags&8 != 0 {
+					printOpts.LocalNames = make(map[ast.Ref]string)
+					for _, locRef := range t.LocalScope {
+						printOpts.LocalNames[locRef.Ref] = fmt.Sprintf("s%d", locRef.Ref.InnerIndex)
+					}
+				}
+				result := css_printer.Print(t, symbols, printOpts)
+				fmt.Fprintf(w, "parsed\t%d\t%d\tx%x\tx%x\n", i, flags, source, result.CSS)
+			}
+		}
 	}
 }

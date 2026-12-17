@@ -39,7 +39,7 @@ impl<'a> Parser<'a, '_> {
                         SubclassSelector {
                             range: Range { loc, len: 0 },
                             data: SS::SSPseudoClass(
-                                alloc.new_box(SSPseudoClass { name: "scope", ..Default::default() }),
+                                alloc.new_box(SSPseudoClass { name: b"scope", ..Default::default() }),
                             ),
                         },
                     );

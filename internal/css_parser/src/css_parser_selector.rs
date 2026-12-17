@@ -15,7 +15,7 @@ use css_lexer::{
     TDimension, TEndOfFile, TFunction, THash, TIdent, TNumber, TOpenBrace, TOpenBracket, TOpenParen, TSemicolon,
     TString, TWhitespace, IS_ID,
 };
-use go_std::{strconv, strings::equal_fold};
+use go_std::{strconv, strings::equal_fold, utf8::to_string_like_go};
 use logger::{Loc, Msg, MsgData, Range, Warning, MSG_ID_CSS_CSS_SYNTAX_ERROR};
 
 use crate::css_decls_composes::ComposesContext;
@@ -165,7 +165,7 @@ impl<'a> Parser<'a, '_> {
 
                 for ss in old_subclass_selectors {
                     match ss.data {
-                        SS::SSPseudoClass(ref pseudo) if pseudo.name == "global" || pseudo.name == "local" => {
+                        SS::SSPseudoClass(ref pseudo) if pseudo.name == b"global" || pseudo.name == b"local" => {
                             // Remove bare ":global" and ":local" pseudo-classes
                             continue;
                         }
@@ -293,7 +293,7 @@ impl<'a> Parser<'a, '_> {
 
     fn name_token(&self) -> NameToken<'a> {
         let t = self.current();
-        NameToken { kind: t.kind, range: t.range, text: self.decoded_str() }
+        NameToken { kind: t.kind, range: t.range, text: self.decoded_bytes() }
     }
 
     fn parse_compound_selector(&mut self, opts: ParseComplexSelectorOpts<'_>) -> Option<CompoundSelector<'a>> {
@@ -345,7 +345,7 @@ impl<'a> Parser<'a, '_> {
                         break 'subclass_selectors;
                     }
                     let name_loc = Loc { start: subclass_token.range.loc.start + 1 };
-                    let name = self.decoded_str();
+                    let name = self.decoded_bytes();
                     let sym = self.symbol_for_name(name_loc, name);
                     sel.subclass_selectors.push(
                         self.alloc,
@@ -360,7 +360,7 @@ impl<'a> Parser<'a, '_> {
                 TDelimDot => {
                     self.advance();
                     let name_range = self.current().range;
-                    let name = self.decoded_str();
+                    let name = self.decoded_bytes();
                     let sym = self.symbol_for_name(name_range.loc, name);
                     sel.subclass_selectors.push(
                         self.alloc,
@@ -407,7 +407,7 @@ impl<'a> Parser<'a, '_> {
                             if self.options.minify_syntax && is_element {
                                 if let SS::SSPseudoClass(ref mut pseudo) = pseudo {
                                     if pseudo.args.as_ref().is_none_or(|a| a.is_empty())
-                                        && matches!(pseudo.name, "before" | "after" | "first-line" | "first-letter")
+                                        && matches!(pseudo.name, b"before" | b"after" | b"first-line" | b"first-letter")
                                     {
                                         pseudo.is_element = false;
                                     }
@@ -451,11 +451,12 @@ impl<'a> Parser<'a, '_> {
                     len: self.at(self.index - 1).range.end() - type_selector_loc.start,
                 };
                 let text = if let Some(prefix) = &type_selector.namespace_prefix {
-                    format!("{}|{}", prefix.text, type_selector.name.text)
+                    [prefix.text, b"|", type_selector.name.text].concat()
                 } else {
-                    type_selector.name.text.to_string()
+                    type_selector.name.text.to_vec()
                 };
-                let mut suggestion = String::from_utf8_lossy(self.source.text_for_range(r)).into_owned();
+                // Note: logger suggestions are UTF-8 strings. The diagnostic itself quotes the original bytes.
+                let mut suggestion = to_string_like_go(self.source.text_for_range(r)).into_owned();
                 let how_to_fix = if opts.is_first {
                     suggestion = format!(":is({suggestion})");
                     "You can wrap this selector in \":is(...)\" as a workaround. "
@@ -466,10 +467,7 @@ impl<'a> Parser<'a, '_> {
                 };
                 let mut data = self.tracker.msg_data(
                     r,
-                    format!(
-                        "Cannot use type selector {} directly after nesting selector \"&\"",
-                        strconv::quote_str(&text)
-                    ),
+                    format!("Cannot use type selector {} directly after nesting selector \"&\"", strconv::quote(&text)),
                 );
                 if let Some(loc) = &mut data.location {
                     loc.suggestion = suggestion;
@@ -580,13 +578,13 @@ impl<'a> Parser<'a, '_> {
             if !self.peek(TString) && !self.peek(TIdent) {
                 self.unexpected();
             }
-            attr.matcher_value = self.decoded_str();
+            attr.matcher_value = self.decoded_bytes();
             self.advance();
             self.eat(TWhitespace);
             if self.peek(TIdent) {
-                let modifier = self.decoded_str();
+                let modifier = self.decoded_bytes();
                 if modifier.len() == 1 {
-                    let c = modifier.as_bytes()[0];
+                    let c = modifier[0];
                     if matches!(c, b'i' | b'I' | b's' | b'S') {
                         attr.matcher_modifier = c;
                         self.advance();
@@ -607,7 +605,7 @@ impl<'a> Parser<'a, '_> {
         self.advance();
 
         if self.peek(TFunction) {
-            let text = self.decoded_str();
+            let text = self.decoded_bytes();
             let matching_loc = Loc { start: self.current().range.end() - 1 };
             self.advance();
 
@@ -615,26 +613,26 @@ impl<'a> Parser<'a, '_> {
             if !is_element {
                 let mut local = self.make_local_symbols;
                 let kind = match text {
-                    "global" => {
+                    b"global" => {
                         if self.options.symbol_mode != SymbolMode::Disabled {
                             local = false;
                         }
                         Some(PseudoClassGlobal)
                     }
-                    "has" => Some(PseudoClassHas),
-                    "is" => Some(PseudoClassIs),
-                    "local" => {
+                    b"has" => Some(PseudoClassHas),
+                    b"is" => Some(PseudoClassIs),
+                    b"local" => {
                         if self.options.symbol_mode != SymbolMode::Disabled {
                             local = true;
                         }
                         Some(PseudoClassLocal)
                     }
-                    "not" => Some(PseudoClassNot),
-                    "nth-child" => Some(PseudoClassNthChild),
-                    "nth-last-child" => Some(PseudoClassNthLastChild),
-                    "nth-of-type" => Some(PseudoClassNthOfType),
-                    "nth-last-of-type" => Some(PseudoClassNthLastOfType),
-                    "where" => Some(PseudoClassWhere),
+                    b"not" => Some(PseudoClassNot),
+                    b"nth-child" => Some(PseudoClassNthChild),
+                    b"nth-last-child" => Some(PseudoClassNthLastChild),
+                    b"nth-of-type" => Some(PseudoClassNthOfType),
+                    b"nth-last-of-type" => Some(PseudoClassNthLastOfType),
+                    b"where" => Some(PseudoClassWhere),
                     _ => None,
                 };
                 if let Some(kind) = kind {
@@ -650,7 +648,7 @@ impl<'a> Parser<'a, '_> {
                             // Parse the optional "of" clause
                             if (kind == PseudoClassNthChild || kind == PseudoClassNthLastChild)
                                 && self.peek(TIdent)
-                                && equal_fold(self.decoded_str(), "of")
+                                && equal_fold(&to_string_like_go(self.decoded_bytes()), "of")
                             {
                                 self.advance();
                                 self.eat(TWhitespace);
@@ -736,7 +734,7 @@ impl<'a> Parser<'a, '_> {
         }
 
         let mut name_range = self.current().range;
-        let name = self.decoded_str();
+        let name = self.decoded_bytes();
         let mut sel = SSPseudoClass { is_element, ..Default::default() };
         if self.expect(TIdent) {
             sel.name = name;
@@ -745,8 +743,8 @@ impl<'a> Parser<'a, '_> {
             // ":local { .local_name { :global { .global_name {} } }"
             if self.options.symbol_mode != SymbolMode::Disabled {
                 match name {
-                    "local" => self.make_local_symbols = true,
-                    "global" => self.make_local_symbols = false,
+                    b"local" => self.make_local_symbols = true,
+                    b"global" => self.make_local_symbols = false,
                     _ => {}
                 }
             }
@@ -832,31 +830,31 @@ impl<'a> Parser<'a, '_> {
 
         // Reference: https://drafts.csswg.org/css-syntax-3/#anb-microsyntax
         let mut t0 = self.current();
-        let mut text0 = self.decoded_str();
+        let mut text0 = self.decoded_bytes();
 
         // Handle "even" and "odd"
-        if t0.kind == TIdent && (text0 == "even" || text0 == "odd") {
+        if t0.kind == TIdent && (text0 == b"even" || text0 == b"odd") {
             self.advance();
             self.eat(TWhitespace);
-            return Some(NthIndex { a: "", b: text0 });
+            return Some(NthIndex { a: b"", b: text0 });
         }
 
         // Handle a single number
         if t0.kind == TNumber {
             let mut b_neg = false;
-            if let Some(rest) = text0.strip_prefix('-') {
+            if let Some(rest) = text0.strip_prefix(b"-") {
                 b_neg = true;
                 text0 = rest;
-            } else if let Some(rest) = text0.strip_prefix('+') {
+            } else if let Some(rest) = text0.strip_prefix(b"+") {
                 text0 = rest;
             }
             if let Some(mut b) = parse_integer(text0) {
                 if b_neg {
-                    b = self.alloc.str(&format!("-{b}"));
+                    b = self.alloc.slice(&[b"-", b].concat());
                 }
                 self.advance();
                 self.eat(TWhitespace);
-                return Some(NthIndex { a: "", b });
+                return Some(NthIndex { a: b"", b });
             }
             self.unexpected();
             return None;
@@ -866,7 +864,7 @@ impl<'a> Parser<'a, '_> {
         if self.eat(TDelimPlus) {
             a_sign = Sign::Positive;
             t0 = self.current();
-            text0 = self.decoded_str();
+            text0 = self.decoded_bytes();
         }
 
         // Everything from here must be able to contain an "n"
@@ -877,30 +875,30 @@ impl<'a> Parser<'a, '_> {
 
         // Check for a leading sign
         if a_sign == Sign::None {
-            if let Some(rest) = text0.strip_prefix('-') {
+            if let Some(rest) = text0.strip_prefix(b"-") {
                 a_sign = Sign::Negative;
                 text0 = rest;
-            } else if let Some(rest) = text0.strip_prefix('+') {
+            } else if let Some(rest) = text0.strip_prefix(b"+") {
                 text0 = rest;
             }
         }
 
         // The string must contain an "n"
-        let Some(n) = text0.find('n') else {
+        let Some(n) = text0.iter().position(|&c| c == b'n') else {
             self.unexpected();
             return None;
         };
 
         // Parse the number before the "n"
-        let a = if n == 0 {
+        let a: &[u8] = if n == 0 {
             if a_sign == Sign::Negative {
-                "-1"
+                b"-1"
             } else {
-                "1"
+                b"1"
             }
         } else if let Some(mut a_int) = parse_integer(&text0[..n]) {
             if a_sign == Sign::Negative {
-                a_int = self.alloc.str(&format!("-{a_int}"));
+                a_int = self.alloc.slice(&[b"-", a_int].concat());
             }
             a_int
         } else {
@@ -911,12 +909,12 @@ impl<'a> Parser<'a, '_> {
 
         // Parse the stuff after the "n"
         let mut b_sign = Sign::None;
-        if let Some(rest) = text0.strip_prefix('-') {
+        if let Some(rest) = text0.strip_prefix(b"-") {
             text0 = rest;
             if let Some(b) = parse_integer(text0) {
                 self.advance();
                 self.eat(TWhitespace);
-                return Some(NthIndex { a, b: self.alloc.str(&format!("-{b}")) });
+                return Some(NthIndex { a, b: self.alloc.slice(&[b"-", b].concat()) });
             }
             b_sign = Sign::Negative;
         }
@@ -940,19 +938,19 @@ impl<'a> Parser<'a, '_> {
 
         // Parse an optional trailing number
         let t1 = self.current();
-        let mut text1 = self.decoded_str();
+        let mut text1 = self.decoded_bytes();
         if t1.kind == TNumber {
             if b_sign == Sign::None {
-                if let Some(rest) = text1.strip_prefix('-') {
+                if let Some(rest) = text1.strip_prefix(b"-") {
                     b_sign = Sign::Negative;
                     text1 = rest;
-                } else if let Some(rest) = text1.strip_prefix('+') {
+                } else if let Some(rest) = text1.strip_prefix(b"+") {
                     text1 = rest;
                 }
             }
             if let Some(mut b) = parse_integer(text1) {
                 if b_sign == Sign::Negative {
-                    b = self.alloc.str(&format!("-{b}"));
+                    b = self.alloc.slice(&[b"-", b].concat());
                 }
                 self.advance();
                 self.eat(TWhitespace);
@@ -966,7 +964,7 @@ impl<'a> Parser<'a, '_> {
             return None;
         }
 
-        Some(NthIndex { a, b: "" })
+        Some(NthIndex { a, b: b"" })
     }
 }
 
@@ -1018,7 +1016,7 @@ fn contains_local_or_global_selector(sel: &ComplexSelector<'_>) -> bool {
         for ss in &s.subclass_selectors {
             match &ss.data {
                 SS::SSPseudoClass(pseudo) => {
-                    if pseudo.name == "global" || pseudo.name == "local" {
+                    if pseudo.name == b"global" || pseudo.name == b"local" {
                         return true;
                     }
                 }
@@ -1109,8 +1107,7 @@ fn analyze_leading_ampersand(sel: &ComplexSelector<'_>, is_declaration_context: 
     LeadingAmpersand::CannotRemove
 }
 
-fn parse_integer(text: &str) -> Option<&str> {
-    let bytes = text.as_bytes();
+fn parse_integer(bytes: &[u8]) -> Option<&[u8]> {
     let n = bytes.len();
     if n == 0 {
         return None;
@@ -1124,12 +1121,12 @@ fn parse_integer(text: &str) -> Option<&str> {
 
     // Make sure remaining characters are digits
     if start == n {
-        return Some("0");
+        return Some(b"0");
     }
     for &c in &bytes[start..] {
         if !c.is_ascii_digit() {
             return None;
         }
     }
-    Some(&text[start..])
+    Some(&bytes[start..])
 }

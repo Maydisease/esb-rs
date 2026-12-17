@@ -8,7 +8,7 @@ use css_lexer::{range_of_identifier, TBadURL, TIdent, TString, TUnterminatedStri
 use go_std::{strconv, strings::equal_fold, utf8::to_string_like_go};
 use logger::{Loc, Path, Range, Warning, MSG_ID_CSS_CSS_SYNTAX_ERROR};
 
-use crate::css_parser::{bytes_to_arena_str, Parser};
+use crate::css_parser::Parser;
 
 #[derive(Default)]
 pub(crate) struct ComposesContext {
@@ -21,7 +21,7 @@ impl<'a> Parser<'a, '_> {
     pub(crate) fn handle_composes_pragma(&mut self, context: &ComposesContext, tokens: &[Token<'a>]) {
         struct NameWithLoc<'a> {
             loc: Loc,
-            text: &'a str,
+            text: &'a [u8],
         }
         let mut names: StdVec<NameWithLoc<'a>> = StdVec::new();
         let mut from_global = false;
@@ -80,7 +80,7 @@ impl<'a> Parser<'a, '_> {
                     }
                 }
 
-                names.push(NameWithLoc { loc: t.loc, text: bytes_to_arena_str(self.alloc, t.text) });
+                names.push(NameWithLoc { loc: t.loc, text: t.text });
                 continue;
             }
 

@@ -22,7 +22,7 @@ pub(crate) struct BoxSide<'a> {
 }
 
 pub(crate) struct BoxTracker<'a> {
-    pub(crate) key_text: &'a str,
+    pub(crate) key_text: &'a [u8],
     pub(crate) sides: [BoxSide<'a>; 4],
     pub(crate) allow_auto: bool, // If true, allow the "auto" keyword
     pub(crate) important: bool,  // True if all active rules were flagged as "!important"
@@ -99,7 +99,7 @@ impl<'a> UnitSafetyTracker<'a> {
 }
 
 impl<'a> BoxTracker<'a> {
-    pub(crate) fn new(key: D, key_text: &'a str, allow_auto: bool) -> Self {
+    pub(crate) fn new(key: D, key_text: &'a [u8], allow_auto: bool) -> Self {
         Self { key_text, sides: Default::default(), allow_auto, important: false, key }
     }
 

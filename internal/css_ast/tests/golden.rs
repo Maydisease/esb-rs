@@ -256,12 +256,12 @@ impl<'a> Parser<'a> {
                 rules: self.rules(),
                 close_brace_loc: self.loc(),
             })),
-            "RAtCharset" => R::RAtCharset(alloc.new_box(RAtCharset { encoding: self.name() })),
+            "RAtCharset" => R::RAtCharset(alloc.new_box(RAtCharset { encoding: self.bytes() })),
             "RAtKeyframes" => R::RAtKeyframes(alloc.new_box(RAtKeyframes {
-                at_token: self.name(),
+                at_token: self.bytes(),
                 name: self.loc_ref(),
                 blocks: self.list(|p| KeyframeBlock {
-                    selectors: p.list(Self::name),
+                    selectors: p.list(Self::bytes),
                     rules: p.rules(),
                     loc: p.loc(),
                     close_brace_loc: p.loc(),
@@ -269,13 +269,13 @@ impl<'a> Parser<'a> {
                 close_brace_loc: self.loc(),
             })),
             "RKnownAt" => R::RKnownAt(alloc.new_box(RKnownAt {
-                at_token: self.name(),
+                at_token: self.bytes(),
                 prelude: self.tokens(),
                 rules: self.optional_list(Self::rule),
                 close_brace_loc: self.loc(),
             })),
             "RUnknownAt" => R::RUnknownAt(alloc.new_box(RUnknownAt {
-                at_token: self.name(),
+                at_token: self.bytes(),
                 prelude: self.tokens(),
                 block: self.tokens(),
             })),
@@ -285,7 +285,7 @@ impl<'a> Parser<'a> {
                 close_brace_loc: self.loc(),
             })),
             "RDeclaration" => R::RDeclaration(alloc.new_box(RDeclaration {
-                key_text: self.name(),
+                key_text: self.bytes(),
                 value: self.tokens(),
                 key_range: self.range(),
                 key: match self.num::<usize>() {
@@ -297,7 +297,7 @@ impl<'a> Parser<'a> {
             "RBadDeclaration" => R::RBadDeclaration(alloc.new_box(RBadDeclaration { tokens: self.tokens() })),
             "RComment" => R::RComment(alloc.new_box(RComment { text: self.bytes() })),
             "RAtLayer" => R::RAtLayer(alloc.new_box(RAtLayer {
-                names: self.list(|p| p.list(Self::name)),
+                names: self.list(|p| p.list(Self::bytes)),
                 rules: self.optional_list(Self::rule),
                 close_brace_loc: self.loc(),
             })),
@@ -344,7 +344,7 @@ impl<'a> Parser<'a> {
             "-" => MQ::None,
             "MQType" => MQ::MQType(alloc.new_box(MQType {
                 op: [MQTypeOpNone, MQTypeOpNot, MQTypeOpOnly][self.num::<usize>()],
-                r#type: self.name(),
+                r#type: self.bytes(),
                 and_or_null: self.query(),
             })),
             "MQNot" => MQ::MQNot(alloc.new_box(MQNot { inner: self.query() })),
@@ -356,11 +356,11 @@ impl<'a> Parser<'a> {
             }
             "MQArbitraryTokens" => MQ::MQArbitraryTokens(alloc.new_box(MQArbitraryTokens { tokens: self.tokens() })),
             "MQPlainOrBoolean" => MQ::MQPlainOrBoolean(
-                alloc.new_box(MQPlainOrBoolean { name: self.name(), value_or_nil: self.optional_list(Self::token) }),
+                alloc.new_box(MQPlainOrBoolean { name: self.bytes(), value_or_nil: self.optional_list(Self::token) }),
             ),
             "MQRange" => MQ::MQRange(alloc.new_box(MQRange {
                 before: self.tokens(),
-                name: self.name(),
+                name: self.bytes(),
                 after: self.tokens(),
                 name_loc: self.loc(),
                 before_cmp: CMPS[self.num::<usize>()],
@@ -400,7 +400,7 @@ fn media() {
         assert_eq!(media_queries_equal_ignoring_whitespace(&a, &b), f[8] == "true", "{f:?}");
         let mut out = alloc.vec_from_iter([MediaQuery {
             loc: Loc { start: 21 },
-            data: MQ::MQType(alloc.new_box(MQType { r#type: "kept", ..Default::default() })),
+            data: MQ::MQType(alloc.new_box(MQType { r#type: b"kept", ..Default::default() })),
         }]);
         let mut imports = records(&["old"]);
         clone_media_queries_with_import_records(alloc, &a, &fixture.a, &mut out, &mut imports);
@@ -437,7 +437,7 @@ const PSEUDOS: [PseudoClassKind; 10] = [
 
 impl<'a> Parser<'a> {
     fn nth(&mut self) -> NthIndex<'a> {
-        NthIndex { a: self.name(), b: self.name() }
+        NthIndex { a: self.bytes(), b: self.bytes() }
     }
     fn selectors(&mut self) -> arena::Vec<'a, ComplexSelector<'a>> {
         self.list(Self::complex)
@@ -455,7 +455,7 @@ impl<'a> Parser<'a> {
         }
     }
     fn name_token(&mut self) -> NameToken<'a> {
-        NameToken { text: self.name(), range: self.range(), kind: self.kind() }
+        NameToken { text: self.bytes(), range: self.range(), kind: self.kind() }
     }
     fn namespaced(&mut self) -> NamespacedName<'a> {
         NamespacedName { namespace_prefix: self.optional(Self::name_token), name: self.name_token() }
@@ -467,12 +467,12 @@ impl<'a> Parser<'a> {
             "SSClass" => SS::SSClass(alloc.new_box(SSClass { name: self.loc_ref() })),
             "SSAttribute" => SS::SSAttribute(alloc.new_box(SSAttribute {
                 matcher_op: self.name(),
-                matcher_value: self.name(),
+                matcher_value: self.bytes(),
                 namespaced_name: self.namespaced(),
                 matcher_modifier: self.num(),
             })),
             "SSPseudoClass" => SS::SSPseudoClass(alloc.new_box(SSPseudoClass {
-                name: self.name(),
+                name: self.bytes(),
                 args: self.optional_list(Self::token),
                 is_element: self.flag(),
             })),

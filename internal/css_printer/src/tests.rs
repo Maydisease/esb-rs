@@ -39,3 +39,14 @@ fn string_quote() {
         assert_eq!(p.css, expected.as_bytes(), "{value:?}");
     }
 }
+
+#[test]
+fn malformed_utf8_in_names_and_strings() {
+    let symbols = ast::new_symbol_map(0);
+    let mut printer = Printer::new(&symbols, &[], Options::default());
+    // Go ranges over the identifier one rune at a time, but copies unescaped
+    // runs of a quoted string directly from the original bytes.
+    printer.print_ident(b"a\xe2\x82", IdentNormal, CanDiscardWhitespaceAfter);
+    printer.print_quoted(b"a\xe2\x82", PrintQuotedFlags(0));
+    assert_eq!(printer.css, b"a\xef\xbf\xbd\xef\xbf\xbd\"a\xe2\x82\"");
+}
