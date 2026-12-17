@@ -150,4 +150,5 @@ func main() {
 	}
 
 	mathCases(out, &r)
+	pathCases(out, &r)
 }

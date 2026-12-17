@@ -19,8 +19,8 @@ fn matches_go() {
     let mut invalid_bases = 0;
     for line in golden.lines() {
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields[0] == "math" {
-            // Replayed by math_golden.rs.
+        if matches!(fields[0], "math" | "path" | "pathj") {
+            // Replayed by math_golden.rs and path_golden.rs.
             continue;
         }
         if matches!(fields[0], "fmti" | "fmti-panic") {

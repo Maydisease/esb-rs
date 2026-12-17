@@ -520,74 +520,6 @@ pub(crate) fn validate_externals(log: &Log, fs: &dyn fs::FS, paths: &[String]) -
     result
 }
 
-// Port of Go's standard library "path.Clean" (slash-separated lexical path cleaning).
-fn go_path_clean(path: &str) -> String {
-    if path.is_empty() {
-        return ".".to_owned();
-    }
-    let bytes = path.as_bytes();
-    let rooted = bytes[0] == b'/';
-    let n = bytes.len();
-
-    let mut out: Vec<u8> = Vec::with_capacity(n);
-    let (mut r, mut dotdot) = (0usize, 0usize);
-    if rooted {
-        out.push(b'/');
-        r = 1;
-        dotdot = 1;
-    }
-
-    while r < n {
-        if bytes[r] == b'/' {
-            // empty path element
-            r += 1;
-        } else if bytes[r] == b'.' && (r + 1 == n || bytes[r + 1] == b'/') {
-            // . element
-            r += 1;
-        } else if bytes[r] == b'.' && bytes[r + 1] == b'.' && (r + 2 == n || bytes[r + 2] == b'/') {
-            // .. element: remove to last /
-            r += 2;
-            if out.len() > dotdot {
-                // can backtrack
-                out.pop();
-                while out.len() > dotdot && out[out.len() - 1] != b'/' {
-                    out.pop();
-                }
-                if out.len() > dotdot {
-                    // Wait: remove the '/' separator too (matching Go's lazybuf backtracking)
-                    out.pop();
-                }
-            } else if !rooted {
-                // cannot backtrack, but not rooted, so append .. element.
-                if !out.is_empty() {
-                    out.push(b'/');
-                }
-                out.push(b'.');
-                out.push(b'.');
-                dotdot = out.len();
-            }
-        } else {
-            // real path element.
-            // add slash if needed
-            if rooted && out.len() != 1 || !rooted && !out.is_empty() {
-                out.push(b'/');
-            }
-            // copy element
-            while r < n && bytes[r] != b'/' {
-                out.push(bytes[r]);
-                r += 1;
-            }
-        }
-    }
-
-    // Turn empty string into "."
-    if out.is_empty() {
-        return ".".to_owned();
-    }
-
-    String::from_utf8(out).expect("cleaned UTF-8 path is valid UTF-8")
-}
-
 pub(crate) fn validate_alias(log: &Log, fs: &dyn fs::FS, alias: &HashMap<String, String>) -> HashMap<String, String> {
     let mut valid = HashMap::with_capacity(alias.len());
 
@@ -621,7 +553,7 @@ pub(crate) fn validate_alias(log: &Log, fs: &dyn fs::FS, alias: &HashMap<String,
         if !old.starts_with('.')
             && !old.starts_with('/')
             && !fs.is_abs(old)
-            && go_path_clean(&old.replace('\\', "/")) == *old
+            && go_std::path::clean_str(&old.replace('\\', "/")) == *old
         {
             valid.insert(old.clone(), new.clone());
             continue;

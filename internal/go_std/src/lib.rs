@@ -11,6 +11,7 @@ mod casefold_table;
 mod flags;
 mod isprint_table;
 pub mod math;
+pub mod path;
 pub mod shared_bytes;
 pub mod strconv;
 pub mod strings;
