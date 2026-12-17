@@ -5,20 +5,8 @@ use super::*;
 use js_ast::*;
 use std::mem::take;
 
-// TODO: Use exprIn/exprOut from visitExprInOut in js_parser.go.
-#[derive(Default)]
-pub(super) struct ExprIn<'a> {
-    // Note: Pass identity-dependent flags with the owning expression. Go
-    // compares pointers against stmtExprValue, nameToKeepIsFor and propDerivedCtorValue.
-    pub(super) is_stmt_expr: bool,
-    pub(super) name_to_keep: &'a [u8],
-    pub(super) is_derived_class_ctor: bool,
-    pub(super) assign_target: AssignTarget,
-    pub(super) is_method: bool,
-    pub(super) is_lowered_private_method: bool,
-    pub(super) should_mangle_strings_as_props: bool,
-}
-pub(super) struct ExprOut;
+pub(super) use super::js_parser_visit_expr::{ExprIn, TypeofStringOrder};
+pub(super) use super::seam_visit_expr::ObjRestMode;
 #[derive(Default)]
 pub(super) struct VisitFnOpts {
     pub(super) is_method: bool,
@@ -29,14 +17,6 @@ pub(super) struct VisitFnOpts {
 pub(super) struct ClassLoweringInfo {
     pub(super) lower_all_static_fields: bool,
     pub(super) shim_super_ctor_calls: bool,
-}
-pub(super) enum ObjRestMode {
-    ReturnValueIsUnused,
-    MustReturnInitExpr,
-}
-pub(super) enum TypeofStringOrder {
-    OnlyCheckOriginalOrder,
-    CheckBothOrders,
 }
 
 impl<'a> Parser<'a> {
@@ -86,93 +66,6 @@ impl<'a> Parser<'a> {
         r
     }
 
-    // TODO: visitExpr and visitExprInOut in js_parser.go. Resolve bare
-    // identifiers to exercise the statement visitor and single-use counts.
-    pub(super) fn visit_expr(&mut self, expr: Expr<'a>) -> Expr<'a> {
-        self.visit_expr_in_out(expr, ExprIn::default()).0
-    }
-    pub(super) fn visit_expr_in_out(&mut self, mut expr: Expr<'a>, input: ExprIn<'a>) -> (Expr<'a>, ExprOut) {
-        match &mut expr.data {
-            E::EIdentifier(id) if id.r#ref.source_index & 0x80000000 != 0 => {
-                let name = self.load_name_from_ref(id.r#ref);
-                let found = self.find_symbol(expr.loc, name);
-                id.r#ref = found.r#ref;
-                id.must_keep_due_to_with_stmt = found.is_inside_with_scope;
-                // TODO: handleIdentifier in js_parser.go.
-                if input.assign_target != AssignTargetNone {
-                    self.symbols[id.r#ref.inner_index as usize].flags |= ast::COULD_POTENTIALLY_BE_MUTATED;
-                }
-            }
-            E::EUnary(e) => e.value = self.visit_expr(e.value.take()),
-            E::EBinary(e) => {
-                e.left = self.visit_expr(e.left.take());
-                e.right = self.visit_expr(e.right.take());
-            }
-            E::EIf(e) => {
-                e.test = self.visit_expr(e.test.take());
-                e.yes = self.visit_expr(e.yes.take());
-                e.no = self.visit_expr(e.no.take());
-            }
-            E::EDot(e) => e.target = self.visit_expr(e.target.take()),
-            E::EIndex(e) => {
-                e.target = self.visit_expr(e.target.take());
-                e.index = self.visit_expr(e.index.take());
-            }
-            E::ECall(e) => {
-                e.target = self.visit_expr(e.target.take());
-                for arg in &mut e.args {
-                    *arg = self.visit_expr(arg.take());
-                }
-                if self.options.minify_syntax && !self.is_control_flow_dead {
-                    if let E::EIdentifier(id) = &e.target.data {
-                        self.convert_symbol_use_to_call(
-                            id.r#ref,
-                            e.args.len() == 1 && !matches!(e.args[0].data, E::ESpread(_)),
-                        );
-                    }
-                }
-            }
-            E::ENew(e) => {
-                e.target = self.visit_expr(e.target.take());
-                for arg in &mut e.args {
-                    *arg = self.visit_expr(arg.take());
-                }
-            }
-            E::EArray(e) => {
-                for v in &mut e.items {
-                    *v = self.visit_expr(v.take());
-                }
-            }
-            E::EFunction(e) => {
-                let loc = e.r#fn.open_paren_loc;
-                self.visit_fn(
-                    &mut e.r#fn,
-                    loc,
-                    VisitFnOpts {
-                        is_method: input.is_method,
-                        is_lowered_private_method: input.is_lowered_private_method,
-                        is_derived_class_ctor: input.is_derived_class_ctor,
-                    },
-                );
-            }
-            _ => {}
-        }
-        (expr, ExprOut)
-    }
-    // TODO: convertSymbolUseToCall in js_parser.go.
-    fn convert_symbol_use_to_call(&mut self, r: Ref, single: bool) {
-        let Some(part) = &mut self.current_part else { return };
-        let usage = part.symbol_uses.entry(r).or_default();
-        usage.count_estimate = usage.count_estimate.wrapping_sub(1);
-        if usage.count_estimate == 0 {
-            part.symbol_uses.remove(&r);
-        }
-        let usage = part.symbol_call_uses.entry(r).or_default();
-        usage.call_count_estimate += 1;
-        if single {
-            usage.single_arg_non_spread_call_count_estimate += 1;
-        }
-    }
     // TODO: visitFn and visitArgs in js_parser.go. Enter both scopes for
     // ordinary functions so their statements can be tested before lowering.
     pub(super) fn visit_fn(&mut self, f: &mut js_ast::Fn<'a>, scope_loc: Loc, opts: VisitFnOpts) {
@@ -218,65 +111,19 @@ impl<'a> Parser<'a> {
         }
         f.body.block.stmts = self.visit_stmts_and_prepend_temp_refs(
             take(&mut f.body.block.stmts),
-            PrependTempRefsOpts { fn_body_loc: Some(f.body.loc), kind: StmtsKind::FnBody },
+            PrependTempRefsOpts { fn_body_loc: Some(f.body.loc), kind: StmtsKind::FnBody, ..Default::default() },
         );
         self.pop_scope();
         self.pop_scope();
         self.fn_or_arrow_data_visit = old;
         self.fn_only_data_visit = old_only;
     }
-    // TODO: When integrating the parser in js_parser.go, change Parser.ts_enums
-    // to the byte-keyed type already used by AST.ts_enums, and remove this adapter.
-    // Note: The shared parser currently accepts only UTF-8 keys here. All
-    // members (including lone surrogates) also live in the byte-keyed namespace
-    // map. Leave non-UTF-8 keys there and recover them when building the AST.
     pub(super) fn cache_ts_enum(&mut self, r: Ref, members: HashMap<&'a [u8], TSEnumValue<'a>>) {
-        self.ts_enums
-            .insert(r, members.into_iter().filter_map(|(k, v)| std::str::from_utf8(k).ok().map(|s| (s, v))).collect());
+        self.ts_enums.insert(r, members);
     }
 
     pub(super) fn take_ts_enums(&mut self) -> HashMap<Ref, HashMap<&'a [u8], TSEnumValue<'a>>> {
-        use TSNamespaceMemberData::*;
-        let mut result = HashMap::new();
-        for (r, entries) in take(&mut self.ts_enums) {
-            let mut values: HashMap<_, _> = entries.into_iter().map(|(name, v)| (name.as_bytes(), v)).collect();
-            if let Some(TSNamespaceMemberNamespace(ns)) = self.ref_to_ts_namespace_member_data.get(&r) {
-                let members = &self.scopes[ns.exported_members];
-                // Sibling enum declarations share a namespace. Only the last
-                // declaration contributes to this particular cross-module map.
-                let start = std::cell::OnceCell::new();
-                for (&name, member) in members {
-                    if std::str::from_utf8(name).is_ok() || !member.is_enum_value {
-                        continue;
-                    }
-                    let last = *start.get_or_init(|| {
-                        self.scopes_in_order_for_enum
-                            .values()
-                            .filter_map(|v| v.first())
-                            .filter(|s| {
-                                self.scopes[s.scope]
-                                    .ts_namespace
-                                    .as_ref()
-                                    .is_some_and(|n| n.exported_members == ns.exported_members)
-                            })
-                            .map(|s| s.loc.start)
-                            .max()
-                            .unwrap_or_default()
-                    });
-                    if member.loc.start < last {
-                        continue;
-                    }
-                    let value = match member.data {
-                        TSNamespaceMemberEnumNumber(n) => TSEnumValue { number: n.value, ..Default::default() },
-                        TSNamespaceMemberEnumString(s) => TSEnumValue { string: Some(s.value), ..Default::default() },
-                        _ => continue,
-                    };
-                    values.insert(name, value);
-                }
-            }
-            result.insert(r, values);
-        }
-        result
+        take(&mut self.ts_enums)
     }
 
     // TODO: shouldLowerUsingDeclarations and lowerUsingDeclarationContext in js_parser_lower.go.
@@ -320,18 +167,10 @@ impl<'a> Parser<'a> {
         stmts.push(self.alloc, Stmt { loc, data: S::SForOf(self.alloc.new_box(s)) });
         stmts
     }
-    // TODO: computeClassLoweringInfo and privateSymbolNeedsToBeLowered in js_parser_lower_class.go.
+    // TODO: computeClassLoweringInfo in js_parser_lower_class.go.
     pub(super) fn compute_class_lowering_info(&self, _class: &Class<'a>) -> ClassLoweringInfo {
         ClassLoweringInfo::default()
     }
-    pub(super) fn private_symbol_needs_to_be_lowered(&self, private: &EPrivateIdentifier) -> bool {
-        self.symbols[private.r#ref.inner_index as usize].flags.has(ast::PRIVATE_SYMBOL_MUST_BE_LOWERED)
-    }
-    // TODO: warnAboutEqualityCheck and warnAboutTypeofAndString in js_parser.go.
-    pub(super) fn warn_about_equality_check(&mut self, _op: &str, _value: &Expr<'a>, _loc: Loc) -> bool {
-        false
-    }
-    pub(super) fn warn_about_typeof_and_string(&mut self, _a: &Expr<'a>, _b: &Expr<'a>, _order: TypeofStringOrder) {}
 }
 
 // TODO: lowerUsingDeclarationContext.scanStmts and .finalize in js_parser_lower.go.

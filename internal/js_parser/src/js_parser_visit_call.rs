@@ -982,33 +982,38 @@ impl<'a> Parser<'a> {
             if let Some((target, loc, private)) = self.extract_private_index(&mut e.target) {
                 // "foo.#bar(123)" => "__privateGet(_a = foo, #bar).call(_a, 123)"
                 let target_loc = target.loc;
-                let (mut target_func, mut target_wrap_func) = self.capture_value_with_possible_side_effects(
+                let mut captured = self.capture_value_with_possible_side_effects(
                     target_loc,
                     2,
                     target,
                     CaptureValueMode::ValueCouldBeMutated,
                 );
-                let get = self.lower_private_get(target_func(), loc, &private);
-                e.args.insert(self.alloc, 0, target_func());
+                let first = captured.value(self);
+                let get = self.lower_private_get(first, loc, &private);
+                let second = captured.value(self);
+                e.args.insert(self.alloc, 0, second);
                 return (
-                    target_wrap_func(Expr {
-                        loc: target_loc,
-                        data: E::ECall(self.alloc.new_box(ECall {
-                            target: Expr {
-                                loc: target_loc,
-                                data: E::EDot(self.alloc.new_box(EDot {
-                                    target: get,
-                                    name: "call",
-                                    name_loc: target_loc,
-                                    ..Default::default()
-                                })),
-                            },
-                            args: std::mem::take(&mut e.args),
-                            can_be_unwrapped_if_unused: e.can_be_unwrapped_if_unused,
-                            kind: TargetWasOriginallyPropertyAccess,
-                            ..Default::default()
-                        })),
-                    }),
+                    captured.wrap(
+                        self.alloc,
+                        Some(Expr {
+                            loc: target_loc,
+                            data: E::ECall(self.alloc.new_box(ECall {
+                                target: Expr {
+                                    loc: target_loc,
+                                    data: E::EDot(self.alloc.new_box(EDot {
+                                        target: get,
+                                        name: "call",
+                                        name_loc: target_loc,
+                                        ..Default::default()
+                                    })),
+                                },
+                                args: std::mem::take(&mut e.args),
+                                can_be_unwrapped_if_unused: e.can_be_unwrapped_if_unused,
+                                kind: TargetWasOriginallyPropertyAccess,
+                                ..Default::default()
+                            })),
+                        }),
+                    ),
                     ExprOut::default(),
                 );
             }

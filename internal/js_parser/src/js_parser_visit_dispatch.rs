@@ -247,7 +247,16 @@ impl<'a> Parser<'a> {
                     }
                 }
                 if let Some(value) = s.value_or_nil.take() {
-                    let value = self.visit_expr(value);
+                    let suspicious = take(&mut self.suspicious_logical_operator_inside_arrow);
+                    let value = if suspicious {
+                        self.visit_expr_in_out(
+                            value,
+                            ExprIn { suspicious_logical_operator_inside_arrow: true, ..Default::default() },
+                        )
+                        .0
+                    } else {
+                        self.visit_expr(value)
+                    };
                     // Returning undefined is implicit except when inside an async generator
                     // function, where "return undefined" behaves like "return await undefined"
                     // but just "return" has no "await".

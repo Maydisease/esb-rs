@@ -132,7 +132,7 @@ struct Parser<'a> {
     local_type_names: HashMap<&'a [u8], bool>,
     // Note: Reuse the explicit stack for TypeScript type skipping across annotations.
     ts_type_stack: Vec<ts_parser::TypeStep>,
-    ts_enums: HashMap<Ref, HashMap<&'a str, js_ast::TSEnumValue<'a>>>,
+    ts_enums: HashMap<Ref, HashMap<&'a [u8], js_ast::TSEnumValue<'a>>>,
     const_values: HashMap<Ref, js_ast::ConstValue<'a>>,
     prop_derived_ctor_value: Option<E<'a>>,
     prop_method_decorator_scope: Option<ScopeId>,
@@ -200,7 +200,8 @@ struct Parser<'a> {
     template_tag: Option<E<'a>>,
     delete_target: Option<E<'a>>,
     loop_body: Option<js_ast::S<'a>>,
-    suspicious_logical_operator_inside_arrow: Option<E<'a>>,
+    // Note: Replaces Go's pointer identity check against the single return's EBinary.
+    suspicious_logical_operator_inside_arrow: bool,
     module_scope: ScopeId,
 
     // This is internal-only data used for the implementation of Yarn PnP

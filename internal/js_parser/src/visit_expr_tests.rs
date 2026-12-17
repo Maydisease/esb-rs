@@ -274,7 +274,8 @@ fn visit_one<'a>(mut p: Parser<'a>, flags: u32, mode: &str, b: &mut String) -> L
 
     let mut x = if matches!(mode, "regex" | "define") { Expr::default() } else { p.parse_expr(LLowest)? };
     p.module_scope = p.current_scope;
-    p.scopes_in_order.remove(0);
+    p.scopes_in_order.reverse();
+    p.scopes_in_order.pop();
     p.fn_or_arrow_data_visit.is_outside_fn_or_arrow = true;
     p.fn_only_data_visit.is_this_nested = flags & NESTED != 0;
     p.suppress_warnings_about_weird_code = flags & QUIET != 0;

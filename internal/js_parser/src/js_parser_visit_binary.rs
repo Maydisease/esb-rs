@@ -528,8 +528,12 @@ impl<'a> BinaryExprVisitor<'a> {
                     } else {
                         ObjRestMode::MustReturnInitExpr
                     };
-                    if let Some(result) = p.lower_assign(&mut e.left, &mut e.right, mode) {
-                        return result;
+                    match p.lower_assign(e.left.take(), e.right.take(), mode) {
+                        Ok(result) => return result,
+                        Err((left, right)) => {
+                            e.left = left;
+                            e.right = right;
+                        }
                     }
 
                     // If CommonJS-style exports are disabled, then references to them are

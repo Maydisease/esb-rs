@@ -186,7 +186,9 @@ impl<'a> Parser<'a> {
             (opts.is_unique_formal_parameters || use_strict_loc.is_some() || !has_simple_args || self.is_strict_mode())
                 .then(HashMap::new);
         for arg in args {
-            self.visit_decorators(&mut arg.decorators, opts.decorator_scope);
+            if let Some(scope) = opts.decorator_scope {
+                self.visit_decorators(&mut arg.decorators, scope);
+            }
             self.visit_binding(&mut arg.binding, BindingOpts { duplicate_arg_check: duplicate_arg_check.as_mut() });
             if let Some(e) = &mut arg.default_or_nil {
                 *e = self.visit_expr(e.take());

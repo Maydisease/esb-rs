@@ -5,6 +5,10 @@ use super::js_parser_visit_expr::{ExprIn, ExprOut, ThisArgFunc, ThisArgWrapFunc}
 use super::*;
 use js_ast::*;
 
+pub(super) use super::js_parser_visit_class::{is_unsightly_primitive, CaptureValueMode};
+pub(super) use super::js_parser_visit_stmts::{BindingOpts, PrependTempRefsOpts, StmtsKind};
+pub(super) use super::seam_visit_stmts::VisitFnOpts;
+
 #[derive(Default, Clone, Copy)]
 pub(super) struct IdentifierOpts {
     pub(super) assign_target: AssignTarget,
@@ -15,64 +19,12 @@ pub(super) struct IdentifierOpts {
     pub(super) was_originally_identifier: bool,
     pub(super) match_against_defines: bool,
 }
-pub(super) struct FindSymbolResult {
-    pub(super) r#ref: Ref,
-    pub(super) declare_loc: Loc,
-    pub(super) is_inside_with_scope: bool,
-}
-pub(super) struct BindingOpts<'b, 'a> {
-    pub(super) duplicate_arg_check: Option<&'b mut HashMap<&'a [u8], Range>>,
-}
-pub(super) enum CaptureValueMode {
-    ValueDefinitelyNotMutated,
-    ValueCouldBeMutated,
-}
 pub(super) enum ObjRestMode {
     MustReturnInitExpr,
     ReturnValueIsUnused,
 }
 
-// TODO: isUnsightlyPrimitive, js_parser.go:11791, shared with the statement visitor.
-pub(super) fn is_unsightly_primitive(data: &E<'_>) -> bool {
-    matches!(data, E::EBoolean(_) | E::ENull(_) | E::EUndefined(_) | E::ENumber(_) | E::EBigInt(_) | E::EString(_))
-}
 impl<'a> Parser<'a> {
-    // TODO: findSymbol, js_parser.go:8682. Replace with the statement visitor's
-    // version once available, including lookup in TypeScript namespace blocks.
-    pub(super) fn find_symbol(&mut self, loc: Loc, name: &'a [u8]) -> FindSymbolResult {
-        let mut s = self.current_scope;
-        let mut is_inside_with_scope = false;
-        let mut did_forbid_arguments = false;
-        let (r, declare_loc) = loop {
-            let scope = &self.scopes[s];
-            is_inside_with_scope |= scope.kind == ScopeWith;
-            if scope.forbid_arguments && name == b"arguments" && !did_forbid_arguments {
-                self.log.add_error(
-                    Some(&mut self.tracker),
-                    js_lexer::range_of_identifier(self.source, loc),
-                    format!("Cannot access {} here:", go_std::strconv::quote(name)),
-                );
-                did_forbid_arguments = true;
-            }
-            if let Some(member) = scope.members.get(name) {
-                break (member.r#ref, member.loc);
-            }
-            assert!(scope.ts_namespace.is_none(), "findSymbol: TS namespace");
-            if let Some(parent) = scope.parent {
-                s = parent;
-                continue;
-            }
-            self.check_for_unrepresentable_identifier(loc, name);
-            let r = self.new_symbol(ast::SymbolUnbound, name);
-            self.scopes[self.module_scope].members.insert(name, ScopeMember { r#ref: r, loc: Loc { start: -1 } });
-            break (r, loc);
-        };
-        if is_inside_with_scope {
-            self.symbols[r.inner_index as usize].flags |= ast::MUST_NOT_BE_RENAMED;
-        }
-        self.record_usage(r);
-        FindSymbolResult { r#ref: r, declare_loc, is_inside_with_scope }
-    }
     // TODO: handleIdentifier, js_parser.go:17058. Import assignments,
     // namespace aliases, capturing arguments and TS namespace rewrites are external.
     pub(super) fn handle_identifier(
@@ -149,83 +101,6 @@ impl<'a> Parser<'a> {
         }
         Expr { loc, data: E::EIdentifier(e) }
     }
-    // TODO: visitDecorators, js_parser.go:12145.
-    pub(super) fn visit_decorators(&mut self, decorators: &mut [Decorator<'a>], scope: Option<ScopeId>) {
-        if !decorators.is_empty() {
-            let old = self.current_scope;
-            self.current_scope = scope.expect("decorator scope");
-            for d in decorators {
-                d.value = self.visit_expr(d.value.take())
-            }
-            self.current_scope = old;
-        }
-    }
-    // TODO: visitBinding and recordDeclaredSymbol, js_parser.go:10063–10140.
-    pub(super) fn visit_binding(&mut self, binding: &mut Binding<'a>, mut opts: BindingOpts<'_, 'a>) {
-        match &mut binding.data {
-            B::BMissing(_) => {}
-            B::BIdentifier(id) => {
-                let r = id.r#ref;
-                let symbol = &self.symbols[r.inner_index as usize];
-                let name = symbol.original_name;
-                let is_top_level = self.current_scope == self.module_scope
-                    || (symbol.kind.is_hoisted()
-                        && self.scopes[self.module_scope].members.get(name).is_some_and(|m| m.r#ref == r));
-                self.current_part.as_mut().unwrap().declared_symbols.push(DeclaredSymbol { r#ref: r, is_top_level });
-                self.validate_declared_symbol_name(binding.loc, name);
-                if let Some(map) = opts.duplicate_arg_check {
-                    let range = js_lexer::range_of_identifier(self.source, binding.loc);
-                    if let Some(&first) = map.get(name).filter(|r| r.len > 0) {
-                        let q = go_std::strconv::quote(name);
-                        let note = self.tracker.msg_data(first, format!("The name {q} was originally bound here:"));
-                        self.log.add_error_with_notes(
-                            Some(&mut self.tracker),
-                            range,
-                            format!("{q} cannot be bound multiple times in the same parameter list"),
-                            vec![note],
-                        );
-                    } else {
-                        map.insert(name, range);
-                    }
-                }
-            }
-            B::BArray(b) => {
-                for item in &mut b.items {
-                    self.visit_binding(
-                        &mut item.binding,
-                        BindingOpts { duplicate_arg_check: opts.duplicate_arg_check.as_deref_mut() },
-                    );
-                    self.visit_binding_default(&item.binding, &mut item.default_value_or_nil);
-                }
-            }
-            B::BObject(b) => {
-                for prop in &mut b.properties {
-                    if !prop.is_spread {
-                        prop.key = self
-                            .visit_expr_in_out(
-                                prop.key.take(),
-                                ExprIn { should_mangle_strings_as_props: true, ..Default::default() },
-                            )
-                            .0
-                    }
-                    self.visit_binding(
-                        &mut prop.value,
-                        BindingOpts { duplicate_arg_check: opts.duplicate_arg_check.as_deref_mut() },
-                    );
-                    self.visit_binding_default(&prop.value, &mut prop.default_value_or_nil);
-                }
-            }
-        }
-    }
-    fn visit_binding_default(&mut self, binding: &Binding<'a>, value: &mut Option<Expr<'a>>) {
-        if let Some(v) = value {
-            let mut input = ExprIn::default();
-            if let B::BIdentifier(id) = &binding.data {
-                input.name_to_keep = self.symbols[id.r#ref.inner_index as usize].original_name;
-            }
-            *v = self.visit_expr_in_out(v.take(), input).0
-        }
-    }
     // TODO: warnAboutImportNamespaceCall, js_parser.go:16859.
     pub(super) fn warn_about_import_namespace_call(&mut self, target: &Expr<'_>, _kind: ImportNamespaceCallKind) {
         assert!(
@@ -245,16 +120,6 @@ impl<'a> Parser<'a> {
             return value;
         }
         Expr { loc: value.loc, data: E::EInlinedEnum(self.alloc.new_box(EInlinedEnum { value, comment })) }
-    }
-    // TODO: captureValueWithPossibleSideEffects, js_parser.go:12029.
-    pub(super) fn capture_value_with_possible_side_effects(
-        &mut self,
-        _loc: Loc,
-        _count: usize,
-        _value: Expr<'a>,
-        _mode: CaptureValueMode,
-    ) -> (ThisArgFunc<'a>, ThisArgWrapFunc<'a>) {
-        panic!("captureValueWithPossibleSideEffects")
     }
     // TODO: captureThis, js_parser_lower.go:254.
     pub(super) fn capture_this(&mut self) -> Ref {
@@ -297,21 +162,6 @@ impl<'a> Parser<'a> {
             E::EIndex(e) if self.should_lower_super_property_access(&e.target) => Some(e.index.take()),
             _ => None,
         }
-    }
-    // TODO: lowerAssign, js_parser_lower.go:1414. No transform needed for
-    // targets without unsupported destructuring, private or super accesses.
-    pub(super) fn lower_assign(
-        &mut self,
-        _left: &mut Expr<'a>,
-        _right: &mut Expr<'a>,
-        _mode: ObjRestMode,
-    ) -> Option<Expr<'a>> {
-        assert!(
-            !self.options.unsupported_js_features.has(compat::OBJECT_REST_SPREAD)
-                && !self.fn_or_arrow_data_visit.should_lower_super_property_access,
-            "lowerAssign"
-        );
-        None
     }
     // TODO: maybeLowerSetBinOp, js_parser_lower.go:1896.
     pub(super) fn maybe_lower_set_bin_op(
@@ -490,118 +340,6 @@ impl<'a> Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    // TODO: Share maybeTransposeIfExprChain (js_parser.go:11918) with the statement visitor.
-    pub(super) fn maybe_transpose_if_expr_chain(
-        &mut self,
-        mut expr: Expr<'a>,
-        mut visit: impl FnMut(&mut Self, Expr<'a>) -> Expr<'a>,
-    ) -> Expr<'a> {
-        // Note: Mutate leaves in Go's depth-first order without using its growing stack.
-        let mut pending = Vec::new();
-        let mut current = &mut expr;
-        loop {
-            match current {
-                Expr { data: E::EIf(e), .. } => {
-                    let e = &mut **e;
-                    pending.push(&mut e.no);
-                    current = &mut e.yes;
-                }
-                leaf => {
-                    *leaf = visit(self, leaf.take());
-                    let Some(next) = pending.pop() else { break };
-                    current = next;
-                }
-            }
-        }
-        expr
-    }
-
-    // TODO: Share maybeInlineIIFE (js_parser.go:11927) with the statement visitor.
-    pub(super) fn maybe_inline_iife(&self, loc: Loc, e: &mut ECall<'a>) -> Option<Expr<'a>> {
-        if !e.args.is_empty() {
-            return None;
-        }
-
-        // Note: Do not inline async arrow functions as they are not IIFEs. In
-        // particular, they are not necessarily invoked immediately, and any
-        // exceptions involved in their evaluation will be swallowed without
-        // bubbling up to the surrounding context.
-        let E::EArrow(arrow) = &mut e.target.data else { return None };
-        if !arrow.args.is_empty() || arrow.is_async {
-            return None;
-        }
-        let stmts = &mut arrow.body.block.stmts;
-        // "(() => {})()" => "void 0"
-        if stmts.is_empty() {
-            return Some(Expr { loc, data: E::EUndefined(EUndefined) });
-        }
-        if stmts.len() == 1 {
-            // Be careful about "/* @__PURE__ */" comments:
-            //
-            //   OK:  "(() => x)()"                 => "x"
-            //   BAD: "/* @__PURE__ */ (() => x)()" => "x"
-            //
-            // The comment indicates that the function body is eligible for
-            // dead code elimination. Since we don't have a direct AST node
-            // for that, we can't currently unwrap that and preserve the
-            // intent. So if it does have a pure comment, only remove it if
-            // the value itself is already pure.
-            let can_unwrap = |value: &Expr<'a>| {
-                !e.can_be_unwrapped_if_unused
-                    || make_helper_context(&|r| (self.ast_helpers)(&self.symbols, r))
-                        .expr_can_be_removed_if_unused(value)
-            };
-            match &mut stmts[0].data {
-                // "(() => { return })()" => "void 0"
-                // "(() => { return 123 })()" => "123"
-                S::SReturn(s) => {
-                    if s.value_or_nil.as_ref().is_none_or(can_unwrap) {
-                        return Some(
-                            s.value_or_nil
-                                .take()
-                                .unwrap_or(Expr { loc: Loc::default(), data: E::EUndefined(EUndefined) }),
-                        );
-                    }
-                }
-                // "(() => { x })()" => "void x"
-                // Note: The removal check for "void x" is the one for "x".
-                S::SExpr(s) if can_unwrap(&s.value) => {
-                    return Some(Expr {
-                        loc: s.value.loc,
-                        data: E::EUnary(self.alloc.new_box(EUnary {
-                            value: s.value.take(),
-                            op: UnOpVoid,
-                            ..Default::default()
-                        })),
-                    });
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-
-    // TODO: Share iifeCanBeRemovedIfUnused (js_parser.go:11983) with the statement visitor.
-    pub(super) fn iife_can_be_removed_if_unused(&self, args: &[Arg<'a>], body: &FnBody<'a>) -> bool {
-        let is_unbound = |r| (self.ast_helpers)(&self.symbols, r);
-        let helpers = make_helper_context(&is_unbound);
-        for arg in args {
-            if arg.default_or_nil.as_ref().is_some_and(|v| !helpers.expr_can_be_removed_if_unused(v)) {
-                // The default value has a side effect
-                return false;
-            }
-            if !matches!(arg.binding.data, B::BIdentifier(_)) {
-                // Destructuring is a side effect (due to property access)
-                return false;
-            }
-        }
-        // Check whether any statements have side effects or not. Consider return
-        // statements as not having side effects because if the IIFE can be removed
-        // then we know the return value is unused, so we know that returning the
-        // value has no side effects.
-        helpers.stmts_can_be_removed_if_unused(&body.block.stmts, RETURN_CAN_BE_REMOVED_IF_UNUSED)
-    }
-
     // TODO: handleGlobPattern (js_parser.go:16617), when the argument could be a glob.
     pub(super) fn handle_glob_pattern(
         &mut self,
@@ -621,7 +359,7 @@ impl<'a> Parser<'a> {
     // TODO: Share convertSymbolUseToCall (js_parser.go:16834) with the remaining visit pass.
     pub(super) fn convert_symbol_use_to_call(&mut self, r: Ref, is_single_non_spread_arg_call: bool) {
         // Remove the normal symbol use
-        let part = self.current_part.as_mut().unwrap();
+        let Some(part) = &mut self.current_part else { return };
         let usage = part.symbol_uses.entry(r).or_default();
         usage.count_estimate = usage.count_estimate.wrapping_sub(1);
         if usage.count_estimate == 0 {
@@ -752,46 +490,6 @@ impl<'a> Parser<'a> {
     ) -> Expr<'a> {
         panic!("lowerTemplateLiteral")
     }
-}
-pub(super) struct VisitFnOpts {
-    pub(super) is_method: bool,
-    pub(super) is_derived_class_ctor: bool,
-    pub(super) is_lowered_private_method: bool,
-}
-pub(super) enum StmtsKind {
-    FnBody,
-}
-pub(super) struct PrependTempRefsOpts {
-    pub(super) fn_body_loc: Option<Loc>,
-    pub(super) kind: StmtsKind,
-    // Note: Passed to the single return's ExprIn instead of storing a Go node pointer.
-    pub(super) suspicious_logical_operator_inside_arrow: bool,
-}
-#[derive(Clone, Copy)]
-pub(super) struct VisitClassResult {
-    pub(super) body_scope: ScopeId,
-    pub(super) inner_class_name_ref: Ref,
-    pub(super) super_ctor_ref: Ref,
-    pub(super) can_be_removed_if_unused: bool,
-}
-impl<'a> Parser<'a> {
-    // TODO: pushScopeForVisitPass, js_parser.go:8657.
-    pub(super) fn push_scope_for_visit_pass(&mut self, kind: ScopeKind, loc: Loc) {
-        let order = self.scopes_in_order.remove(0);
-        assert!(order.loc == loc && self.scopes[order.scope].kind == kind, "unexpected visit scope");
-        self.current_scope = order.scope;
-        if let Some(part) = &mut self.current_part {
-            part.scopes.push(order.scope)
-        }
-    }
-    // TODO: visitStmtsAndPrependTempRefs, js_parser.go.
-    pub(super) fn visit_stmts_and_prepend_temp_refs(
-        &mut self,
-        _stmts: arena::Vec<'a, Stmt<'a>>,
-        _opts: PrependTempRefsOpts,
-    ) -> arena::Vec<'a, Stmt<'a>> {
-        panic!("visitStmtsAndPrependTempRefs")
-    }
     // TODO: lowerFunction, js_parser_lower.go.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lower_function(
@@ -806,33 +504,5 @@ impl<'a> Parser<'a> {
         _is_arrow: bool,
     ) {
         panic!("lowerFunction")
-    }
-    // TODO: keepExprSymbolName, js_parser.go.
-    pub(super) fn keep_expr_symbol_name(&mut self, _expr: Expr<'a>, _name: &'a [u8]) -> Expr<'a> {
-        panic!("keepExprSymbolName")
-    }
-    // TODO: visitFn, js_parser.go.
-    pub(super) fn visit_fn(&mut self, _f: &mut Fn<'a>, _loc: Loc, _opts: VisitFnOpts) {
-        panic!("visitFn")
-    }
-    // TODO: visitClass, js_parser.go.
-    pub(super) fn visit_class(
-        &mut self,
-        _loc: Loc,
-        _class: &mut Class<'a>,
-        _default_name_ref: Ref,
-        _name: &'a [u8],
-    ) -> VisitClassResult {
-        panic!("visitClass")
-    }
-    // TODO: lowerClass, js_parser_lower_class.go.
-    pub(super) fn lower_class(
-        &mut self,
-        _stmt: Stmt<'a>,
-        _expr: Expr<'a>,
-        _result: VisitClassResult,
-        _name: &'a [u8],
-    ) -> (arena::Vec<'a, Stmt<'a>>, Expr<'a>) {
-        panic!("lowerClass")
     }
 }

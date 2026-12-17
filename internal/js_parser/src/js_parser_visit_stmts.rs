@@ -242,6 +242,8 @@ pub(super) fn should_keep_stmt_in_dead_control_flow<'a>(alloc: Alloc<'a>, stmt: 
 pub(super) struct PrependTempRefsOpts {
     pub(super) fn_body_loc: Option<Loc>,
     pub(super) kind: StmtsKind,
+    // Note: Passed to the single return's ExprIn instead of storing a Go node pointer.
+    pub(super) suspicious_logical_operator_inside_arrow: bool,
 }
 
 #[derive(Default, PartialEq, Eq, Copy, Clone)]
@@ -296,7 +298,12 @@ impl<'a> Parser<'a> {
         let alloc = self.alloc;
         let old_temp_refs = take(&mut self.temp_refs_to_declare);
         let old_temp_ref_count = take(&mut self.temp_ref_count);
+        let old_suspicious = std::mem::replace(
+            &mut self.suspicious_logical_operator_inside_arrow,
+            opts.suspicious_logical_operator_inside_arrow,
+        );
         let mut stmts = self.visit_stmts(stmts, opts.kind);
+        self.suspicious_logical_operator_inside_arrow = old_suspicious;
 
         // Prepend values for "this" and "arguments"
         if let Some(loc) = opts.fn_body_loc {

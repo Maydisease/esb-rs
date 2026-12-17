@@ -412,30 +412,35 @@ impl<'a> Parser<'a> {
             if let Some((target, private_loc, private)) = self.extract_private_index(&mut tag) {
                 // "foo.#bar`123`" => "__privateGet(_a = foo, #bar).bind(_a)`123`"
                 let target_loc = target.loc;
-                let (mut target_func, mut target_wrap_func) = self.capture_value_with_possible_side_effects(
+                let mut captured = self.capture_value_with_possible_side_effects(
                     target_loc,
                     2,
                     target,
                     CaptureValueMode::ValueCouldBeMutated,
                 );
-                let get = self.lower_private_get(target_func(), private_loc, &private);
-                tag = target_wrap_func(Expr {
-                    loc: target_loc,
-                    data: E::ECall(self.alloc.new_box(ECall {
-                        target: Expr {
-                            loc: target_loc,
-                            data: E::EDot(self.alloc.new_box(EDot {
-                                target: get,
-                                name: "bind",
-                                name_loc: target_loc,
-                                ..Default::default()
-                            })),
-                        },
-                        args: self.alloc.vec_from_iter([target_func()]),
-                        kind: TargetWasOriginallyPropertyAccess,
-                        ..Default::default()
-                    })),
-                });
+                let first = captured.value(self);
+                let get = self.lower_private_get(first, private_loc, &private);
+                let second = captured.value(self);
+                tag = captured.wrap(
+                    self.alloc,
+                    Some(Expr {
+                        loc: target_loc,
+                        data: E::ECall(self.alloc.new_box(ECall {
+                            target: Expr {
+                                loc: target_loc,
+                                data: E::EDot(self.alloc.new_box(EDot {
+                                    target: get,
+                                    name: "bind",
+                                    name_loc: target_loc,
+                                    ..Default::default()
+                                })),
+                            },
+                            args: self.alloc.vec_from_iter([second]),
+                            kind: TargetWasOriginallyPropertyAccess,
+                            ..Default::default()
+                        })),
+                    }),
+                );
             }
             e.tag_or_nil = Some(tag);
         }
