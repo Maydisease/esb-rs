@@ -144,7 +144,8 @@ lengths and sort order, which the minifier and the linker depend on.
    `ast::Symbol.original_name` (mangled properties and generated storage names of class fields get
    there; names from identifiers are always UTF-8), `js_ast::TSNamespaceMembers` keys,
    `AST.ts_enums` inner keys, `AST.mangled_props` and `reserved_props` keys,
-   `Part.import_symbol_property_uses` inner keys and `EInlinedEnum.comment`. Then fix every place
+   `Part.import_symbol_property_uses` inner keys, `EInlinedEnum.comment`, and the keys and values
+   of the mangle cache (`api::MangleCache`, `config::MangleCache`: they come from JSON strings). Then fix every place
    marked `// Note: lone surrogates are lost here` (the parse pass marks them), `renamer`,
    `js_printer`, `js_ast_text` (its Go side skips such cases today: stop skipping them), and add
    oracle cases with lone surrogates for each field. `Scope.members` keys, `EDot.name` and the
@@ -201,7 +202,8 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
-| `pkg/api` | The types of `api.go`, `api_js_table.go` and `favicon.go`. The functions of `api.go` and everything else aren't ported. |
+| `pkg/api` | The types of `api.go`, `api_js_table.go`, `favicon.go`, and from `api_impl.go` the option validation, message conversion, message formatting and metafile analysis (lines 1–900, 1201–1253, 2216–2591). Contexts, build, transform, plugins, serve and watch aren't ported. `seam.rs` has working copies of `resolver.IsPackagePath` and `bundler.DefaultExtensionToLoaderMap` until those packages exist. `go_path_clean` in `api_impl.rs` is Go's `path.Clean`; move it to `go_std` when the resolver needs it. |
+| `pkg/cli` | The parsing of command-line flags (`cli.go`, most of `cli_impl.go`, `mangle_cache.go`). `Run`, `runImpl` and `serveImpl` need the build API and aren't ported. |
 | `internal/xxhash` | Done. |
 | `internal/runtime` | Done. The Rust parser doesn't exist yet, so the runtime source isn't parsed by it in a test like the Go test does. |
 | `internal/cli_helpers` | Done. It has its own `Loader` enum until `pkg/api` is ported. |

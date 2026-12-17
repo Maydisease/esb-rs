@@ -40,7 +40,10 @@ PORTED = {
     'internal/resolver': {'dataurl.go': 1.0},
     'cmd/esbuild': {'stdio_protocol.go': 1.0, 'version.go': 1.0},
     # api.go: the types; the functions at the end need api_impl.go
-    'pkg/api': {'api.go': 0.9, 'api_js_table.go': 1.0, 'favicon.go': 1.0},
+    # api_impl.go: lines 1-900, 1201-1253 and 2216-2591 (1,329 of 2,591 lines)
+    'pkg/api': {'api.go': 0.9, 'api_js_table.go': 1.0, 'favicon.go': 1.0, 'api_impl.go': 0.51},
+    # cli.go without Run; cli_impl.go without runImpl and serveImpl (1,304 of 1,594 lines)
+    'pkg/cli': {'cli.go': 0.8, 'cli_impl.go': 0.82, 'mangle_cache.go': 1.0, 'cli_js_table.go': 1.0},
     'internal/xxhash': 'all',
     'internal/runtime': 'all',
     'internal/cli_helpers': 'all',
