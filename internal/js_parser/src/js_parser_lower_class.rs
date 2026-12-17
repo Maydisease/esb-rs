@@ -652,7 +652,7 @@ impl<'a> Parser<'a> {
         expr: Expr<'a>,
         result: VisitClassResult,
         name_to_keep: &'a [u8],
-    ) -> (arena::Vec<'a, Stmt<'a>>, Expr<'a>) {
+    ) -> (arena::Vec<'a, Stmt<'a>>, Expr<'a>, Option<ast::LocRef>) {
         let mut ctx = LowerClassContext {
             name_to_keep,
             extends_ref: ast::INVALID_REF,
@@ -2215,7 +2215,7 @@ impl<'a> LowerClassContext<'a> {
         mut self,
         p: &mut Parser<'a>,
         result: VisitClassResult,
-    ) -> (arena::Vec<'a, Stmt<'a>>, Expr<'a>) {
+    ) -> (arena::Vec<'a, Stmt<'a>>, Expr<'a>, Option<ast::LocRef>) {
         let alloc = p.alloc;
         let loc = self.class_loc;
         // When bundling is enabled, we convert top-level class statements to
@@ -2449,13 +2449,19 @@ impl<'a> LowerClassContext<'a> {
             if let Some(capture) = self.capture {
                 class_expr = capture.wrap(alloc, Some(class_expr));
             }
-            return (alloc.new_vec(), class_expr);
+            return (alloc.new_vec(), class_expr, None);
         }
 
         // Otherwise, the class was originally a statement. Return an array of
         // statements instead.
         let mut stmts = alloc.vec_with_capacity(prefix_exprs.len() + 1 + suffix_exprs.len());
         let mut outer_class_name_decl = None;
+
+        // Note: Go shallow-copies the class when converting a statement to an
+        // expression. The shared Name pointer still belongs to the original
+        // statement, so changing Name.Ref also changes the namespace export.
+        // Return that binding explicitly since Rust moves the class instead.
+        let mut statement_name = self.class.name;
 
         // Insert expressions before the class as appropriate
         for expr in prefix_exprs {
@@ -2487,6 +2493,7 @@ impl<'a> LowerClassContext<'a> {
             if result.inner_class_name_ref != ast::INVALID_REF {
                 // "class Foo { x = Foo }" => "const Foo = class _Foo { x = _Foo }"
                 self.class.name.as_mut().unwrap().r#ref = result.inner_class_name_ref;
+                statement_name = self.class.name;
             } else {
                 // "class Foo {}" => "const Foo = class {}"
                 self.class.name = None;
@@ -2595,7 +2602,7 @@ impl<'a> LowerClassContext<'a> {
                 },
             );
         }
-        (stmts, Expr::default())
+        (stmts, Expr::default(), statement_name)
     }
 }
 

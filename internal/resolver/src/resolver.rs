@@ -284,11 +284,12 @@ pub fn new_resolver(
     caches: Arc<cache::CacheSet>,
     options: &mut config::Options<'_>,
 ) -> Resolver {
-    new_resolver_with_main_fields(call, fs, log, caches, options, !options.main_fields.is_empty())
+    let explicit = options.main_fields_explicit || !options.main_fields.is_empty();
+    new_resolver_with_main_fields(call, fs, log, caches, options, explicit)
 }
 
-// Note: config::Options.main_fields is a Vec, which cannot distinguish nil
-// from an explicit empty list. Callers with that information can pass it here.
+// Note: Callers that track whether MainFields was provided separately can
+// also pass that information directly.
 pub fn new_resolver_with_main_fields(
     call: config::APICall,
     fs: Arc<dyn fs::FS>,

@@ -534,6 +534,9 @@ pub struct Options<'a> {
     pub drop_labels: Vec<String>,
     pub extension_order: Vec<String>,
     pub main_fields: Vec<String>,
+    // Note: An explicit empty list disables the platform defaults. A Vec
+    // alone cannot distinguish it from Go's nil slice.
+    pub main_fields_explicit: bool,
     pub conditions: Vec<String>,
     pub abs_node_paths: Vec<String>, // The "NODE_PATH" variable from Node.js
     pub external_settings: ExternalSettings,

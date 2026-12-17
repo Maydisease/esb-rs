@@ -1129,23 +1129,28 @@ impl<'a> Parser<'a> {
             let name = s.class.name.unwrap();
             let name_to_export = self.symbols[name.r#ref.inner_index as usize].original_name;
             s.is_export = false;
-            Some((arg, name_to_export, name))
+            Some((arg, name_to_export))
         } else {
             None
         };
-        self.append_lowered_class(&mut stmts, Stmt { loc, data: S::SClass(s) }, result);
+        let name = self.append_lowered_class(&mut stmts, Stmt { loc, data: S::SClass(s) }, result);
 
         // Handle exporting this class from a namespace
-        if let Some((arg, name_to_export, name)) = export {
-            stmts.push(self.alloc, self.assign_namespace_export(loc, arg, name_to_export, name));
+        if let Some((arg, name_to_export)) = export {
+            stmts.push(self.alloc, self.assign_namespace_export(loc, arg, name_to_export, name.unwrap()));
         }
         stmts
     }
 
-    fn append_lowered_class(&mut self, stmts: &mut Stmts<'a>, stmt: Stmt<'a>, result: VisitClassResult) {
+    fn append_lowered_class(
+        &mut self,
+        stmts: &mut Stmts<'a>,
+        stmt: Stmt<'a>,
+        result: VisitClassResult,
+    ) -> Option<ast::LocRef> {
         // Lower class field syntax for browsers that don't support it
         let can_be_removed_if_unused = result.can_be_removed_if_unused;
-        let (mut class_stmts, _) = self.lower_class(stmt, Expr::default(), result, b"");
+        let (mut class_stmts, _, name) = self.lower_class(stmt, Expr::default(), result, b"");
 
         // Remember if the class was side-effect free before lowering
         if can_be_removed_if_unused {
@@ -1156,6 +1161,7 @@ impl<'a> Parser<'a> {
             }
         }
         stmts.append(self.alloc, &mut class_stmts);
+        name
     }
 
     fn assign_namespace_export(&mut self, loc: Loc, arg: Ref, name_to_export: &'a [u8], name: ast::LocRef) -> Stmt<'a> {
