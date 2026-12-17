@@ -499,6 +499,31 @@ fn text(expr: Option<&Expr>) -> String {
     out
 }
 
+// Call the public conversion directly, including for the empty string,
+// which ToNumberWithoutSideEffects handles separately.
+#[test]
+fn short_decimal_strings_match_go() {
+    let mut cases = std::collections::BTreeMap::new();
+    for line in include_str!("golden/js_ast.tsv").lines() {
+        if let Some(row) = line.strip_prefix("helper\tdecimal\t") {
+            let (input, expected) = row.split_once('\t').unwrap();
+            assert!(cases.insert(input, expected).is_none(), "duplicate decimal case {input:?}");
+        }
+    }
+    let mut mismatches = Vec::new();
+    for input in ["-0", "-1", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-", "-10", "--1", "5", ""] {
+        let expected = cases.remove(input).unwrap_or_else(|| panic!("missing decimal case {input:?}"));
+        let units = helpers::string_to_utf16(input.as_bytes());
+        let actual = string_to_equivalent_number_value(&units)
+            .map_or_else(|| "-".to_owned(), |n| format!("{:016x}", n.to_bits()));
+        if actual != expected {
+            mismatches.push((input, expected, actual));
+        }
+    }
+    assert!(cases.is_empty(), "unreplayed decimal cases {cases:?}");
+    assert!(mismatches.is_empty(), "decimal mismatches (input, Go, Rust) {mismatches:?}");
+}
+
 #[test]
 fn matches_go() {
     let golden = include_str!("golden/js_ast.tsv");
@@ -522,6 +547,7 @@ fn matches_go() {
             "helper" => {
                 let ctx = make_helper_context(&|r| r.inner_index % 2 == 1);
                 match f[1] {
+                    "decimal" => {} // Checked by short_decimal_strings_match_go
                     "unused" => {
                         let result =
                             ctx.simplify_unused_expr(alloc, expr(f[2]), compat::JSFeature(f[3].parse().unwrap()));

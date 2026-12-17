@@ -199,4 +199,11 @@ func boundaryCases(out *bufio.Writer) {
 		test := bin(j.BinOpStrictEq, bin(j.BinOpUShr, id, number(0)), number(v))
 		fmt.Fprintf(out, "helper\tboolean\t%s\t%t\t%s\n", text(test), ctx.ExprCanBeRemovedIfUnused(test), text(ctx.SimplifyBooleanExpr(test)))
 	}
+
+	// A leading minus needs at least one digit. "-0" parses but fails
+	// the canonical round trip. Keep these inputs readable in the transcript.
+	for _, s := range []string{"-0", "-1", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-", "-10", "--1", "5", ""} {
+		result := floatResult(j.StringToEquivalentNumberValue(utf16.Encode([]rune(s))))
+		fmt.Fprintf(out, "helper\tdecimal\t%s\t%s\n", s, result)
+	}
 }

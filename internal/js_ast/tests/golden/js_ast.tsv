@@ -49241,3 +49241,18 @@ helper	inline	1661:tpl(-,0,0,68,0,74,1:id(1),0,,2:id(0),0,,1659:str(78.79),0,,1:
 helper	boolean	1665:bin(28,0,1663:bin(25,0,1:id(1),1662:num(0000000000000000)),1664:num(bff0000000000000))	false	1665:bin(28,0,1663:bin(25,0,1:id(1),1662:num(0000000000000000)),1664:num(bff0000000000000))
 helper	boolean	1669:bin(28,0,1667:bin(25,0,1:id(1),1666:num(0000000000000000)),1668:num(0000000000000000))	false	1667:un(3,1667:bin(25,0,1:id(1),1666:num(0000000000000000)))
 helper	boolean	1673:bin(28,0,1671:bin(25,0,1:id(1),1670:num(0000000000000000)),1672:num(3ff0000000000000))	false	1673:bin(28,0,1671:bin(25,0,1:id(1),1670:num(0000000000000000)),1672:num(3ff0000000000000))
+helper	decimal	-0	-
+helper	decimal	-1	bff0000000000000
+helper	decimal	-2	c000000000000000
+helper	decimal	-3	c008000000000000
+helper	decimal	-4	c010000000000000
+helper	decimal	-5	c014000000000000
+helper	decimal	-6	c018000000000000
+helper	decimal	-7	c01c000000000000
+helper	decimal	-8	c020000000000000
+helper	decimal	-9	c022000000000000
+helper	decimal	-	-
+helper	decimal	-10	c024000000000000
+helper	decimal	--1	-
+helper	decimal	5	4014000000000000
+helper	decimal		-
