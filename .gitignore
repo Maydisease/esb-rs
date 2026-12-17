@@ -2,7 +2,7 @@
 /target/
 
 # The Go reference is its own Git repository, pinned to the commit in AGENTS.md
-/reference/esbuild/
+/reference/esbuild
 
 # Benchmark inputs are downloaded (see AGENTS.md)
 /bench/data/

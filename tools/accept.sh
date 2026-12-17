@@ -21,7 +21,8 @@ check "clippy with nodes in the arena" no_warnings cargo clippy --workspace --al
 check "clippy for wasm32" no_warnings cargo clippy --workspace --lib --target wasm32-unknown-unknown
 check "tests" cargo test --workspace
 check "tests with nodes in the arena" cargo test --workspace --features esbuild_arena/bump-nodes
-check "the Go reference is unmodified" test -z "$(git -C reference/esbuild status --short)"
+# (Oracles of other agents may be running, and their temporary files have "zz_" in the name)
+check "the Go reference is unmodified" test -z "$(git -C reference/esbuild status --short | grep -v zz_)"
 
 for crate in "$@"; do
   dir="internal/$crate"
