@@ -94,7 +94,7 @@ pub(super) struct ExprIn<'a> {
     // tests.
     pub(super) assign_target: js_ast::AssignTarget,
 }
-pub(super) type ThisArgFunc<'a> = Box<dyn FnMut() -> Expr<'a> + 'a>;
+pub(super) type ThisArgFunc<'a> = Box<dyn FnMut(&mut Parser<'a>) -> Expr<'a> + 'a>;
 pub(super) type ThisArgWrapFunc<'a> = Box<dyn FnMut(Expr<'a>) -> Expr<'a> + 'a>;
 #[derive(Default)]
 pub(super) struct ExprOut<'a> {
@@ -414,7 +414,7 @@ impl<'a> Parser<'a> {
         self.visit_identifier_ref(loc, r)
     }
 
-    fn visit_identifier_ref(&self, loc: Loc, r: Ref) -> Expr<'a> {
+    pub(super) fn visit_identifier_ref(&self, loc: Loc, r: Ref) -> Expr<'a> {
         Expr { loc, data: E::EIdentifier(self.alloc.new_box(EIdentifier { r#ref: r, ..Default::default() })) }
     }
 }
@@ -543,7 +543,7 @@ impl<'a> Parser<'a> {
         self.visit_expr_in_out(expr, ExprIn::default()).0
     }
 
-    fn value_for_this(
+    pub(super) fn value_for_this(
         &mut self,
         loc: Loc,
         should_log: bool,
