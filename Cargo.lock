@@ -66,6 +66,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbuild_cli"
+version = "0.0.0"
+
+[[package]]
 name = "esbuild_cli_helpers"
 version = "0.0.0"
 dependencies = [
@@ -225,6 +229,10 @@ dependencies = [
  "esbuild_sourcemap",
  "esbuild_test",
 ]
+
+[[package]]
+name = "esbuild_js_printer"
+version = "0.0.0"
 
 [[package]]
 name = "esbuild_logger"

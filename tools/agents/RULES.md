@@ -26,6 +26,25 @@ model, the testing method and the known differences from Go. The Go source is in
 6. Deviations from Go are deliberate, marked with a `Note:` comment in the code, and listed in your
    report. Output and diagnostics have to match Go byte for byte.
 
+## Golden data and oracles
+
+- Keep a crate's golden file under 3 MB. When the expected output is big (a whole tree, a printed
+  file), store a hash of it per case and the full text only for a few hundred small cases, with a way
+  to print the full Go output of one case (see `ORACLE_TRANSCRIPT` in `tools/oracle/js_lexer`).
+- To use code of another oracle (for example `js_ast_text/dump.go`, which writes a JavaScript AST as
+  text), list it in `tools/oracle/<crate>/include.txt` (a path relative to `tools/oracle` per line).
+  `tools/run_oracle.sh` copies it in. Don't copy and paste it.
+- An oracle inside a Go package may have several files: all `*_test.go` files of its directory are
+  copied into the package.
+
+## Large tasks
+
+If the task is too big to finish, stop at a clean boundary instead of rushing: everything ported so
+far complete and tested against Go, and everything that the ported code calls but that isn't ported
+in one file `src/seam.rs`, each item with the right signature and a `TODO:` that names the Go
+function and file. Say exactly where you stopped. A smaller amount of verified code is worth more
+than a larger amount that is unverified.
+
 ## What you may touch
 
 Only the files listed in your task. In particular do NOT edit `Cargo.toml` in the root, `AGENTS.md`,
@@ -47,6 +66,6 @@ If Go can't write its build cache, `export GOCACHE=$PWD/target/gocache`.
 
 ## Your report (the last message)
 
-Write it for the lead, who will verify it: what was ported (Go files and line ranges), the test
+At most 60 lines, plain text without links. Write it for the lead, who will verify it: what was ported (Go files and line ranges), the test
 counts, the mutations you tried and which test caught each, every deviation from Go, anything that
 isn't finished, and any change you need outside your files.

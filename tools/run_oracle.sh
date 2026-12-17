@@ -19,10 +19,26 @@ mkdir -p "$out"
 # An oracle that needs things that the Go package doesn't export is written
 # as a test inside that package instead of as a program of its own. It writes
 # to the file named by the "ORACLE_OUT" environment variable.
+# Files of other oracles that this one shares (e.g. the code that writes an AST
+# as text) are listed in "include.txt", one path relative to "tools/oracle"
+# per line. They are copied in with their package clause changed to fit.
+includes=()
+if [ -f "$src/include.txt" ]; then
+  while read -r line; do [ -n "$line" ] && includes+=("$root/tools/oracle/$line"); done < "$src/include.txt"
+fi
+
 if [ -f "$src/oracle_test.go" ]; then
-  copy="$root/reference/esbuild/$dir/zz_oracle_test.go"
-  trap 'rm -f "$copy"' EXIT
-  cp "$src/oracle_test.go" "$copy"
+  package="$(grep -m1 '^package ' "$src/oracle_test.go" | awk '{print $2}')"
+  copies=()
+  trap 'rm -f "${copies[@]}"' EXIT
+  for file in "$src"/*_test.go; do
+    copy="$root/reference/esbuild/$dir/zz_$(basename "$file")"
+    cp "$file" "$copy"; copies+=("$copy")
+  done
+  for file in ${includes[@]+"${includes[@]}"}; do
+    copy="$root/reference/esbuild/$dir/zz_inc_$(basename "$file" .go)_test.go"
+    sed "s/^package .*/package $package/" "$file" > "$copy"; copies+=("$copy")
+  done
   (cd "$root/reference/esbuild" && ORACLE_OUT="$out/$name.tsv.tmp" go test "./$dir" -run '^TestZZOracle$' -count=1 -timeout "${ORACLE_TIMEOUT:-120}s" > /dev/null) || {
     echo "error: the oracle for \"$name\" failed" >&2
     (cd "$root/reference/esbuild" && ORACLE_OUT=/dev/null go test "./$dir" -run '^TestZZOracle$' -count=1 -timeout "${ORACLE_TIMEOUT:-120}s" 2>&1 | tail -20 >&2) || true
@@ -37,6 +53,7 @@ rm -rf "$tmp"
 mkdir -p "$tmp"
 trap 'rm -rf "$tmp"' EXIT
 cp "$src"/*.go "$tmp/"
+for file in ${includes[@]+"${includes[@]}"}; do cp "$file" "$tmp/"; done
 
 # Some inputs make the Go code loop forever (that's how a few upstream bugs
 # were found), so build first and then give the oracle a time limit

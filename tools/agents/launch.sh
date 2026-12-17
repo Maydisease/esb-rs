@@ -28,11 +28,10 @@ extra=()
 if [ $worktree = 1 ]; then
   work="$root/target/worktrees/$task"
   git -C "$root" worktree add -q "$work" -b "agent/$task"
+  # The worktree gets its own copy of the Go reference, because oracles put temporary files into
+  # it and two agents must not do that in the same directory ("cp -c" doesn't take up space on APFS)
   mkdir -p "$work/reference"
-  ln -s "$root/reference/esbuild" "$work/reference/esbuild"
-
-  # Oracles copy a temporary directory into the Go reference
-  extra=(--add-dir "$root/reference/esbuild")
+  cp -Rc "$root/reference/esbuild" "$work/reference/esbuild" 2>/dev/null || cp -R "$root/reference/esbuild" "$work/reference/esbuild"
 fi
 mkdir -p "$dir" "$work/target/gocache"
 prompt="$(cat "$root/tools/agents/RULES.md")
@@ -42,10 +41,10 @@ cd "$work"
 export GOCACHE="$work/target/gocache"
 if [ $gemini = 1 ]; then
   # In print mode the response (the report) is what is written to standard output
-  nohup agy --print "$prompt" --model gemini-4-neon-high --sandbox --mode auto "${extra[@]}" \
+  nohup agy --print "$prompt" --model gemini-4-neon-high --sandbox --mode auto ${extra[@]+"${extra[@]}"} \
     --log-file "$dir/log.txt" > "$dir/report.md" 2> "$dir/stderr.txt" &
 else
-  nohup codex exec -s workspace-write --color never "${extra[@]}" \
+  nohup codex exec -s workspace-write --color never ${extra[@]+"${extra[@]}"} \
     -o "$dir/report.md" "$prompt" > "$dir/log.txt" 2>&1 &
 fi
 echo "$!" > "$dir/pid"
