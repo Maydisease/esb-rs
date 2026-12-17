@@ -116,6 +116,10 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
   `git worktree remove` it.
 - Shared files (root `Cargo.toml`, this file, `tools/progress.py`, `internal/arena`) are only
   changed by the lead. Create the crate and add it to the workspace before starting an agent on it.
+- Review with `tools/agents/review.sh <task> <crate>...` (report, changed files, gate), break the code
+  with `tools/agents/mutate.sh` (prefer comparisons and constants at their boundaries), and land
+  accepted work with `tools/agents/land.sh`. Agents' reports have been wrong about what their tests
+  catch, so check the claims that matter instead of repeating them.
 - Nothing is accepted on the agent's word. The lead runs `tools/accept.sh <crate>`, repeats a few
   mutations to see the tests fail, reads the diff (`git status`, `git diff`), and only then commits,
   updates `tools/progress.py` and reports the percentage. Work that fails goes back to the agent
@@ -131,7 +135,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | Go package | Status |
 |---|---|
 | `internal/logger` | Done. Windows console code compiles but has never been run. |
-| `internal/helpers` | Done except the three URL functions in `path.go` (need `net/url` and `fs`). `float.rs` still uses the platform math library for sin/cos/log2/cbrt/pow/atan2 (see TODO there). `stack.rs` can't match Go's stack format. |
+| `internal/helpers` | Done. `float.rs` still uses the platform math library for sin/cos/log2/cbrt/atan2 (see TODO there; `go_std::math` has Go-compatible `pow`, `log10` and `mod` now). `stack.rs` can't match Go's stack format. |
 | `internal/ast` | Done. |
 | `internal/compat` | Done. |
 | `internal/css_ast` | Done. |
@@ -144,6 +148,12 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/fs` | Done. The zip reader (`zip.rs`) replaces Go's `archive/zip` and uses the `miniz_oxide` crate for DEFLATE. |
 | `internal/sourcemap` | Done. |
 | `internal/renamer` | Done. |
+| `internal/css_printer` | Done, tested on trees built from text. The Go tests that parse CSS first come with `css_parser`. |
+| `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
+| `internal/js_parser` | Only `json_parser.go`, `sourcemap_parser.go` and `global_name_parser.go`. |
+| `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
+| `internal/api_helpers` | Done. |
+| `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
 | `internal/xxhash` | Done. |
 | `internal/runtime` | Done. The Rust parser doesn't exist yet, so the runtime source isn't parsed by it in a test like the Go test does. |
 | `internal/cli_helpers` | Done. It has its own `Loader` enum until `pkg/api` is ported. |

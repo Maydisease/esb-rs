@@ -19,7 +19,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 # Go package directory -> "all", or a map of file name -> fraction ported
 PORTED = {
     'internal/logger': 'all',
-    'internal/helpers': {'*': 1.0, 'path.go': 0.4},  # The three URL functions need "net/url"
+    'internal/helpers': 'all',
     'internal/ast': 'all',
     'internal/compat': 'all',
     'internal/css_lexer': 'all',
@@ -31,6 +31,11 @@ PORTED = {
     'internal/config': 'all',
     'internal/sourcemap': 'all',
     'internal/renamer': 'all',
+    'internal/css_printer': 'all',
+    'internal/api_helpers': 'all',
+    'internal/js_parser': {'json_parser.go': 1.0, 'sourcemap_parser.go': 1.0, 'global_name_parser.go': 1.0},
+    'internal/resolver': {'dataurl.go': 1.0},
+    'cmd/esbuild': {'stdio_protocol.go': 1.0, 'version.go': 1.0},
     'internal/xxhash': 'all',
     'internal/runtime': 'all',
     'internal/cli_helpers': 'all',
