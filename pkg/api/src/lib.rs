@@ -84,6 +84,8 @@ mod api_impl;
 mod api_js_table;
 mod favicon;
 mod seam;
+pub(crate) mod serve;
+pub(crate) mod watcher;
 
 pub use api::*;
 pub use api_js_table::*;
