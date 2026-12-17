@@ -34,44 +34,6 @@ impl<'a> Parser<'a> {
     pub(super) fn capture_this(&mut self) -> Ref {
         panic!("captureThis")
     }
-    // TODO: privateSymbolNeedsToBeLowered, js_parser_lower_class.go:14.
-    pub(super) fn private_symbol_needs_to_be_lowered(&self, private: &EPrivateIdentifier) -> bool {
-        let s = &self.symbols[private.r#ref.inner_index as usize];
-        self.options.unsupported_js_features.has(compat::symbol_feature(s.kind))
-            || s.flags.has(ast::PRIVATE_SYMBOL_MUST_BE_LOWERED)
-    }
-    // TODO: extractPrivateIndex, js_parser_lower_class.go:149.
-    pub(super) fn extract_private_index(
-        &self,
-        target: &mut Expr<'a>,
-    ) -> Option<(Expr<'a>, Loc, arena::Box<'a, EPrivateIdentifier>)> {
-        if let E::EIndex(e) = &mut target.data {
-            if matches!(&e.index.data,E::EPrivateIdentifier(p) if self.private_symbol_needs_to_be_lowered(p)) {
-                let index = e.index.take();
-                let E::EPrivateIdentifier(p) = index.data else { unreachable!() };
-                return Some((e.target.take(), index.loc, p));
-            }
-        }
-        None
-    }
-    // TODO: shouldLowerSuperPropertyAccess, js_parser_lower_class.go:251.
-    pub(super) fn should_lower_super_property_access(&self, e: &Expr<'_>) -> bool {
-        self.fn_or_arrow_data_visit.should_lower_super_property_access && matches!(e.data, E::ESuper(_))
-    }
-    // TODO: extractSuperProperty, js_parser_lower_class.go:160.
-    pub(super) fn extract_super_property(&self, target: &mut Expr<'a>) -> Option<Expr<'a>> {
-        match &mut target.data {
-            E::EDot(e) if self.should_lower_super_property_access(&e.target) => Some(Expr {
-                loc: e.name_loc,
-                data: E::EString(self.alloc.new_box(EString {
-                    value: self.alloc.slice(&helpers::string_to_utf16(e.name.as_bytes())),
-                    ..Default::default()
-                })),
-            }),
-            E::EIndex(e) if self.should_lower_super_property_access(&e.target) => Some(e.index.take()),
-            _ => None,
-        }
-    }
     // TODO: maybeLowerSetBinOp, js_parser_lower.go:1896.
     pub(super) fn maybe_lower_set_bin_op(
         &mut self,
@@ -84,53 +46,6 @@ impl<'a> Parser<'a> {
             "maybeLowerSetBinOp"
         );
         None
-    }
-    // TODO: lowerPrivateGet, lowerPrivateSet, lowerPrivateBrandCheck and
-    // lowerPrivateSetUnOp, js_parser_lower_class.go.
-    pub(super) fn lower_private_get(
-        &mut self,
-        _target: Expr<'a>,
-        _loc: Loc,
-        _private: &EPrivateIdentifier,
-    ) -> Expr<'a> {
-        panic!("lowerPrivateGet")
-    }
-    pub(super) fn lower_private_set(
-        &mut self,
-        _target: Expr<'a>,
-        _loc: Loc,
-        _private: &EPrivateIdentifier,
-        _value: Expr<'a>,
-    ) -> Expr<'a> {
-        panic!("lowerPrivateSet")
-    }
-    pub(super) fn lower_private_brand_check(
-        &mut self,
-        _target: Expr<'a>,
-        _loc: Loc,
-        _private: &EPrivateIdentifier,
-    ) -> Expr<'a> {
-        panic!("lowerPrivateBrandCheck")
-    }
-    pub(super) fn lower_private_set_un_op(
-        &mut self,
-        _target: Expr<'a>,
-        _loc: Loc,
-        _private: &EPrivateIdentifier,
-        _op: OpCode,
-    ) -> Expr<'a> {
-        panic!("lowerPrivateSetUnOp")
-    }
-    // TODO: lowerSuperPropertyGet, lowerSuperPropertySet and
-    // callSuperPropertyWrapper, js_parser_lower_class.go.
-    pub(super) fn lower_super_property_get(&mut self, _loc: Loc, _key: Expr<'a>) -> Expr<'a> {
-        panic!("lowerSuperPropertyGet")
-    }
-    pub(super) fn lower_super_property_set(&mut self, _loc: Loc, _key: Expr<'a>, _value: Expr<'a>) -> Expr<'a> {
-        panic!("lowerSuperPropertySet")
-    }
-    pub(super) fn call_super_property_wrapper(&mut self, _loc: Loc, _key: Expr<'a>) -> Expr<'a> {
-        panic!("callSuperPropertyWrapper")
     }
     // TODO: lowerNullishCoalescing, lowerExponentiationAssignmentOperator,
     // lowerNullishCoalescingAssignmentOperator and lowerLogicalAssignmentOperator,
@@ -257,18 +172,6 @@ impl<'a> Parser<'a> {
         _out: ExprOut<'a>,
     ) -> Expr<'a> {
         panic!("lowerParenthesizedOptionalChain")
-    }
-
-    // TODO: maybeLowerSuperPropertyGetInsideCall (js_parser_lower_class.go:349).
-    pub(super) fn maybe_lower_super_property_get_inside_call(&mut self, call: &mut ECall<'a>) {
-        let target = match &call.target.data {
-            E::EDot(e) => &e.target,
-            E::EIndex(e) => &e.target,
-            _ => return,
-        };
-        if self.fn_or_arrow_data_visit.should_lower_super_property_access && matches!(target.data, E::ESuper(_)) {
-            panic!("maybeLowerSuperPropertyGetInsideCall")
-        }
     }
 }
 

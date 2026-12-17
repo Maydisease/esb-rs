@@ -12,11 +12,6 @@ pub(super) struct VisitFnOpts {
     pub(super) is_derived_class_ctor: bool,
     pub(super) is_lowered_private_method: bool,
 }
-#[derive(Default, PartialEq)]
-pub(super) struct ClassLoweringInfo {
-    pub(super) lower_all_static_fields: bool,
-    pub(super) shim_super_ctor_calls: bool,
-}
 
 impl<'a> Parser<'a> {
     pub(super) fn cache_ts_enum(&mut self, r: Ref, members: HashMap<&'a [u8], TSEnumValue<'a>>) {
@@ -68,10 +63,6 @@ impl<'a> Parser<'a> {
         stmts.push(self.alloc, Stmt { loc, data: S::SForOf(self.alloc.new_box(s)) });
         stmts
     }
-    // TODO: computeClassLoweringInfo in js_parser_lower_class.go.
-    pub(super) fn compute_class_lowering_info(&self, _class: &Class<'a>) -> ClassLoweringInfo {
-        ClassLoweringInfo::default()
-    }
 }
 
 // TODO: lowerUsingDeclarationContext.scanStmts and .finalize in js_parser_lower.go.
@@ -85,24 +76,5 @@ impl LowerUsingDeclarationContext {
         _hoist: bool,
     ) -> arena::Vec<'a, Stmt<'a>> {
         stmts
-    }
-}
-
-impl<'a> Parser<'a> {
-    // TODO: lowerClass in js_parser_lower_class.go. Only non-lowered classes.
-    pub(super) fn lower_class(
-        &mut self,
-        mut stmt: Stmt<'a>,
-        expr: Expr<'a>,
-        _result: super::js_parser_visit_class::VisitClassResult,
-        _name: &[u8],
-    ) -> (arena::Vec<'a, Stmt<'a>>, Expr<'a>) {
-        if let S::SExportDefault(s) = &mut stmt.data {
-            s.value.loc = stmt.loc;
-            if let S::SClass(c) = &mut s.value.data {
-                c.is_export = false;
-            }
-        }
-        (self.alloc.vec_from_iter([stmt]), expr)
     }
 }
