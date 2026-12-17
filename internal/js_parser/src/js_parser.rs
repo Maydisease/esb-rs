@@ -27,8 +27,21 @@ mod js_parser_exports;
 mod js_parser_imports;
 #[path = "js_parser_stmts.rs"]
 mod js_parser_stmts;
+#[path = "js_parser_visit_class.rs"]
+mod js_parser_visit_class;
+#[path = "js_parser_visit_dispatch.rs"]
+mod js_parser_visit_dispatch;
+#[path = "js_parser_visit_mangle.rs"]
+mod js_parser_visit_mangle;
+#[path = "js_parser_visit_stmts.rs"]
+mod js_parser_visit_stmts;
 #[path = "parse_pass_for_test.rs"]
 mod parse_pass_for_test;
+#[path = "seam_visit_stmts.rs"]
+mod seam_visit_stmts;
+#[cfg(test)]
+#[path = "visit_stmts_tests.rs"]
+mod visit_stmts_tests;
 pub use parse_pass_for_test::parse_pass_for_test;
 #[path = "ts_parser.rs"]
 mod ts_parser;
