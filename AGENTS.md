@@ -99,6 +99,22 @@ config points at the full git index, which hangs.
 - Nil receivers: where Go calls methods on a possibly-nil pointer, either take `Option<&mut T>`
   (`LineColumnTracker` in `Log::add_error`) or make the type itself represent "disabled" (`helpers::Timer`).
 
+## Working with agents
+
+The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, reasoning effort
+`xhigh`) with a lead who directs and reviews them. How that works:
+
+- A task is a file `tools/agents/<task>.md` that names the Go files to port and the files the agent
+  may touch. Tasks that run at the same time must not share files. `tools/agents/RULES.md` is given
+  to every agent. Start one with `tools/agents/launch.sh <task>`; its log and its report are in
+  `target/agents/<task>/`. Agents run in the `workspace-write` sandbox and don't commit.
+- Shared files (root `Cargo.toml`, this file, `tools/progress.py`, `internal/arena`) are only
+  changed by the lead. Create the crate and add it to the workspace before starting an agent on it.
+- Nothing is accepted on the agent's word. The lead runs `tools/accept.sh <crate>`, repeats a few
+  mutations to see the tests fail, reads the diff (`git status`, `git diff`), and only then commits,
+  updates `tools/progress.py` and reports the percentage. Work that fails goes back to the agent
+  (`codex exec resume`) or is reverted.
+
 ## Status
 
 **After every completed task, report how much of the whole port is left as a percentage** (the user
