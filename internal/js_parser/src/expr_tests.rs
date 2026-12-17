@@ -388,7 +388,7 @@ fn replay(deep: bool) {
     for (i, line) in include_str!("../tests/golden/expr.tsv").lines().enumerate() {
         let fields: Vec<_> = line.split('\t').collect();
         let &[mode, flags, level, input, expected] = fields.as_slice() else { panic!("bad row {}", i + 1) };
-        if (mode == "deep") != deep || expected.starts_with("seam:") {
+        if (mode == "deep") != deep {
             continue;
         }
         count += 1;
@@ -421,7 +421,7 @@ fn replay(deep: bool) {
             }
         }
     }
-    assert!(count > 0);
+    assert_eq!(count, if deep { 175 } else { 10_783 });
     assert_eq!(mismatches, 0, "out of {count} expression transcripts");
 }
 

@@ -1,5 +1,5 @@
 //! Port of esbuild's internal/js_parser/js_parser.go.
-// TODO: Remove when the remaining parse and visit entry points use these private helpers.
+// TODO: Remove when the remaining visit entry points use these private helpers.
 #![allow(dead_code)]
 
 use arena::Alloc;
@@ -12,19 +12,31 @@ use std::sync::Arc;
 #[cfg(test)]
 #[path = "expr_tests.rs"]
 mod expr_tests;
+#[path = "js_parser_decls.rs"]
+mod js_parser_decls;
 #[path = "js_parser_expr.rs"]
 mod js_parser_expr;
 #[path = "seam.rs"]
 mod seam;
-#[path = "seam_types.rs"]
-mod seam_types;
+use js_parser_decls::*;
+#[path = "js_parser_control.rs"]
+mod js_parser_control;
+#[path = "js_parser_exports.rs"]
+mod js_parser_exports;
+#[path = "js_parser_imports.rs"]
+mod js_parser_imports;
+#[path = "js_parser_stmts.rs"]
+mod js_parser_stmts;
+#[path = "parse_pass_for_test.rs"]
+mod parse_pass_for_test;
+pub use parse_pass_for_test::parse_pass_for_test;
 #[path = "ts_parser.rs"]
 mod ts_parser;
 #[path = "ts_types_for_test.rs"]
 mod ts_types_for_test;
 #[cfg(test)]
 use seam::stmt_cares_about_scope;
-use seam::{stmts_care_about_scope, BinaryExprVisitor};
+use seam::{stmts_care_about_scope, BinaryExprVisitor, StrictModeFeature};
 pub use ts_types_for_test::skip_ts_for_test;
 
 // This parser does two passes:
@@ -1847,23 +1859,27 @@ impl<'a> Parser<'a> {
     fn declare_binding(&mut self, kind: ast::SymbolKind, binding: &mut js_ast::Binding<'a>, opts: &ParseStmtOpts) {
         // Note: js_ast::for_each_identifier_binding takes an immutable borrow.
         // Walk in the same order here to write the declared references back.
-        match &mut binding.data {
-            js_ast::B::BMissing(_) => {}
-            js_ast::B::BIdentifier(b) => {
-                if !opts.is_type_script_declare || (opts.is_namespace_scope && opts.is_export) {
-                    b.r#ref = self.declare_symbol(kind, binding.loc, self.load_name_from_ref(b.r#ref));
+        // Note: Use an explicit stack for deeply nested destructuring. The
+        // common case of a single identifier doesn't allocate.
+        let mut pending = Vec::new();
+        let mut binding = binding;
+        loop {
+            match &mut binding.data {
+                js_ast::B::BMissing(_) => {}
+                js_ast::B::BIdentifier(b) => {
+                    if !opts.is_type_script_declare || (opts.is_namespace_scope && opts.is_export) {
+                        b.r#ref = self.declare_symbol(kind, binding.loc, self.load_name_from_ref(b.r#ref));
+                    }
+                }
+                js_ast::B::BArray(b) => {
+                    pending.extend(b.items.iter_mut().rev().map(|item| &mut item.binding));
+                }
+                js_ast::B::BObject(b) => {
+                    pending.extend(b.properties.iter_mut().rev().map(|property| &mut property.value));
                 }
             }
-            js_ast::B::BArray(b) => {
-                for item in &mut b.items {
-                    self.declare_binding(kind, &mut item.binding, opts);
-                }
-            }
-            js_ast::B::BObject(b) => {
-                for property in &mut b.properties {
-                    self.declare_binding(kind, &mut property.value, opts);
-                }
-            }
+            let Some(next) = pending.pop() else { break };
+            binding = next;
         }
     }
 }
@@ -2436,8 +2452,8 @@ impl<'a> Parser<'a> {
     }
 }
 
-// TODO: parseStmt (js_parser.go:7101) uses the remaining statement options.
-#[derive(Default)]
+// js_parser.go:7075
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum LexicalDecl {
     #[default]
     Forbid,

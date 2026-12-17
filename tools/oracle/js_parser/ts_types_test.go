@@ -22,9 +22,9 @@ import (
 // The existing TestZZOracle owns js_parser.tsv. Keep this independent fixture
 // beside it, and also verify it whenever the acceptance gate runs that test.
 // Use the oracle-only test package initializer so the expression oracle can
-// own TestMain. Skip its instrumented child process.
+// own TestMain.
 func init() {
-	if path := os.Getenv("ORACLE_OUT"); path != "" && path != os.DevNull && os.Getenv("ORACLE_EXPR_CHILD") == "" {
+	if path := os.Getenv("ORACLE_OUT"); path != "" && path != os.DevNull {
 		file := filepath.Join(filepath.Dir(path), "ts_types.tsv")
 		var out bytes.Buffer
 		oracleTSTypes(&out)
