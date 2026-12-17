@@ -16,8 +16,14 @@ model, the testing method and the known differences from Go. The Go source is in
    reach, including error paths and odd inputs (invalid UTF-8, empty input, huge values).
 3. You have broken the Rust code on purpose in at least five different places, one at a time, and
    seen a test fail each time. List them in your report. If a mutation isn't caught, add cases.
-4. `tools/accept.sh <your crate>` passes completely.
-5. Deviations from Go are deliberate, marked with a `Note:` comment in the code, and listed in your
+   Boundaries are where agents' tests have had gaps before: for every `<`, `<=`, `>`, `>=` and every
+   numeric threshold or length limit in your code, the golden data needs cases at the boundary, one
+   below and one above. Check that by swapping the comparison (`<` and `<=`, `>` and `>=`) and by
+   changing the constant by one.
+4. Port in the order and the shape of the Go code, so that the two can be read side by side. Don't
+   restructure a function because another way is more idiomatic.
+5. `tools/accept.sh <your crate>` passes completely.
+6. Deviations from Go are deliberate, marked with a `Note:` comment in the code, and listed in your
    report. Output and diagnostics have to match Go byte for byte.
 
 ## What you may touch
