@@ -291,32 +291,7 @@ pub(super) fn stmts_care_about_scope(stmts: &[js_ast::Stmt<'_>]) -> bool {
     stmts.iter().any(stmt_cares_about_scope)
 }
 
-// TODO: skipTypeScriptTypeArgumentsOpts, ts_parser.go:795.
-#[derive(Default)]
-pub(super) struct SkipTypeScriptTypeArgumentsOpts {
-    pub(super) is_inside_jsx_element: bool,
-    pub(super) is_parse_type_arguments_in_expression: bool,
-}
-
 impl<'a> Parser<'a> {
-    // TODO: skipTypeScriptType, ts_parser.go:164.
-    pub(super) fn skip_type_script_type(&mut self, _level: js_ast::L) -> LexResult<()> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: skipTypeScriptTypeArguments, ts_parser.go:800.
-    pub(super) fn skip_type_script_type_arguments(
-        &mut self,
-        _opts: SkipTypeScriptTypeArgumentsOpts,
-    ) -> LexResult<bool> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: trySkipTypeArgumentsInExpressionWithBacktracking, ts_parser.go:843.
-    pub(super) fn try_skip_type_arguments_in_expression_with_backtracking(&mut self) -> LexResult<bool> {
-        Err(self.lexer.syntax_error())
-    }
-
     // TODO: parseAndDeclareDecls, js_parser.go:5601.
     pub(super) fn parse_and_declare_decls(
         &mut self,
@@ -524,65 +499,5 @@ impl<'a> Parser<'a> {
 
         let feature = if is_generator { compat::ASYNC_GENERATOR } else { compat::ASYNC_AWAIT };
         self.mark_syntax_feature(feature, async_range)
-    }
-}
-
-// TODO: typeParameterFlags, ts_parser.go:655.
-go_std::go_flags! {
-    pub(super) struct TypeParameterFlags(u8);
-    // TypeScript 4.7
-    const ALLOW_IN_OUT_VARIANCE_ANNOTATIONS = 1 << 0;
-    // TypeScript 5.0
-    const ALLOW_CONST_MODIFIER = 1 << 1;
-    // Allow "<>" without any type parameters
-    const ALLOW_EMPTY_TYPE_PARAMETERS = 1 << 2;
-}
-
-// TODO: skipTypeScriptTypeParametersResult, ts_parser.go:668.
-#[derive(PartialEq, Eq)]
-pub(super) enum SkipTypeScriptTypeParametersResult {
-    DidNotSkipAnything,
-    CouldBeTypeCast,
-    DefinitelyTypeParameters,
-}
-pub(super) use SkipTypeScriptTypeParametersResult::*;
-
-impl Parser<'_> {
-    // TODO: skipTypeScriptReturnType, ts_parser.go:160.
-    pub(super) fn skip_type_script_return_type(&mut self) -> LexResult<()> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: skipTypeScriptTypeParameters, ts_parser.go:678.
-    pub(super) fn skip_type_script_type_parameters(
-        &mut self,
-        _flags: TypeParameterFlags,
-    ) -> LexResult<SkipTypeScriptTypeParametersResult> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: trySkipTypeScriptTypeParametersThenOpenParenWithBacktracking, ts_parser.go:870.
-    pub(super) fn try_skip_type_script_type_parameters_then_open_paren_with_backtracking(
-        &mut self,
-    ) -> LexResult<SkipTypeScriptTypeParametersResult> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: trySkipTypeScriptArrowReturnTypeWithBacktracking, ts_parser.go:895.
-    pub(super) fn try_skip_type_script_arrow_return_type_with_backtracking(&mut self) -> LexResult<bool> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: isTypeScriptArrowReturnTypeAfterQuestionAndBeforeColon, ts_parser.go:929.
-    pub(super) fn is_type_script_arrow_return_type_after_question_and_before_colon(
-        &mut self,
-        _await: AwaitOrYield,
-    ) -> LexResult<bool> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: isTSArrowFnJSX, ts_parser.go:1052.
-    pub(super) fn is_ts_arrow_fn_jsx(&mut self) -> LexResult<bool> {
-        Err(self.lexer.syntax_error())
     }
 }

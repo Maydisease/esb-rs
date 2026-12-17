@@ -72,11 +72,10 @@ func TestMain(m *testing.M) {
 				continue
 			}
 			switch fn.Name.Name {
-			case "parseFn", "parseFnBody", "parseBinding", "parseClassExpr", "parseDecorators", "parseStmtsUpTo", "parseAndDeclareDecls":
+			case "parseFn", "parseFnBody", "parseBinding", "parseClassExpr", "parseDecorators", "parseStmtsUpTo", "parseAndDeclareDecls",
+				"parseClauseAlias", "parseExportClause", "parsePath":
 			default:
-				if file != "ts_parser.go" {
-					continue
-				}
+				continue
 			}
 			// The unguarded source index is used below to identify single statements.
 			recv := fn.Recv.List[0].Names[0].Name

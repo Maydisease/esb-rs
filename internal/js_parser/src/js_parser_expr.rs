@@ -1,5 +1,6 @@
 //! The expression half of the parse pass (js_parser.go:2166–5600).
 use super::seam::*;
+use super::ts_parser::*;
 use super::*;
 use js_ast::*;
 use js_lexer::*;
@@ -803,7 +804,7 @@ impl<'a> Parser<'a> {
         E::EDot(self.alloc.new_box(EDot { target, name, name_loc, ..Default::default() }))
     }
 
-    fn parse_arrow_body(
+    pub(super) fn parse_arrow_body(
         &mut self,
         mut args: arena::Vec<'a, Arg<'a>>,
         mut data: FnOrArrowDataParse,
