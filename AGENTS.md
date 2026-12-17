@@ -28,7 +28,6 @@ python3 tools/port_js_lexer_test.py   # js_lexer: tests/js_lexer_test.rs
 (cd tools/gen_casefold && go run . > ../../internal/go_std/src/casefold_table.rs)
 cargo test --workspace --features esbuild_arena/bump-nodes   # the same tests with AST nodes in the arena
 tools/run_oracle.sh <crate>      # regenerate internal/<crate>/tests/golden/<crate>.tsv from real Go
-(cd tools/oracle/go_std && go run . > ../../../internal/go_std/tests/golden/strings.tsv)
 
 tools/run_bench.sh js_lexer bench/data/typescript.js   # same benchmark against Go and Rust
 ```
@@ -138,7 +137,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/arena` | Not a Go package: where AST memory comes from. Done. |
 | `internal/css_lexer` | Done. |
 | `internal/js_lexer` | Done. |
-| `internal/js_ast` | `js_ident.go`, `unicode.go` and `js_ast.go` are done. `js_ast_helpers.go` is done through `ConvertBindingToExpr` (line 533 of 3,016); `SimplifyUnusedExpr` is next. |
+| `internal/js_ast` | Done. |
 | `internal/config` | Done. Go's `regexp` fields are a `Regexp` type that wraps a matcher function; compiling a regular expression is left to the caller until the API layer picks an engine (a decision for the user). |
 | `internal/test` | Done. |
 | `internal/fs` | Done. The zip reader (`zip.rs`) replaces Go's `archive/zip` and uses the `miniz_oxide` crate for DEFLATE. |

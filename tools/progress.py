@@ -27,8 +27,7 @@ PORTED = {
     'internal/fs': 'all',
     'internal/test': 'all',
     'internal/css_ast': 'all',
-    # js_ast_helpers.go: done through "ConvertBindingToExpr" (line 533 of 3016)
-    'internal/js_ast': {'js_ident.go': 1.0, 'unicode.go': 1.0, 'js_ast.go': 1.0, 'js_ast_helpers.go': 0.18},
+    'internal/js_ast': 'all',
     'internal/config': 'all',
     'internal/sourcemap': 'all',
     'internal/xxhash': 'all',
