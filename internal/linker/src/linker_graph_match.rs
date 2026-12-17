@@ -24,7 +24,7 @@ impl<'g> LinkerFileExt<'g> for graph::LinkerFile<'g> {
     }
 }
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     pub(crate) fn match_imports_with_exports_for_file(&mut self, source_index: u32) {
         let i = source_index as usize;
         let repr = self.graph.files[i].js();
@@ -161,7 +161,7 @@ struct MatchImportResult<'g> {
     r#ref: ast::Ref,
 }
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     fn match_import_with_export(
         &mut self,
         mut tracker: ImportTracker,
@@ -449,7 +449,7 @@ impl<'g> LinkerContext<'g> {
     }
 }
 
-impl LinkerContext<'_> {
+impl LinkerContext<'_, '_> {
     pub(crate) fn maybe_forbid_arbitrary_module_namespace_identifier(
         &mut self,
         kind: &str,
@@ -692,7 +692,7 @@ enum ImportStatus {
 }
 use ImportStatus::*;
 
-impl LinkerContext<'_> {
+impl LinkerContext<'_, '_> {
     // Note: Clone just the potential ambiguities, normally an empty list.
     // Recursing to resolve them mutates the graph and its diagnostic trackers.
     fn advance_import_tracker(&self, tracker: ImportTracker) -> (ImportTracker, ImportStatus, Vec<graph::ImportData>) {
@@ -784,7 +784,7 @@ impl LinkerContext<'_> {
     }
 }
 
-impl LinkerContext<'_> {
+impl LinkerContext<'_, '_> {
     pub(crate) fn tree_shaking_and_code_splitting(&mut self) {
         // Tree shaking: Each entry point marks all files reachable from itself
         self.timer.begin("Tree shaking");

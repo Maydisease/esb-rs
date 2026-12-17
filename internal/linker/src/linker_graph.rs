@@ -28,12 +28,43 @@ pub(crate) fn wrapped_log(mut log: logger::Log) -> logger::Log {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn link<'g>(
+pub fn link_bundle(
+    options: &mut config::Options<'_>,
+    timer: &mut helpers::Timer,
+    log: logger::Log,
+    fs: Arc<dyn fs::FS>,
+    res: &resolver::Resolver,
+    input_files: &bundler::LinkerInputFiles,
+    entry_points: &[graph::EntryPoint],
+    unique_key_prefix: &str,
+    reachable_files: &[u32],
+    data_for_source_maps: &(dyn Fn() -> Arc<[bundler::DataForSourceMap]> + Send + Sync),
+) -> Vec<graph::OutputFile> {
+    let arena = arena::Arena::new();
+    let mut storage = ScanStorage::default();
+    let graph = input_files.clone_linker_graph(reachable_files.to_vec(), entry_points, options.code_splitting);
+    link_with_graph(
+        arena.alloc(),
+        &mut storage,
+        options,
+        timer,
+        log,
+        fs,
+        res,
+        graph,
+        entry_points,
+        unique_key_prefix.to_string(),
+        data_for_source_maps,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn link<'g, 'o>(
     // Note: Options and the owned syntax trees have invariant lifetimes.
     // The caller keeps the link's arena and generated lists alive together.
     alloc: arena::Alloc<'g>,
     storage: &'g mut ScanStorage<'g>,
-    options: &'g config::Options<'g>,
+    options: &'g config::Options<'o>,
     timer: &'g mut helpers::Timer,
     log: logger::Log,
     fs: Arc<dyn fs::FS>,
@@ -48,6 +79,68 @@ pub fn link<'g>(
     let log = wrapped_log(log);
 
     timer.begin("Clone linker graph");
+    let graph = graph::clone_linker_graph(input_files, reachable_files, entry_points, options.code_splitting);
+    timer.end("Clone linker graph");
+    link_after_clone(
+        alloc,
+        storage,
+        options,
+        timer,
+        log,
+        fs,
+        res,
+        graph,
+        entry_points,
+        unique_key_prefix,
+        data_for_source_maps,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn link_with_graph<'g, 'o>(
+    alloc: arena::Alloc<'g>,
+    storage: &'g mut ScanStorage<'g>,
+    options: &'g config::Options<'o>,
+    timer: &'g mut helpers::Timer,
+    log: logger::Log,
+    fs: Arc<dyn fs::FS>,
+    res: &'g resolver::Resolver,
+    graph: graph::LinkerGraph<'g>,
+    entry_points: &[graph::EntryPoint],
+    unique_key_prefix: String,
+    data_for_source_maps: &'g (dyn Fn() -> Arc<[bundler::DataForSourceMap]> + Send + Sync),
+) -> Vec<graph::OutputFile> {
+    timer.begin("Link");
+    let log = wrapped_log(log);
+    link_after_clone(
+        alloc,
+        storage,
+        options,
+        timer,
+        log,
+        fs,
+        res,
+        graph,
+        entry_points,
+        unique_key_prefix,
+        data_for_source_maps,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn link_after_clone<'g, 'o>(
+    alloc: arena::Alloc<'g>,
+    storage: &'g mut ScanStorage<'g>,
+    options: &'g config::Options<'o>,
+    timer: &'g mut helpers::Timer,
+    log: logger::Log,
+    fs: Arc<dyn fs::FS>,
+    res: &'g resolver::Resolver,
+    graph: graph::LinkerGraph<'g>,
+    entry_points: &[graph::EntryPoint],
+    unique_key_prefix: String,
+    data_for_source_maps: &'g (dyn Fn() -> Arc<[bundler::DataForSourceMap]> + Send + Sync),
+) -> Vec<graph::OutputFile> {
     let mut c = LinkerContext {
         alloc,
         options,
@@ -58,7 +151,7 @@ pub fn link<'g>(
         data_for_source_maps,
         unique_key_prefix_bytes: unique_key_prefix.as_bytes().to_vec(),
         unique_key_prefix,
-        graph: graph::clone_linker_graph(input_files, reachable_files, entry_points, options.code_splitting),
+        graph,
         chunks: Vec::new(),
         cycle_detector: Vec::new(),
         mangled_props: HashMap::new(),
@@ -66,7 +159,6 @@ pub fn link<'g>(
         cjs_runtime_ref: ast::INVALID_REF,
         esm_runtime_ref: ast::INVALID_REF,
     };
-    c.timer.end("Clone linker graph");
     let additional_files = c.prepare_entry_points(entry_points);
     c.scan_imports_and_exports(storage);
 
@@ -115,7 +207,7 @@ pub fn link<'g>(
     result
 }
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     pub(crate) fn prepare_entry_points(&mut self, entry_points: &[graph::EntryPoint]) -> Vec<graph::OutputFile> {
         // Use a smaller version of these functions if we don't need profiler names
         let LinkerRepr::JS(runtime) = &self.graph.files[runtime::SOURCE_INDEX as usize].repr else {
@@ -363,7 +455,7 @@ impl<'g> LinkerContext<'g> {
     pub(crate) fn enforce_no_cyclic_chunk_imports(&self) {
         // DFS memoization with 3-colors, more space efficient
         // 0: white (unvisited), 1: gray (visiting), 2: black (visited)
-        fn validate(c: &LinkerContext<'_>, index: usize, colors: &mut [u8]) -> bool {
+        fn validate(c: &LinkerContext<'_, '_>, index: usize, colors: &mut [u8]) -> bool {
             if colors[index] == 1 {
                 c.log.add_error(None, Default::default(), "Internal error: generated chunks contain a circular import");
                 return true;
@@ -393,7 +485,7 @@ impl<'g> LinkerContext<'g> {
     }
 }
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     pub(crate) fn compute_cross_chunk_dependencies(&mut self) {
         self.timer.begin("Compute cross-chunk dependencies");
         if !self.options.code_splitting {

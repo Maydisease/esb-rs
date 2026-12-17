@@ -6,7 +6,7 @@ use graph::LinkerRepr;
 
 use crate::types::{CSSImportKind::*, CSSImportOrder, LinkerContext};
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     // JavaScript modules are traversed in depth-first postorder. This is the
     // order that JavaScript modules were evaluated in before the top-level await
     // feature was introduced.

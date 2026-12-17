@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(crate) struct LinkerContext<'g> {
+pub(crate) struct LinkerContext<'g, 'o> {
     pub(crate) alloc: arena::Alloc<'g>,
-    pub(crate) options: &'g config::Options<'g>,
+    pub(crate) options: &'g config::Options<'o>,
     pub(crate) timer: &'g mut helpers::Timer,
     pub(crate) log: logger::Log,
     pub(crate) fs: Arc<dyn fs::FS>,

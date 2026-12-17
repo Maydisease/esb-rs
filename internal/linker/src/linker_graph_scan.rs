@@ -23,7 +23,7 @@ pub struct ScanStorage<'g> {
     namespace_exports: Vec<arena::Vec<'g, Stmt<'g>>>,
 }
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     pub(crate) fn scan_imports_and_exports(&mut self, storage: &'g mut ScanStorage<'g>) {
         self.timer.begin("Scan imports and exports");
         let count = self.graph.reachable_files.len();
@@ -863,7 +863,7 @@ impl<'g> LinkerContext<'g> {
     }
 }
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     fn runtime_export_ref(&self) -> ast::Ref {
         let ast = self.graph.files[runtime::SOURCE_INDEX as usize].js().ast;
         ast.scopes[ast.module_scope]
@@ -1168,7 +1168,7 @@ impl<'g> LinkerContext<'g> {
     }
 }
 
-impl<'g> LinkerContext<'g> {
+impl<'g> LinkerContext<'g, '_> {
     fn create_exports_for_file(&mut self, source_index: u32, stmts: &'g mut arena::Vec<'g, Stmt<'g>>) {
         ////////////////////////////////////////////////////////////////////////////////
         // WARNING: This method is run in parallel over all files. Do not mutate data
