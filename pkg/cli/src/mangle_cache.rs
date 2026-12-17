@@ -11,9 +11,6 @@ use std::collections::{HashMap, HashSet};
 use go_std::strconv;
 use js_ast::E;
 
-use crate::seam;
-
-#[allow(dead_code)] // TODO: Called by runImpl once ported
 pub(crate) fn parse_mangle_cache(
     os_args: &[String],
     fs: &dyn fs::FS,
@@ -62,7 +59,7 @@ pub(crate) fn parse_mangle_cache_with_log(
 
     // Use our JSON parser so we get pretty-printed error messages
     let key_path = logger::Path { text: abs_path.to_vec(), namespace: "file".to_string(), ..Default::default() };
-    let pretty_paths = seam::resolver_make_pretty_paths(fs, &key_path);
+    let pretty_paths = resolver::make_pretty_paths(fs, &key_path);
     let source = logger::Source { key_path, pretty_paths, contents: bytes, ..Default::default() };
     let arena = arena::Arena::new();
     let alloc = arena.alloc();
@@ -139,7 +136,6 @@ pub(crate) fn parse_mangle_cache_with_log(
     Some((mangle_cache, order))
 }
 
-#[allow(dead_code)] // TODO: Called by runImpl once ported
 pub(crate) fn print_mangle_cache(
     mangle_cache: &api::MangleCache,
     original_order: &[Vec<u8>],

@@ -747,3 +747,49 @@ fn test_add_analyze_plugin() {
     assert_eq!(opts.plugins.len(), 1);
     assert_eq!(opts.plugins[0].name, "PrintAnalysis");
 }
+
+#[test]
+fn golden_request_log() {
+    let mut cases = 0;
+    for line in GOLDEN.lines().filter(|l| l.starts_with("request\t")) {
+        let f: Vec<_> = line.split('\t').collect();
+        let colors = if f[1] == "true" { logger::TERMINAL_COLORS } else { logger::Colors::default() };
+        let args = api::ServeOnRequestArgs {
+            remote_address: unhex_str(f[2]),
+            method: unhex_str(f[3]),
+            path: unhex_str(f[4]),
+            status: f[5].parse().unwrap(),
+            time_in_ms: f[6].parse().unwrap(),
+        };
+        let expected = unhex_str(f[7]);
+        assert_eq!(crate::cli_impl::format_request(&args, colors), expected, "status {}", args.status);
+        // Check both ranges independently. A redirect range that includes 299
+        // would otherwise be masked by the success branch.
+        if colors == logger::TERMINAL_COLORS {
+            assert_eq!(crate::cli_impl::SUCCESS_STATUS.contains(&args.status), expected.contains(colors.green));
+            assert_eq!(crate::cli_impl::REDIRECT_STATUS.contains(&args.status), expected.contains(colors.yellow));
+        }
+        cases += 1;
+    }
+    assert_eq!(cases, 32);
+}
+
+#[test]
+fn transform_streams() {
+    // Also replay the successful transform rows directly, without modifying
+    // any of the test runner's streams.
+    let mut cases = 0;
+    for line in GOLDEN.lines().filter(|l| l.starts_with("exec\trun\t")) {
+        let f: Vec<_> = line.split('\t').collect();
+        let args = decode_args(f[2]);
+        if f[5] == "0" && matches!(parse_options_for_run(&args), Ok(RunOptions::Transform(_))) {
+            let input = unhex(f[4]);
+            let mut output = Vec::new();
+            let code = crate::cli_impl::run_impl_with_io(&args, vec![], &mut input.as_slice(), &mut output);
+            assert_eq!(code, 0);
+            assert_eq!(output, unhex(f[6]));
+            cases += 1;
+        }
+    }
+    assert!(cases >= 5);
+}
