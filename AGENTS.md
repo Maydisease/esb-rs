@@ -103,7 +103,8 @@ config points at the full git index, which hangs.
 The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, reasoning effort
 `xhigh`) with a lead who directs and reviews them. How that works:
 
-- At most five agents run at the same time (the user's limit).
+- At most five Codex agents and five Gemini agents (`tools/agents/launch.sh <task> --gemini`: the
+  Antigravity CLI with Gemini 4 Neon, high) run at the same time (the user's limits).
 - A task is a file `tools/agents/<task>.md` that names the Go files to port and the files the agent
   may touch. Tasks that run at the same time must not share files. `tools/agents/RULES.md` is given
   to every agent. Start one with `tools/agents/launch.sh <task>`; its log and its report are in
@@ -142,6 +143,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/test` | Done. |
 | `internal/fs` | Done. The zip reader (`zip.rs`) replaces Go's `archive/zip` and uses the `miniz_oxide` crate for DEFLATE. |
 | `internal/sourcemap` | Done. |
+| `internal/renamer` | Done. |
 | `internal/xxhash` | Done. |
 | `internal/runtime` | Done. The Rust parser doesn't exist yet, so the runtime source isn't parsed by it in a test like the Go test does. |
 | `internal/cli_helpers` | Done. It has its own `Loader` enum until `pkg/api` is ported. |

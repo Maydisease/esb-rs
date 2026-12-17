@@ -30,6 +30,7 @@ PORTED = {
     'internal/js_ast': 'all',
     'internal/config': 'all',
     'internal/sourcemap': 'all',
+    'internal/renamer': 'all',
     'internal/xxhash': 'all',
     'internal/runtime': 'all',
     'internal/cli_helpers': 'all',
