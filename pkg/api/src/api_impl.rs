@@ -443,19 +443,11 @@ pub(crate) fn validate_global_name(log: &Log, text: impl AsRef<[u8]>, path: &str
     None
 }
 
-// Note: Go compiles the regular expression with regexp.Compile. Because
-// config::Regexp wraps a caller-supplied matcher instead of depending on a
-// regex crate, this takes the compiler as a parameter.
-pub(crate) fn validate_regex(
-    log: &Log,
-    what: &str,
-    value: &str,
-    compile: impl FnOnce(&str) -> Option<config::Regexp>,
-) -> Option<config::Regexp> {
+pub(crate) fn validate_regex(log: &Log, what: &str, value: &str) -> Option<config::Regexp> {
     if value.is_empty() {
         return None;
     }
-    let Some(regex) = compile(value) else {
+    let Ok(regex) = config::Regexp::compile(value) else {
         log.add_error(
             None,
             logger::Range::default(),

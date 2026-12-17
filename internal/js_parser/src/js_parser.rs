@@ -703,9 +703,7 @@ impl Options<'_> {
 fn is_same_regexp(a: &Option<config::Regexp>, b: &Option<config::Regexp>) -> bool {
     match (a, b) {
         (None, None) => true,
-        // Note: config::Regexp only retains a matcher, not Go's pattern string.
-        // Distinct matchers must conservatively miss the incremental build cache.
-        (Some(a), Some(b)) => Arc::ptr_eq(&a.0, &b.0),
+        (Some(a), Some(b)) => a.string() == b.string(),
         _ => false,
     }
 }
@@ -2412,12 +2410,9 @@ impl<'a> Parser<'a> {
             return false;
         };
 
-        // Note: A name can have bytes that aren't UTF-8 (a lone surrogate from a string
-        // literal). Go's regular expressions see each such byte as U+FFFD, and so does this.
-        let text = go_std::utf8::to_string_like_go(name);
-        if mangle_props.match_string(&text)
+        if mangle_props.match_bytes(name)
             && !PERMANENT_RESERVED_PROPS.contains(&name)
-            && self.options.reserve_props.as_ref().is_none_or(|re| !re.match_string(&text))
+            && self.options.reserve_props.as_ref().is_none_or(|re| !re.match_bytes(name))
         {
             return true;
         }

@@ -76,7 +76,7 @@ fn options_golden() {
         }
         Cfg { injected_files: vec![f], ..Default::default() }
     };
-    let re = config::Regexp(Arc::new(|s| s.contains('x')));
+    let re = config::Regexp::compile("x").unwrap();
     let mut items = vec![
         Cfg::default(),
         Cfg { original_target_env: "es5".into(), ..Default::default() },
@@ -138,8 +138,8 @@ fn options_golden() {
         },
         Cfg { mangle_props: Some(re.clone()), ..Default::default() },
         Cfg { reserve_props: Some(re), ..Default::default() },
-        Cfg { mangle_props: Some(config::Regexp(Arc::new(|s| s.contains('y')))), ..Default::default() },
-        Cfg { reserve_props: Some(config::Regexp(Arc::new(|s| s.contains('y')))), ..Default::default() },
+        Cfg { mangle_props: Some(config::Regexp::compile("y").unwrap()), ..Default::default() },
+        Cfg { reserve_props: Some(config::Regexp::compile("y").unwrap()), ..Default::default() },
         Cfg { drop_labels: vec!["x".into()], ..Default::default() },
         Cfg { drop_labels: vec!["x".into(), "y".into()], ..Default::default() },
         Cfg { drop_labels: vec!["y".into(), "x".into()], ..Default::default() },
@@ -192,8 +192,8 @@ fn init_golden() {
         let flags = options.parse::<u8>().unwrap();
         let cfg = config::Options {
             minify_whitespace: flags & 2 != 0,
-            mangle_props: (flags & 4 != 0).then(|| config::Regexp(Arc::new(|s| s.contains('x')))),
-            reserve_props: (flags & 8 != 0).then(|| config::Regexp(Arc::new(|s| s.contains('y')))),
+            mangle_props: (flags & 4 != 0).then(|| config::Regexp::compile("x").unwrap()),
+            reserve_props: (flags & 8 != 0).then(|| config::Regexp::compile("y").unwrap()),
             drop_labels: if flags & 16 != 0 { vec!["a".into(), "b".into(), "a".into()] } else { vec![] },
             ..Default::default()
         };

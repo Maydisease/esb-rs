@@ -65,8 +65,8 @@ fn config_for_expr<'a>(flags: u32) -> config::Options<'a> {
     c.jsx.fragment.parts = vec!["React".into(), "Fragment".into()];
     c.jsx.import_source = "react".into();
     if flags & MANGLE != 0 {
-        c.mangle_props = Some(config::Regexp(Arc::new(|s| s.ends_with('_'))));
-        c.reserve_props = Some(config::Regexp(Arc::new(|s| s.starts_with("keep"))));
+        c.mangle_props = Some(config::Regexp::compile("_$").unwrap());
+        c.reserve_props = Some(config::Regexp::compile("^keep").unwrap());
     }
     if flags & UNSUPPORTED != 0 {
         c.unsupported_js_features = compat::JSFeature(u64::MAX);

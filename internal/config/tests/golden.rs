@@ -227,28 +227,14 @@ fn templates() {
 
 // Supply matchers for the oracle's finite set of valid filters. The Go
 // implementation independently compiles the patterns and evaluates them.
-fn matcher(pattern: &str) -> Option<Regexp> {
-    let f: fn(&str) -> bool = match pattern {
-        ".*" => |_| true,
-        "^$" => str::is_empty,
-        "\\.js$" => |s| s.ends_with(".js"),
-        "^@/" => |s| s.starts_with("@/"),
-        "猫" => |s| s.contains('猫'),
-        "(?i)^foo$" => |s| s.eq_ignore_ascii_case("foo"),
-        "[" | "(?=x)" | "(?<" | "(x)\\1" | "[\"\n" | "\\" => return None,
-        _ => panic!("unexpected pattern {pattern:?}"),
-    };
-    Some(Regexp(std::sync::Arc::new(f)))
-}
-
 #[test]
 fn plugins() {
     for f in rows("invalid") {
-        let err = compile_filter_for_plugin(&text(f[0]), &text(f[1]), unhex(f[2]), matcher).err().unwrap();
+        let err = compile_filter_for_plugin(&text(f[0]), &text(f[1]), unhex(f[2])).err().unwrap();
         assert_eq!(err, text(f[3]), "{f:?}");
     }
     for f in rows("filter") {
-        let re = compile_filter_for_plugin(&text(f[0]), &text(f[1]), unhex(f[2]), matcher).unwrap();
+        let re = compile_filter_for_plugin(&text(f[0]), &text(f[1]), unhex(f[2])).unwrap();
         let path = logger::Path {
             text: text(f[5]),
             namespace: f[4].into(),

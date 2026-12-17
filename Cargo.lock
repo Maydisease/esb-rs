@@ -138,6 +138,7 @@ dependencies = [
  "esbuild_ast",
  "esbuild_compat",
  "esbuild_css_ast",
+ "esbuild_go_regexp",
  "esbuild_go_std",
  "esbuild_helpers",
  "esbuild_js_ast",

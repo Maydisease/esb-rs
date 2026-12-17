@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+go_regexp.workspace = true
 go_std.workspace = true
 ast.workspace = true
 compat.workspace = true

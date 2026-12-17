@@ -440,22 +440,8 @@ fn golden_validate_regex() {
         let value = unhex_str(f[2]);
         let expected_ok = f[3] == "1";
         let log = logger::new_defer_log(logger::DeferLogAll, None);
-        let mut called = false;
-        let re = validate_regex(&log, &what, &value, |pattern| {
-            called = true;
-            assert_eq!(pattern, value);
-            if expected_ok {
-                Some(config::Regexp(Arc::new(|s| s == "match")))
-            } else {
-                None
-            }
-        });
-        assert_eq!(called, !value.is_empty(), "{ctx}: compiler invoked iff non-empty");
+        let re = validate_regex(&log, &what, &value);
         assert_eq!(re.is_some(), expected_ok, "{ctx}: ok");
-        if let Some(re) = re {
-            assert!(re.match_string("match"));
-            assert!(!re.match_string("other"));
-        }
         assert_eq!(encode_log_msgs(&log.done()), f[4], "{ctx}: log msgs");
         count += 1;
     }

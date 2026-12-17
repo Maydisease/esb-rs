@@ -10,13 +10,13 @@ fn hex(b: &mut String, text: &[u8]) {
 fn literal_stream(log: Log, source: &Source, flags: u8, result: &mut String) -> LexResult<()> {
     let mut cfg = config::Options::default();
     if flags & 1 != 0 {
-        cfg.mangle_props = Some(config::Regexp(Arc::new(|_| true)));
+        cfg.mangle_props = Some(config::Regexp::compile(".*").unwrap());
     }
     if flags & 2 != 0 {
-        cfg.mangle_props = Some(config::Regexp(Arc::new(|s| s.ends_with('_'))));
+        cfg.mangle_props = Some(config::Regexp::compile("_$").unwrap());
     }
     if flags & 4 != 0 {
-        cfg.reserve_props = Some(config::Regexp(Arc::new(|s| s.starts_with("keep"))));
+        cfg.reserve_props = Some(config::Regexp::compile("^keep").unwrap());
     }
     if flags & 8 != 0 {
         cfg.unsupported_js_features = compat::BIGINT;

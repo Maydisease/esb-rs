@@ -761,20 +761,30 @@ pub struct InjectableExport {
     pub loc: logger::Loc,
 }
 
-// Note: Go uses *regexp.Regexp. The embedding API supplies the matcher so
-// this crate does not depend on a regular expression engine.
-#[derive(Clone)]
-pub struct Regexp(pub Arc<dyn Fn(&str) -> bool + Send + Sync>);
+#[derive(Clone, Debug)]
+pub struct Regexp(pub go_regexp::Regexp);
 
 impl Regexp {
+    pub fn compile(pattern: &str) -> Result<Self, go_regexp::Error> {
+        go_regexp::compile(pattern).map(Self)
+    }
+
+    pub fn string(&self) -> &str {
+        self.0.string()
+    }
+
     pub fn match_string(&self, text: &str) -> bool {
-        (self.0)(text)
+        self.0.match_string(text.as_bytes())
+    }
+
+    pub fn match_bytes(&self, text: &[u8]) -> bool {
+        self.0.match_string(text)
     }
 }
 
 static FILTER_CACHE: LazyLock<Mutex<HashMap<String, Regexp>>> = LazyLock::new(Default::default);
 
-fn compile_filter(filter: &str, compile: impl FnOnce(&str) -> Option<Regexp>) -> Option<Regexp> {
+fn compile_filter(filter: &str) -> Option<Regexp> {
     if filter.is_empty() {
         // Must provide a filter
         return None;
@@ -786,28 +796,21 @@ fn compile_filter(filter: &str, compile: impl FnOnce(&str) -> Option<Regexp>) ->
     }
 
     // Cache miss
-    let result = compile(filter)?;
+    let result = Regexp::compile(filter).ok()?;
 
     // Cache for next time
     FILTER_CACHE.lock().unwrap().insert(filter.to_owned(), result.clone());
     Some(result)
 }
 
-/// Note: The caller supplies the equivalent of Go's regexp.Compile on a cache
-/// miss. It must implement the same syntax for all callers sharing the cache.
 /// Invalid UTF-8 is rejected before compilation, but quoted byte-for-byte.
-pub fn compile_filter_for_plugin(
-    plugin_name: &str,
-    kind: &str,
-    filter: impl AsRef<[u8]>,
-    compile: impl FnOnce(&str) -> Option<Regexp>,
-) -> Result<Regexp, String> {
+pub fn compile_filter_for_plugin(plugin_name: &str, kind: &str, filter: impl AsRef<[u8]>) -> Result<Regexp, String> {
     let filter = filter.as_ref();
     if filter.is_empty() {
         return Err(format!("[{plugin_name}] {} is missing a filter", strconv::quote_str(kind)));
     }
 
-    std::str::from_utf8(filter).ok().and_then(|s| compile_filter(s, compile)).ok_or_else(|| {
+    std::str::from_utf8(filter).ok().and_then(compile_filter).ok_or_else(|| {
         format!(
             "[{plugin_name}] {} filter is not a valid Go regular expression: {}",
             strconv::quote_str(kind),
@@ -959,21 +962,14 @@ mod tests {
 
     #[test]
     fn filter_cache() {
-        assert!(compile_filter("", |_| panic!()).is_none());
-        let re = Regexp(Arc::new(|s| s == "cached"));
-        let first = compile_filter("^cached$", |_| Some(re)).unwrap();
-        let second = compile_filter("^cached$", |_| panic!()).unwrap();
-        assert!(Arc::ptr_eq(&first.0, &second.0));
-        for _ in 0..2 {
-            let mut called = false;
-            assert!(compile_filter("(", |_| {
-                called = true;
-                None
-            })
-            .is_none());
-            assert!(called);
-        }
-        let reject = Regexp(Arc::new(|_| panic!()));
+        assert!(compile_filter("").is_none());
+        let first = compile_filter("^cached$").unwrap();
+        let second = compile_filter("^cached$").unwrap();
+        assert_eq!(first.string(), second.string());
+        assert!(first.match_string("cached"));
+        assert!(!first.match_string("other"));
+        assert!(compile_filter("(").is_none());
+        let reject = Regexp::compile(".*").unwrap();
         assert!(!plugin_applies_to_path(&logger::Path::default(), &reject, "file"));
     }
 }
