@@ -103,10 +103,6 @@ config points at the full git index, which hangs.
 
 ## Working with agents
 
-**Stopped: the user asked that no more tasks be delegated after the batch that ended with the
-`js_printer` merge. Don't start or resume an agent until the user says so.** No agent is running
-and there are no worktrees left. What follows describes how it was done, for when it resumes.
-
 The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, reasoning effort
 `xhigh`) with a lead who directs and reviews them. How that works:
 

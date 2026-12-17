@@ -15,6 +15,7 @@ members = [
     "internal/js_lexer",
     "cmd/esbuild",
     "internal/api_helpers",
+    "internal/cache",
     "internal/cli_helpers",
     "internal/css_parser",
     "internal/js_ast_text",
@@ -22,6 +23,7 @@ members = [
     "pkg/api",
     "pkg/cli",
     "internal/css_printer",
+    "internal/go_regexp",
     "internal/go_url",
     "internal/js_parser",
     "internal/js_printer",
@@ -55,11 +57,13 @@ fs = { package = "esbuild_fs", path = "internal/fs" }
 api = { package = "esbuild_api", path = "pkg/api" }
 api_helpers = { package = "esbuild_api_helpers", path = "internal/api_helpers" }
 cli = { package = "esbuild_cli", path = "pkg/cli" }
+cache = { package = "esbuild_cache", path = "internal/cache" }
 cli_helpers = { package = "esbuild_cli_helpers", path = "internal/cli_helpers" }
 css_parser = { package = "esbuild_css_parser", path = "internal/css_parser" }
 js_ast_text = { package = "esbuild_js_ast_text", path = "internal/js_ast_text" }
 resolver = { package = "esbuild_resolver", path = "internal/resolver" }
 css_printer = { package = "esbuild_css_printer", path = "internal/css_printer" }
+go_regexp = { package = "esbuild_go_regexp", path = "internal/go_regexp" }
 go_url = { package = "esbuild_go_url", path = "internal/go_url" }
 js_parser = { package = "esbuild_js_parser", path = "internal/js_parser" }
 js_printer = { package = "esbuild_js_printer", path = "internal/js_printer" }

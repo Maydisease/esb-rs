@@ -1,0 +1,12 @@
+[package]
+name = "esbuild_go_regexp"
+description = "Go's regexp package, as far as esbuild uses it (not an esbuild package)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex-automata = "0.4.19"
+regex-syntax = "0.8.12"
