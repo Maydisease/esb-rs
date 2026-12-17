@@ -449,6 +449,7 @@ fn callbacks_bytes_and_debug_ergonomics() {
     let plugin = Plugin {
         name: "test-plugin".into(),
         setup: Arc::new(|build: &mut PluginBuild<'_>| {
+            assert_eq!(build.esbuild_version(), include_str!("../../../reference/esbuild/version.txt").trim());
             build.initial_options.bundle = true;
             let resolve = build.resolve.clone();
             build.on_start(|| (OnStartResult::default(), None));

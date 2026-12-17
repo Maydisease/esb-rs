@@ -328,4 +328,10 @@ func TestZZOracle(t *testing.T) {
 
 	// 5. Option validation, conversion, summary, formatting, metafile, stripDirPrefix
 	emitValidateOracle(emit)
+	buildOptionsCases(w)
+	publicBuildCases(w)
+	t.Setenv("npm_config_user_agent", "yarn/1.2")
+	streamCases(w)
+	transformCases(w)
+	pluginCases(w)
 }

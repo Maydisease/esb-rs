@@ -22,7 +22,6 @@ pub use EngineName::*;
 
 // Note: Go's default arm panics with "Invalid engine name" because EngineName
 // is a uint8 there. Rust's exhaustive enum makes invalid values unrepresentable.
-#[allow(dead_code)] // TODO: Used by api_impl once ported
 pub(crate) fn convert_engine_name(engine: EngineName) -> compat::Engine {
     match engine {
         EngineChrome => compat::Chrome,
