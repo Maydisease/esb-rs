@@ -7,7 +7,7 @@ use go_std::{strconv::quote, strings::to_lower, utf8::to_string_like_go};
 use js_ast::E;
 use logger::{LineColumnTracker, Loc, Log, Range, Source, Warning};
 
-use crate::seam_resolver::{get_bool, get_property, get_string};
+use crate::resolver::{get_bool, get_property, get_string};
 
 #[derive(Clone, Debug, Default)]
 pub struct TSConfigJSON {

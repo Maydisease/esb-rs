@@ -2,7 +2,7 @@
 mod common;
 use common::unhex;
 use esbuild_resolver::package_json::*;
-use esbuild_resolver::seam_resolver::{DebugLogs, ResolverQuery};
+use esbuild_resolver::resolver::{DebugLogs, ResolverQuery};
 
 const DATA: &str = include_str!("golden/resolver.tsv");
 

@@ -7,7 +7,7 @@ use go_std::{path, strconv::quote};
 use js_ast::{Expr, E};
 use logger::{Range, Source};
 
-use crate::seam_resolver::{get_bool, get_property, get_string, make_pretty_paths, ResolverQuery};
+use crate::resolver::{get_bool, get_property, get_string, make_pretty_paths, ResolverQuery};
 
 #[derive(Default)]
 pub struct PnpData {
@@ -703,5 +703,20 @@ impl ResolverQuery<'_, '_> {
         }
         let key_path = logger::Path { text: pnp_data_path.to_vec(), namespace: "file".into(), ..Default::default() };
         Some(Source { pretty_paths: make_pretty_paths(self.fs, &key_path), key_path, contents, ..Default::default() })
+    }
+}
+
+impl ResolverQuery<'_, '_> {
+    // TODO: tryToExtractYarnPnPDataFromJS in yarnpnp.go:655-684. After the
+    // js_parser visit pass, call JSCache.Parse with OptionsForYarnPnP and
+    // return ManifestForYarnPnP, logging a successful extraction. Until then,
+    // preserve the real read errors and source, with no extracted expression.
+    pub fn try_to_extract_yarn_pnp_data_from_js(
+        &self,
+        pnp_data_path: &[u8],
+        mode: crate::PnpDataMode,
+    ) -> Option<(Arc<arena::Frozen<cache::CachedJSON>>, Source)> {
+        let source = self.read_yarn_pnp_source(pnp_data_path, mode)?;
+        Some((Arc::new(arena::Frozen::new(|_| Expr::default())), source))
     }
 }

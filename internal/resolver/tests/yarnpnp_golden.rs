@@ -118,12 +118,18 @@ fn yarn_manifests() {
             "yarn-upstream" => {
                 // Port of yarnpnp_test.go: TestYarnPnP. The Go oracle reads
                 // testExpectations.json and re-marshals each manifest for us.
-                let r =
-                    ResolverQuery { fs: fs.as_ref(), caches: &caches, options: &options, debug_logs: None, log: &log };
+                let resolver = new_resolver(
+                    config::BuildCall,
+                    fs::mock_fs(Vec::<(Vec<u8>, Vec<u8>)>::new(), fs::MockUnix, b"/"),
+                    logger::new_defer_log(logger::DeferLogNoVerboseOrDebug, None),
+                    std::sync::Arc::new(cache::make_cache_set()),
+                    &mut config::Options::default(),
+                );
+                let r = resolver.manifest_query();
                 let imported = unhex(f[2]);
                 let result = r.resolve_to_unqualified(&imported, &unhex(f[3]), manifest.as_ref().unwrap());
                 let mut observed = match result.status {
-                    PnpSuccess => fs.join(&[&result.pkg_dir_path, &result.pkg_subpath]),
+                    PnpSuccess => r.fs.join(&[&result.pkg_dir_path, &result.pkg_subpath]),
                     PnpSkipped => imported.clone(),
                     _ => b"error!".to_vec(),
                 };
