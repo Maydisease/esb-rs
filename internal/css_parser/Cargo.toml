@@ -8,3 +8,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arena.workspace = true
+ast.workspace = true
+compat.workspace = true
+config.workspace = true
+css_ast.workspace = true
+css_lexer.workspace = true
+go_std.workspace = true
+logger.workspace = true
+
+[dev-dependencies]
+test_util.workspace = true
