@@ -1,0 +1,15 @@
+[package]
+name = "esbuild_css_lexer"
+description = "Port of esbuild's Go package internal/css_lexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+go_std.workspace = true
+logger.workspace = true
+
+[dev-dependencies]
+test_util.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "esbuild_config"
+description = "Port of esbuild's Go package internal/config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+go_std.workspace = true

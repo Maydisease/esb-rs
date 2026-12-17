@@ -1,0 +1,4 @@
+# The user-level cargo config points crates-io at the full git index on GitHub,
+# which hangs on fetch. Use the sparse index for this workspace only.
+[source.crates-io]
+registry = "sparse+https://index.crates.io/"

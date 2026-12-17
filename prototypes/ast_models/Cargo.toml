@@ -1,0 +1,20 @@
+[package]
+name = "ast_models"
+description = "Experiment: how should AST memory be managed in the Rust port?"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arena.workspace = true
+bumpalo = { version = "3.20.4", features = ["collections"] }
+config.workspace = true
+js_lexer.workspace = true
+logger.workspace = true
+mimalloc = { version = "0.1.52", optional = true }
+
+[features]
+mimalloc = ["dep:mimalloc"]
+bump-nodes = ["arena/bump-nodes"]

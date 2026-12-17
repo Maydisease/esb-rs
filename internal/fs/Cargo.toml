@@ -1,0 +1,12 @@
+[package]
+name = "esbuild_fs"
+description = "Port of esbuild's Go package internal/fs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+go_std.workspace = true
+miniz_oxide = "0.9.1"

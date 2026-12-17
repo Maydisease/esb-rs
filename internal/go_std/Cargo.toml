@@ -1,0 +1,11 @@
+[package]
+name = "esbuild_go_std"
+description = "Go standard library behavior that esbuild's output depends on, reproduced exactly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+memchr = "2.8.4"

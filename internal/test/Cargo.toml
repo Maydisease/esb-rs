@@ -1,0 +1,12 @@
+[package]
+name = "esbuild_test"
+description = "Port of esbuild's Go package internal/test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fs.workspace = true
+logger.workspace = true

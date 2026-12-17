@@ -1,0 +1,16 @@
+[package]
+name = "esbuild_js_ast"
+description = "Port of esbuild's Go package internal/js_ast"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arena.workspace = true
+ast.workspace = true
+compat.workspace = true
+go_std.workspace = true
+helpers.workspace = true
+logger.workspace = true

@@ -1,0 +1,60 @@
+[workspace]
+resolver = "2"
+members = [
+    "internal/go_std",
+    "internal/logger",
+    "internal/helpers",
+    "internal/arena",
+    "internal/ast",
+    "internal/css_ast",
+    "internal/compat",
+    "internal/css_lexer",
+    "internal/fs",
+    "internal/config",
+    "internal/js_ast",
+    "internal/js_lexer",
+    "internal/cli_helpers",
+    "internal/runtime",
+    "internal/sourcemap",
+    "internal/test",
+    "internal/xxhash",
+    "prototypes/ast_models",
+]
+exclude = ["reference"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+go_std = { package = "esbuild_go_std", path = "internal/go_std" }
+logger = { package = "esbuild_logger", path = "internal/logger" }
+helpers = { package = "esbuild_helpers", path = "internal/helpers" }
+arena = { package = "esbuild_arena", path = "internal/arena" }
+ast = { package = "esbuild_ast", path = "internal/ast" }
+css_ast = { package = "esbuild_css_ast", path = "internal/css_ast" }
+compat = { package = "esbuild_compat", path = "internal/compat" }
+css_lexer = { package = "esbuild_css_lexer", path = "internal/css_lexer" }
+config = { package = "esbuild_config", path = "internal/config" }
+fs = { package = "esbuild_fs", path = "internal/fs" }
+cli_helpers = { package = "esbuild_cli_helpers", path = "internal/cli_helpers" }
+runtime = { package = "esbuild_runtime", path = "internal/runtime" }
+sourcemap = { package = "esbuild_sourcemap", path = "internal/sourcemap" }
+xxhash = { package = "esbuild_xxhash", path = "internal/xxhash" }
+js_ast = { package = "esbuild_js_ast", path = "internal/js_ast" }
+js_lexer = { package = "esbuild_js_lexer", path = "internal/js_lexer" }
+# Note: This can't be called "test" because that name is taken by the Rust test harness
+test_util = { package = "esbuild_test", path = "internal/test" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = false
+
+[profile.bench]
+inherits = "release"
+debug = true

@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Reports how much of the Go code has been ported, by lines of Go.
+
+The measure is the number of lines of non-test Go code in the files that have
+been ported, out of all non-test Go code in the reference. It's a rough guide:
+a ported file counts in full once its Rust version passes its tests, and
+nothing here accounts for Go tests and snapshots that still have to be ported
+or for end-to-end work once all packages exist.
+
+Update "PORTED" below when a file is finished, then run this after every
+completed task and report the result.
+
+Usage: python3 tools/progress.py
+"""
+import os
+
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'reference', 'esbuild')
+
+# Go package directory -> "all", or a map of file name -> fraction ported
+PORTED = {
+    'internal/logger': 'all',
+    'internal/helpers': {'*': 1.0, 'path.go': 0.4},  # The three URL functions need "net/url"
+    'internal/ast': 'all',
+    'internal/compat': 'all',
+    'internal/css_lexer': 'all',
+    'internal/js_lexer': 'all',
+    'internal/fs': 'all',
+    'internal/test': 'all',
+    'internal/css_ast': {'css_decl_table.go': 1.0},
+    # js_ast_helpers.go: done through "ConvertBindingToExpr" (line 533 of 3016)
+    'internal/js_ast': {'js_ident.go': 1.0, 'unicode.go': 1.0, 'js_ast.go': 1.0, 'js_ast_helpers.go': 0.18},
+    'internal/config': {'config.go': 0.12},  # Only the TypeScript settings
+}
+
+
+def go_files(package):
+    directory = os.path.join(ROOT, package)
+    for name in sorted(os.listdir(directory)):
+        if name.endswith('.go') and not name.endswith('_test.go'):
+            with open(os.path.join(directory, name), encoding='utf-8') as f:
+                yield name, sum(1 for _ in f)
+
+
+def packages():
+    for top in ['internal', 'pkg', 'cmd']:
+        for directory, _, files in os.walk(os.path.join(ROOT, top)):
+            if 'zz_' in directory or 'snapshots' in directory:
+                continue
+            if any(name.endswith('.go') and not name.endswith('_test.go') for name in files):
+                yield os.path.relpath(directory, ROOT)
+
+
+def main():
+    rows = []
+    for package in sorted(packages()):
+        files = dict(go_files(package))
+        total = sum(files.values())
+        spec = PORTED.get(package)
+        if spec == 'all':
+            done = total
+        elif spec:
+            done = sum(lines * spec.get(name, spec.get('*', 0.0)) for name, lines in files.items())
+            unknown = set(spec) - set(files) - {'*'}
+            assert not unknown, '%s: no such file: %s' % (package, sorted(unknown))
+        else:
+            done = 0
+        rows.append((package, total, done))
+    unknown = set(PORTED) - {package for package, _, _ in rows}
+    assert not unknown, 'no such package: %s' % sorted(unknown)
+
+    total = sum(row[1] for row in rows)
+    done = sum(row[2] for row in rows)
+    print('%-28s %8s %8s %6s' % ('Go package', 'lines', 'ported', ''))
+    for package, lines, ported in sorted(rows, key=lambda row: -row[1]):
+        print('%-28s %8d %8d %5.0f%%' % (package, lines, ported, 100 * ported / lines if lines else 0))
+    print('%-28s %8d %8d %5.1f%%' % ('total', total, done, 100 * done / total))
+    print('remaining: %.1f%% (%d lines of Go)' % (100 - 100 * done / total, total - done))
+
+
+if __name__ == '__main__':
+    main()

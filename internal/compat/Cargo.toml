@@ -1,0 +1,13 @@
+[package]
+name = "esbuild_compat"
+description = "Port of esbuild's Go package internal/compat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ast.workspace = true
+css_ast.workspace = true
+go_std.workspace = true

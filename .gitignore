@@ -1,0 +1,8 @@
+# Build output (each agent also gets its own directory under here)
+/target/
+
+# The Go reference is its own Git repository, pinned to the commit in AGENTS.md
+/reference/esbuild/
+
+# Benchmark inputs are downloaded (see AGENTS.md)
+/bench/data/

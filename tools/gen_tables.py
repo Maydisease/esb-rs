@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Translates esbuild's large data tables from Go to Rust.
+
+These files are long, purely mechanical, and regenerated upstream whenever
+browser compatibility data changes, so they're translated by this script
+instead of by hand:
+
+  internal/css_ast/css_decl_table.go -> internal/css_ast/src/css_decl_table.rs
+  internal/compat/js_table.go        -> internal/compat/src/js_table.rs
+  internal/compat/css_table.go       -> internal/compat/src/css_table.rs
+  internal/js_ast/unicode.go         -> internal/js_ast/src/unicode.rs
+  internal/js_lexer/tables.go        -> internal/js_lexer/src/tables.rs
+
+Usage: python3 tools/gen_tables.py
+"""
+import os
+import re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GO = os.path.join(ROOT, 'reference', 'esbuild', 'internal')
+RUST = os.path.join(ROOT, 'internal')
+
+
+def read(*path):
+    with open(os.path.join(GO, *path)) as f:
+        return f.read()
+
+
+def write(lines, *path):
+    with open(os.path.join(RUST, *path), 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def screaming(name):
+    parts = []
+    for part in name.split('_'):
+        part = re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1_\2', part)
+        part = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', part)
+        parts.append(part.upper())
+    return '_'.join(parts)
+
+
+def const_block(go, first_line):
+    """Returns the names in a Go "const (...)" block that starts with the given line."""
+    m = re.search(r'const \(\n\t' + re.escape(first_line) + r'\n(.*?)\n\)\n', go, re.S)
+    assert m, first_line
+    names = [first_line.split(' ')[0]]
+    for line in m.group(1).split('\n'):
+        line = line.strip()
+        if line:
+            names.append(line)
+    return names
+
+
+def string_map(go, name):
+    """Returns the entries of a Go "map[string]T" literal."""
+    m = re.search(r'var ' + name + r' = map\[string\]\w+\{\n(.*?)\n\}\n', go, re.S)
+    assert m, name
+    entries = []
+    for line in m.group(1).split('\n'):
+        e = re.match(r'\s*("[^"]+"):\s*(\w+),$', line)
+        assert e, line
+        entries.append((e.group(1), e.group(2)))
+    return entries
+
+
+def version(text):
+    major, minor, patch = [int(x) for x in text.split(', ')]
+    return 'V_ZERO' if (major, minor, patch) == (0, 0, 0) else 'v(%d, %d, %d)' % (major, minor, patch)
+
+
+def feature_table(go, name, rust_name, feature_type):
+    """Translates a Go "map[Feature]map[Engine][]versionRange" literal."""
+    m = re.search(r'var ' + name + r' = map\[\w+\]map\[Engine\]\[\]versionRange\{\n(.*?)\n\}\n', go, re.S)
+    assert m, name
+    out = ['#[rustfmt::skip]', 'static %s: FeatureTable<%s> = &[' % (rust_name, feature_type)]
+    count = 0
+    for line in m.group(1).split('\n'):
+        text = line.strip()
+        if text.startswith('//'):
+            out.append('        ' + text)
+            continue
+        empty = re.match(r'(\w+): \{\},$', text)
+        if empty:
+            out.append('    (%s, &[]),' % screaming(empty.group(1)))
+            count += 1
+            continue
+        start = re.match(r'(\w+): \{$', text)
+        if start:
+            out.append('    (%s, &[' % screaming(start.group(1)))
+            count += 1
+            continue
+        if text == '},':
+            out.append('    ]),')
+            continue
+        entry = re.match(r'(\w+):\s*\{(.*)\},$', text)
+        assert entry, line
+        ranges = []
+        rest = entry.group(2)
+        pattern = re.compile(r'\{start: v\{([\d, ]+)\}(?:, end: v\{([\d, ]+)\})?\}(?:, )?')
+        pos = 0
+        while pos < len(rest):
+            r = pattern.match(rest, pos)
+            assert r, line
+            # In Go, "v{0, 0, 0}" for the end means "no end"
+            ranges.append('VersionRange { start: %s, end: %s }' % (
+                'v(0, 0, 0)' if version(r.group(1)) == 'V_ZERO' else version(r.group(1)),
+                version(r.group(2)) if r.group(2) else 'V_ZERO'))
+            pos = r.end()
+        out.append('        (%s, &[%s]),' % (entry.group(1), ', '.join(ranges)))
+    out.append('];')
+    return out, count
+
+
+def flags(names, type_name, int_type):
+    out = ['go_flags! {', '    pub struct %s(%s);' % (type_name, int_type), '']
+    for i, name in enumerate(names):
+        out.append('    const %s = 1 << %d;' % (screaming(name), i))
+    out.append('}')
+    return out
+
+
+def string_lookup(entries, fn_name, type_name):
+    out = ['#[rustfmt::skip]', 'pub fn %s(name: &str) -> Option<%s> {' % (fn_name, type_name), '    Some(match name {']
+    for text, name in entries:
+        out.append('        %s => %s,' % (text, screaming(name)))
+    out += ['        _ => return None,', '    })', '}']
+    return out
+
+
+def gen_css_decl_table():
+    go = read('css_ast', 'css_decl_table.go')
+    names = const_block(go, 'DUnknown D = iota')
+    entries = string_map(go, 'KnownDeclarations')
+    assert len(entries) == len(names) - 1
+    assert 'func MaybeCorrectDeclarationTypo' in go
+
+    out = ['// Code generated by tools/gen_tables.py from internal/css_ast/css_decl_table.go. DO NOT EDIT.', '',
+           'use std::sync::OnceLock;', '',
+           '#[repr(u16)]',
+           '#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug)]',
+           'pub enum D {',
+           '    #[default]']
+    out += ['    %s,' % name for name in names]
+    out += ['}', '',
+            '/// The Go version is a map from the property name to the declaration. This',
+            '/// is the same data in the same order, for code that needs to iterate over it.',
+            '#[rustfmt::skip]',
+            'pub static KNOWN_DECLARATIONS: &[(&str, D)] = &[']
+    out += ['    (%s, D::%s),' % entry for entry in entries]
+    out += ['];', '',
+            '/// The equivalent of looking up a key in the "KnownDeclarations" map in Go',
+            '#[rustfmt::skip]',
+            'pub fn known_declaration(name: &str) -> Option<D> {',
+            '    Some(match name {']
+    out += ['        %s => D::%s,' % entry for entry in entries]
+    out += ['        _ => return None,', '    })', '}', '',
+            'pub fn maybe_correct_declaration_typo(text: &str) -> Option<&\'static str> {',
+            '    static TYPO_DETECTOR: OnceLock<helpers::TypoDetector> = OnceLock::new();',
+            '',
+            '    // Ignore CSS variables, which should not be corrected to CSS properties',
+            '    if text.starts_with("--") {',
+            '        return None;',
+            '    }',
+            '',
+            '    // Lazily-initialize the typo detector for speed when it\'s not needed.',
+            '    //',
+            '    // Note: Some typos are one character away from more than one property',
+            '    // (e.g. "overflow-" for both "overflow-x" and "overflow-y"). Which one Go',
+            '    // suggests depends on the iteration order of a map, which is random. The',
+            '    // last one in the table always wins here.',
+            '    let detector = TYPO_DETECTOR.get_or_init(|| {',
+            '        let valid: Vec<&str> = KNOWN_DECLARATIONS.iter().map(|&(key, _)| key).collect();',
+            '        helpers::make_typo_detector(&valid)',
+            '    });',
+            '',
+            '    detector.maybe_correct_typo(text)',
+            '}']
+    write(out, 'css_ast', 'src', 'css_decl_table.rs')
+    return len(names)
+
+
+def gen_js_table():
+    go = read('compat', 'js_table.go')
+    engines = const_block(go, 'Chrome Engine = iota')
+    features = const_block(go, 'ArbitraryModuleNamespaceNames JSFeature = 1 << iota')
+    assert len(features) <= 64
+    strings = string_map(go, 'StringToJSFeature')
+    assert len(strings) == len(features)
+
+    engine_strings = re.findall(r'\tcase (\w+):\n\t\treturn "(\w+)"', go)
+    assert [name for name, _ in engine_strings] == engines
+    browsers = re.search(r'func \(e Engine\) IsBrowser\(\) bool \{\n\tswitch e \{\n\tcase ([\w, ]+):\n\t\treturn true', go).group(1).split(', ')
+    assert 'func (features JSFeature) ApplyOverrides(overrides JSFeature, mask JSFeature) JSFeature {\n\treturn (features & ^mask) | (overrides & mask)' in go
+    assert 'if feature == InlineScript {' in go
+
+    out = ['// Code generated by tools/gen_tables.py from internal/compat/js_table.go. DO NOT EDIT.',
+           '// (The Go file is itself automatically generated by "js_table.ts")', '',
+           'use std::collections::HashMap;', '',
+           'use go_std::go_flags;', '',
+           'use crate::{is_version_supported, v, FeatureTable, Semver, VersionRange, V_ZERO};', '',
+           '#[repr(u8)]',
+           '#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]',
+           'pub enum Engine {']
+    out += ['    %s,' % name for name in engines]
+    out += ['}', '', 'pub use Engine::*;', '',
+            'impl Engine {',
+            '    pub fn string(self) -> &\'static str {',
+            '        match self {']
+    out += ['            %s => "%s",' % entry for entry in engine_strings]
+    out += ['        }', '    }', '',
+            '    pub fn is_browser(self) -> bool {',
+            '        matches!(self, %s)' % ' | '.join(browsers),
+            '    }', '}', '']
+    out += flags(features, 'JSFeature', 'u64') + ['']
+    out += string_lookup(strings, 'string_to_js_feature', 'JSFeature') + ['']
+    out += ['impl JSFeature {',
+            '    pub fn apply_overrides(self, overrides: JSFeature, mask: JSFeature) -> JSFeature {',
+            '        (self & !mask) | (overrides & mask)',
+            '    }', '}', '']
+    table, count = feature_table(go, 'jsTable', 'JS_TABLE', 'JSFeature')
+    assert count == len(features), (count, len(features))
+    out += table + ['',
+            '/// Return all features that are not available in at least one environment',
+            'pub fn unsupported_js_features(constraints: &HashMap<Engine, Semver>) -> JSFeature {',
+            '    let mut unsupported = JSFeature(0);',
+            '    for &(feature, engines) in JS_TABLE {',
+            '        if feature == INLINE_SCRIPT {',
+            '            continue; // This is purely user-specified',
+            '        }',
+            '        for (engine, version) in constraints {',
+            '            let version_ranges = engines.iter().find(|(e, _)| e == engine);',
+            '            if !version_ranges.is_some_and(|(_, ranges)| is_version_supported(ranges, version)) {',
+            '                unsupported |= feature;',
+            '            }',
+            '        }',
+            '    }',
+            '    unsupported',
+            '}']
+    write(out, 'compat', 'src', 'js_table.rs')
+    return len(features)
+
+
+def gen_css_table():
+    go = read('compat', 'css_table.go')
+    features = const_block(go, 'ColorFunctions CSSFeature = 1 << iota')
+    assert len(features) <= 16
+    strings = string_map(go, 'StringToCSSFeature')
+    assert len(strings) == len(features)
+    assert 'func (features CSSFeature) ApplyOverrides(overrides CSSFeature, mask CSSFeature) CSSFeature {\n\treturn (features & ^mask) | (overrides & mask)' in go
+    assert 'if feature == InlineStyle {' in go
+
+    prefixes = re.search(r'const \(\n\tKhtmlPrefix CSSPrefix = 1 << iota\n(.*?)\n\n\tNoPrefix CSSPrefix = 0\n\)', go, re.S)
+    prefixes = ['KhtmlPrefix'] + [line.strip() for line in prefixes.group(1).split('\n')]
+
+    out = ['// Code generated by tools/gen_tables.py from internal/compat/css_table.go. DO NOT EDIT.',
+           '// (The Go file is itself automatically generated by "css_table.ts")', '',
+           'use std::collections::HashMap;', '',
+           'use css_ast::D;',
+           'use go_std::go_flags;', '',
+           'use crate::{compare_versions, is_version_supported, v, Engine, Engine::*, FeatureTable, Semver, VersionRange, V, V_ZERO};', '']
+    out += flags(features, 'CSSFeature', 'u16') + ['']
+    out += string_lookup(strings, 'string_to_css_feature', 'CSSFeature') + ['']
+    out += ['impl CSSFeature {',
+            '    pub fn apply_overrides(self, overrides: CSSFeature, mask: CSSFeature) -> CSSFeature {',
+            '        (self & !mask) | (overrides & mask)',
+            '    }', '}', '']
+    table, count = feature_table(go, 'cssTable', 'CSS_TABLE', 'CSSFeature')
+    assert count == len(features), (count, len(features))
+    out += table + ['',
+            '/// Return all features that are not available in at least one environment',
+            'pub fn unsupported_css_features(constraints: &HashMap<Engine, Semver>) -> CSSFeature {',
+            '    let mut unsupported = CSSFeature(0);',
+            '    for &(feature, engines) in CSS_TABLE {',
+            '        if feature == INLINE_STYLE {',
+            '            continue; // This is purely user-specified',
+            '        }',
+            '        for (engine, version) in constraints {',
+            '            if !engine.is_browser() {',
+            '                // Specifying "--target=es2020" shouldn\'t affect CSS',
+            '                continue;',
+            '            }',
+            '            let version_ranges = engines.iter().find(|(e, _)| e == engine);',
+            '            if !version_ranges.is_some_and(|(_, ranges)| is_version_supported(ranges, version)) {',
+            '                unsupported |= feature;',
+            '            }',
+            '        }',
+            '    }',
+            '    unsupported',
+            '}', '']
+    out += flags(prefixes, 'CSSPrefix', 'u8') + ['', 'pub const NO_PREFIX: CSSPrefix = CSSPrefix(0);', '',
+            'struct PrefixData {',
+            '    // Note: In some cases, earlier versions did not require a prefix but later',
+            '    // ones do. This is the case for Microsoft Edge for example, which switched',
+            '    // the underlying browser engine from a custom one to the one from Chrome.',
+            '    // However, we assume that users specifying a browser version for CSS mean',
+            '    // "works in this version or newer", so we still add a prefix when a target',
+            '    // is an old Edge version.',
+            '    engine: Engine,',
+            '    without_prefix: V,',
+            '    prefix: CSSPrefix,',
+            '}', '',
+            '#[rustfmt::skip]',
+            'static CSS_PREFIX_TABLE: &[(D, &[PrefixData])] = &[']
+    m = re.search(r'var cssPrefixTable = map\[css_ast\.D\]\[\]prefixData\{\n(.*?)\n\}\n', go, re.S)
+    properties = 0
+    for line in m.group(1).split('\n'):
+        text = line.strip()
+        start = re.match(r'css_ast\.(\w+): \{$', text)
+        if start:
+            out.append('    (D::%s, &[' % start.group(1))
+            properties += 1
+            continue
+        if text == '},':
+            out.append('    ]),')
+            continue
+        entry = re.match(r'\{engine: (\w+), prefix: (\w+)(?:, withoutPrefix: v\{([\d, ]+)\})?\},$', text)
+        assert entry, line
+        out.append('        PrefixData { engine: %s, prefix: %s, without_prefix: %s },' % (
+            entry.group(1), screaming(entry.group(2)), version(entry.group(3)) if entry.group(3) else 'V_ZERO'))
+    out += ['];', '',
+            'pub fn css_prefix_data(constraints: &HashMap<Engine, Semver>) -> HashMap<D, CSSPrefix> {',
+            '    let mut entries = HashMap::new();',
+            '    for &(property, items) in CSS_PREFIX_TABLE {',
+            '        let mut prefixes = NO_PREFIX;',
+            '        for (&engine, version) in constraints {',
+            '            if !engine.is_browser() {',
+            '                // Specifying "--target=es2020" shouldn\'t affect CSS',
+            '                continue;',
+            '            }',
+            '            for item in items {',
+            '                if item.engine == engine',
+            '                    && (item.without_prefix == V_ZERO || compare_versions(item.without_prefix, version) > 0)',
+            '                {',
+            '                    prefixes |= item.prefix;',
+            '                }',
+            '            }',
+            '        }',
+            '        if prefixes != NO_PREFIX {',
+            '            entries.insert(property, prefixes);',
+            '        }',
+            '    }',
+            '    entries',
+            '}']
+    write(out, 'compat', 'src', 'css_table.rs')
+    return len(features), properties
+
+
+def gen_unicode():
+    go = read('js_ast', 'unicode.go')
+    out = ['// Code generated by tools/gen_tables.py from internal/js_ast/unicode.go. DO NOT EDIT.',
+           '// (The Go file is itself automatically generated by "gen-unicode-table.js")', '',
+           '// Each table is a sorted list of inclusive code point ranges. The Go tables',
+           '// are split into 16-bit and 32-bit ranges, which are merged here.']
+    tables = re.findall(r'var (\w+) = &unicode\.RangeTable\{\n(.*?)\n\}\n', go, re.S)
+    assert [name for name, _ in tables] == ['idStartES5AndESNext', 'idContinueES5AndESNext', 'idStartES5OrESNext', 'idContinueES5OrESNext']
+    total = 0
+    for name, body in tables:
+        ranges = [(int(lo, 16), int(hi, 16)) for lo, hi in re.findall(r'\{Lo: 0x([0-9a-f]+), Hi: 0x([0-9a-f]+), Stride: 1\},', body)]
+        assert len(ranges) == body.count('Stride:'), name
+        assert ranges == sorted(ranges) and all(lo <= hi for lo, hi in ranges), name
+        assert all(a[1] < b[0] for a, b in zip(ranges, ranges[1:])), name
+        total += len(ranges)
+        out += ['', '#[rustfmt::skip]', 'pub(crate) static %s: &[(u32, u32)] = &[' % screaming(name[0].upper() + name[1:])]
+        out += ['    (0x%x, 0x%x),' % r for r in ranges]
+        out += ['];']
+    write(out, 'js_ast', 'src', 'unicode.rs')
+    return total
+
+
+def gen_js_lexer_tables():
+    go = read('js_lexer', 'tables.go')
+    lexer = read('js_lexer', 'js_lexer.go')
+
+    tokens = []
+    block = re.search(r'const \(\n\tTEndOfFile T = iota\n(.*?)\n\)\n', lexer, re.S).group(1)
+    for line in block.split('\n'):
+        m = re.match(r'\t(T\w+)', line)
+        if m:
+            tokens.append(m.group(1))
+    tokens = ['TEndOfFile'] + tokens
+
+    out = ['// Code generated by tools/gen_tables.py from internal/js_lexer/tables.go. DO NOT EDIT.', '',
+           'use crate::T::{self, *};', '',
+           '/// The equivalent of looking up a key in the "tokenToString" map in Go',
+           '#[rustfmt::skip]',
+           'pub(crate) fn token_to_string(token: T) -> Option<&\'static str> {',
+           '    Some(match token {']
+    body = re.search(r'var tokenToString = map\[T\]string\{\n(.*?)\n\}\n', go, re.S).group(1)
+    seen = []
+    for line in body.split('\n'):
+        text = line.strip()
+        if not text:
+            out.append('')
+        elif text.startswith('//'):
+            out.append('        ' + text)
+        else:
+            m = re.match(r'(T\w+):\s*(".*"),$', text)
+            assert m, line
+            seen.append(m.group(1))
+            out.append('        %s => %s,' % (m.group(1), m.group(2)))
+    if sorted(seen) != sorted(tokens):
+        missing = sorted(set(tokens) - set(seen))
+        out += ['', '        // These have no entry in the Go map', '        %s => return None,' % ' | '.join(missing)]
+    out += ['    })', '}', '',
+            '/// The equivalent of looking up a key in the "jsxEntity" map in Go.',
+            '///',
+            '/// This is from https://github.com/microsoft/TypeScript/blob/master/src/compiler/transformers/jsx.ts',
+            '#[rustfmt::skip]',
+            'pub(crate) fn jsx_entity(entity: &[u8]) -> Option<u32> {',
+            '    Some(match entity {']
+    body = re.search(r'var jsxEntity = map\[string\]rune\{\n(.*?)\n\}\n', go, re.S).group(1)
+    count = 0
+    for line in body.split('\n'):
+        m = re.match(r'\s*("\w+"):\s*(0x[0-9A-Fa-f]+),$', line)
+        assert m, line
+        out.append('        b%s => %s,' % (m.group(1), m.group(2)))
+        count += 1
+    out += ['        _ => return None,', '    })', '}']
+    write(out, 'js_lexer', 'src', 'tables.rs')
+    return len(seen), count
+
+
+print('css_decl_table.rs: %d declarations' % gen_css_decl_table())
+print('unicode.rs: %d ranges' % gen_unicode())
+print('tables.rs: %d tokens, %d JSX entities' % gen_js_lexer_tables())
+print('js_table.rs: %d features' % gen_js_table())
+print('css_table.rs: %d features, %d prefixed properties' % gen_css_table())
