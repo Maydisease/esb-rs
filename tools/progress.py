@@ -38,10 +38,9 @@ PORTED = {
     'internal/js_parser': 'all',
     'internal/cache': 'all',
     'internal/resolver': 'all',
-    'cmd/esbuild': {'stdio_protocol.go': 1.0, 'version.go': 1.0},
+    'cmd/esbuild': 'all',
     'pkg/api': 'all',
-    # cli.go without Run; cli_impl.go without runImpl and serveImpl (1,304 of 1,594 lines)
-    'pkg/cli': {'cli.go': 0.8, 'cli_impl.go': 0.82, 'mangle_cache.go': 1.0, 'cli_js_table.go': 1.0},
+    'pkg/cli': 'all',
     'internal/xxhash': 'all',
     'internal/runtime': 'all',
     'internal/cli_helpers': 'all',
