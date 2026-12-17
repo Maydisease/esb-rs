@@ -292,67 +292,6 @@ pub(super) fn stmts_care_about_scope(stmts: &[js_ast::Stmt<'_>]) -> bool {
 }
 
 impl<'a> Parser<'a> {
-    // TODO: parseAndDeclareDecls, js_parser.go:5601.
-    pub(super) fn parse_and_declare_decls(
-        &mut self,
-        _kind: ast::SymbolKind,
-        _opts: ParseStmtOpts<'a>,
-    ) -> LexResult<arena::Vec<'a, js_ast::Decl<'a>>> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // js_parser.go:5675
-    pub(super) fn require_initializers(&mut self, kind: js_ast::LocalKind, decls: &[js_ast::Decl<'a>]) {
-        for d in decls {
-            if d.value_or_nil.is_none() {
-                let what = if kind == js_ast::LocalUsing { "declaration" } else { "constant" };
-                if let js_ast::B::BIdentifier(id) = &d.binding.data {
-                    let r = js_lexer::range_of_identifier(self.source, d.binding.loc);
-                    let name = self.symbols[id.r#ref.inner_index as usize].original_name;
-                    self.log.add_error(
-                        Some(&mut self.tracker),
-                        r,
-                        format!("The {what} {} must be initialized", go_std::strconv::quote(name)),
-                    );
-                } else {
-                    self.log.add_error(
-                        Some(&mut self.tracker),
-                        Range { loc: d.binding.loc, len: 0 },
-                        format!("This {what} must be initialized"),
-                    );
-                }
-            }
-        }
-    }
-
-    // js_parser.go:8492
-    pub(super) fn forbid_lexical_decl(&mut self, loc: Loc) {
-        let r = js_lexer::range_of_identifier(self.source, loc);
-        self.log.add_error_with_notes(
-            Some(&mut self.tracker),
-            r,
-            "Cannot use a declaration in a single-statement context",
-            vec![logger::MsgData {
-                text: "Wrap this declaration in a block statement to use it here.".into(),
-                ..Default::default()
-            }],
-        );
-    }
-
-    // js_parser.go:8498
-    pub(super) fn forbid_using_in_switch(&mut self, loc: Loc) {
-        let r = js_lexer::range_of_identifier(self.source, loc);
-        self.log.add_error_with_notes(
-            Some(&mut self.tracker),
-            r,
-            "Cannot use a \"using\" declaration directly inside a switch case",
-            vec![logger::MsgData {
-                text: "Wrap this declaration in a block statement to use it here.".into(),
-                ..Default::default()
-            }],
-        );
-    }
-
     // js_parser.go:13368
     pub(super) fn report_private_name_usage(&mut self, name: &[u8]) {
         if self.parse_experimental_decorator_nesting > 0 {
@@ -361,105 +300,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-// js_parser.go:7067
-pub(super) fn text_for_parentheses_suggestion(text: &[u8]) -> String {
-    let count = go_std::utf8::rune_count(text).saturating_sub(2).max(1);
-    format!("({})", " ".repeat(count))
-}
-
-// TODO: parseBindingOpts, js_parser.go:5995.
-#[derive(Default)]
-pub(super) struct ParseBindingOpts {
-    pub(super) is_using_stmt: bool,
-}
-
-// js_parser.go:6367
-#[derive(PartialEq, Eq)]
-pub(super) enum FnKind {
-    FnStmt,
-    FnExpr,
-}
-
-// TODO: decoratorContextFlags, js_parser.go:6882.
-go_std::go_flags! {
-    pub(super) struct DecoratorContextFlags(u8);
-    const DECORATOR_BEFORE_CLASS_EXPR = 1 << 0;
-    const DECORATOR_IN_CLASS_EXPR = 1 << 1;
-    const DECORATOR_IN_FN_ARGS = 1 << 2;
-}
-
 impl<'a> Parser<'a> {
-    // TODO: parseBinding, js_parser.go:5999.
-    pub(super) fn parse_binding(&mut self, _opts: ParseBindingOpts) -> LexResult<js_ast::Binding<'a>> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: parseFn, js_parser.go:6152.
-    pub(super) fn parse_fn(
-        &mut self,
-        _name: Option<ast::LocRef>,
-        _class_keyword: Range,
-        _decorator_context: DecoratorContextFlags,
-        _data: FnOrArrowDataParse,
-    ) -> LexResult<(js_ast::Fn<'a>, bool)> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // js_parser.go:6374
-    pub(super) fn validate_function_name(&mut self, function: &js_ast::Fn<'a>, kind: FnKind) {
-        // Prevent the function name from being the same as a function-specific keyword
-        if let Some(name) = &function.name {
-            if function.is_async && self.symbols[name.r#ref.inner_index as usize].original_name == b"await" {
-                self.log.add_error(
-                    Some(&mut self.tracker),
-                    js_lexer::range_of_identifier(self.source, name.loc),
-                    "An async function cannot be named \"await\"",
-                );
-            } else if function.is_generator
-                && self.symbols[name.r#ref.inner_index as usize].original_name == b"yield"
-                && kind == FnKind::FnExpr
-            {
-                self.log.add_error(
-                    Some(&mut self.tracker),
-                    js_lexer::range_of_identifier(self.source, name.loc),
-                    "A generator function expression cannot be named \"yield\"",
-                );
-            }
-        }
-    }
-
-    // TODO: parseClassExpr, js_parser.go:6447.
-    pub(super) fn parse_class_expr(
-        &mut self,
-        _decorators: arena::Vec<'a, js_ast::Decorator<'a>>,
-    ) -> LexResult<Expr<'a>> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: parseDecorators, js_parser.go:6890.
-    pub(super) fn parse_decorators(
-        &mut self,
-        _decorator_scope: ScopeId,
-        _class_keyword: Range,
-        _context: DecoratorContextFlags,
-    ) -> LexResult<arena::Vec<'a, js_ast::Decorator<'a>>> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: parseFnBody, js_parser.go:8470.
-    pub(super) fn parse_fn_body(&mut self, _data: FnOrArrowDataParse) -> LexResult<js_ast::FnBody<'a>> {
-        Err(self.lexer.syntax_error())
-    }
-
-    // TODO: parseStmtsUpTo, js_parser.go:8504.
-    pub(super) fn parse_stmts_up_to(
-        &mut self,
-        _end: js_lexer::T,
-        _opts: ParseStmtOpts<'a>,
-    ) -> LexResult<arena::Vec<'a, js_ast::Stmt<'a>>> {
-        Err(self.lexer.syntax_error())
-    }
-
     // js_parser.go:11891
     pub(super) fn mark_expr_as_parenthesized(&mut self, value: &mut Expr<'a>, open_paren_loc: Loc, is_async: bool) {
         // Don't lose comments due to parentheses. For example, we don't want to lose
@@ -499,5 +340,67 @@ impl<'a> Parser<'a> {
 
         let feature = if is_generator { compat::ASYNC_GENERATOR } else { compat::ASYNC_AWAIT };
         self.mark_syntax_feature(feature, async_range)
+    }
+}
+
+// js_parser_lower.go:132–203. Also needed to validate declarations while parsing.
+#[derive(PartialEq, Eq)]
+pub(super) enum StrictModeFeature {
+    WithStatement,
+    DeleteBareName,
+    ForInVarInit,
+    EvalOrArguments,
+    ReservedWord,
+    LegacyOctalLiteral,
+    LegacyOctalEscape,
+    IfElseFunctionStmt,
+    LabelFunctionStmt,
+    DuplicateLexicallyDeclaredNames,
+}
+
+impl Parser<'_> {
+    pub(super) fn is_strict_mode(&self) -> bool {
+        self.scopes[self.current_scope].strict_mode != js_ast::SloppyMode
+    }
+
+    pub(super) fn is_strict_mode_output_format(&self) -> bool {
+        self.options.output_format == config::FormatESModule
+    }
+
+    pub(super) fn mark_strict_mode_feature(&mut self, feature: StrictModeFeature, r: Range, detail: &[u8]) {
+        use StrictModeFeature::*;
+        let mut can_be_transformed = false;
+        let message;
+        let text = match feature {
+            WithStatement => "With statements",
+            DeleteBareName => "Delete of a bare identifier",
+            ForInVarInit => {
+                can_be_transformed = true;
+                "Variable initializers inside for-in loops"
+            }
+            EvalOrArguments => {
+                message = format!("Declarations with the name {}", go_std::strconv::quote(detail));
+                &message
+            }
+            ReservedWord => {
+                message = format!("{} is a reserved word and", go_std::strconv::quote(detail));
+                &message
+            }
+            LegacyOctalLiteral => "Legacy octal literals",
+            LegacyOctalEscape => "Legacy octal escape sequences",
+            IfElseFunctionStmt => "Function declarations inside if statements",
+            LabelFunctionStmt => "Function declarations inside labels",
+            DuplicateLexicallyDeclaredNames => "Duplicate lexically-declared names",
+        };
+        if self.is_strict_mode() {
+            let (where_, notes) = self.why_strict_mode(self.current_scope);
+            self.log.add_error_with_notes(Some(&mut self.tracker), r, format!("{text} cannot be used {where_}"), notes);
+        } else if !can_be_transformed && self.is_strict_mode_output_format() {
+            self.log.add_error(
+                Some(&mut self.tracker),
+                r,
+                format!("{text} cannot be used with the \"esm\" output format due to strict mode"),
+            );
+        }
     }
 }

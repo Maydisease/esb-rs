@@ -1453,3 +1453,839 @@ impl<'a> Parser<'a> {
         self.lexer.expect_or_insert_semicolon()
     }
 }
+
+impl<'a> Parser<'a> {
+    pub(super) fn parse_type_script_enum_stmt(
+        &mut self,
+        loc: Loc,
+        opts: ParseStmtOpts<'a>,
+    ) -> LexResult<js_ast::Stmt<'a>> {
+        self.lexer.expect(TEnum)?;
+        let name_loc = self.lexer.loc();
+        let name_text = self.identifier_bytes(&self.lexer.identifier, self.lexer.raw());
+        self.lexer.expect(TIdentifier)?;
+        let mut name = ast::LocRef { loc: name_loc, r#ref: ast::INVALID_REF };
+
+        // Generate the namespace object
+        let exported_members = self.get_or_create_exported_namespace_members(name_text, opts.is_export);
+        let mut arg_ref = ast::INVALID_REF;
+        let enum_member_data =
+            js_ast::TSNamespaceMemberData::TSNamespaceMemberNamespace(js_ast::TSNamespaceMemberNamespace {
+                exported_members,
+            });
+
+        // Declare the enum and create the scope
+        let scope_index = self.scopes_in_order.len();
+        if !opts.is_type_script_declare {
+            name.r#ref = self.declare_symbol(ast::SymbolTSEnum, name_loc, name_text);
+            self.push_scope_for_parse_pass(js_ast::ScopeEntry, loc);
+            self.scopes[self.current_scope].ts_namespace = Some(Box::new(js_ast::TSNamespaceScope {
+                exported_members,
+                lazily_generated_propery_accesses: HashMap::new(),
+                arg_ref,
+                is_enum_scope: true,
+            }));
+            self.ref_to_ts_namespace_member_data.insert(name.r#ref, enum_member_data);
+        }
+
+        self.lexer.expect(TOpenBrace)?;
+        let mut values = self.alloc.new_vec();
+
+        let old_fn_or_arrow_data = std::mem::replace(
+            &mut self.fn_or_arrow_data_parse,
+            FnOrArrowDataParse { is_this_disallowed: true, needs_async_loc: Loc { start: -1 }, ..Default::default() },
+        );
+
+        // Parse the body
+        while self.lexer.token != TCloseBrace {
+            let name_range = self.lexer.range();
+            let mut value = js_ast::EnumValue { loc: name_range.loc, r#ref: ast::INVALID_REF, ..Default::default() };
+
+            // Parse the name
+            let name_text = if self.lexer.token == TStringLiteral {
+                value.name = self.alloc.slice(self.lexer.string_literal()?);
+                self.alloc.slice(&helpers::utf16_to_string(value.name))
+            } else if self.lexer.is_identifier_or_keyword() {
+                let text = self.identifier_bytes(&self.lexer.identifier, self.lexer.raw());
+                value.name = if text == self.lexer.identifier.string.as_bytes() {
+                    self.identifier_utf16(&self.lexer.identifier.string)
+                } else {
+                    // Note: An escaped lone surrogate decoded by the lexer isn't valid UTF-8.
+                    self.alloc.slice(&helpers::string_to_utf16(text))
+                };
+                text
+            } else {
+                return Err(self.lexer.expected(TIdentifier));
+            };
+            self.lexer.next()?;
+
+            // Identifiers can be referenced by other values
+            if !opts.is_type_script_declare && js_ast::is_identifier_utf16(value.name) {
+                value.r#ref = self.declare_symbol(ast::SymbolOther, value.loc, name_text);
+            }
+
+            // Parse the initializer
+            if self.lexer.token == TEquals {
+                self.lexer.next()?;
+                value.value_or_nil = Some(self.parse_expr(js_ast::LComma)?);
+            }
+
+            let has_value = value.value_or_nil.is_some();
+            let value_loc = value.loc;
+            values.push(self.alloc, value);
+
+            // Add this enum value as a member of the enum's namespace
+            self.scopes[exported_members].insert(
+                name_text,
+                js_ast::TSNamespaceMember {
+                    loc: value_loc,
+                    data: js_ast::TSNamespaceMemberData::TSNamespaceMemberProperty(js_ast::TSNamespaceMemberProperty),
+                    is_enum_value: true,
+                },
+            );
+
+            if self.lexer.token != TComma && self.lexer.token != TSemicolon {
+                if self.lexer.is_identifier_or_keyword() || self.lexer.token == TStringLiteral {
+                    let (error_loc, error_text) = if !has_value {
+                        (
+                            Loc { start: name_range.end() },
+                            format!("Expected \",\" after {} in enum", go_std::strconv::quote(name_text)),
+                        )
+                    } else {
+                        let next_name = if self.lexer.token == TStringLiteral {
+                            go_std::strconv::quote(&helpers::utf16_to_string(self.lexer.string_literal()?))
+                        } else {
+                            go_std::strconv::quote(self.identifier_bytes(&self.lexer.identifier, self.lexer.raw()))
+                        };
+                        (self.lexer.loc(), format!("Expected \",\" before {next_name} in enum"))
+                    };
+
+                    let mut data = self.tracker.msg_data(Range { loc: error_loc, len: 0 }, error_text);
+                    if let Some(location) = &mut data.location {
+                        location.suggestion = ",".into();
+                    }
+                    self.log.add_msg(logger::Msg { kind: logger::Error, data, ..Default::default() });
+                    return Err(js_lexer::LexerPanic);
+                }
+                break;
+            }
+            self.lexer.next()?;
+        }
+
+        self.fn_or_arrow_data_parse = old_fn_or_arrow_data;
+
+        if !opts.is_type_script_declare {
+            // Avoid a collision with the enum closure argument variable if the
+            // enum exports a symbol with the same name as the enum itself:
+            //
+            //   enum foo {
+            //     foo = 123,
+            //     bar = foo,
+            //   }
+            //
+            // TypeScript generates the following code in this case:
+            //
+            //   var foo;
+            //   (function (foo) {
+            //     foo[foo["foo"] = 123] = "foo";
+            //     foo[foo["bar"] = 123] = "bar";
+            //   })(foo || (foo = {}));
+            //
+            // Whereas in this case:
+            //
+            //   enum foo {
+            //     bar = foo as any,
+            //   }
+            //
+            // TypeScript generates the following code:
+            //
+            //   var foo;
+            //   (function (foo) {
+            //     foo[foo["bar"] = foo] = "bar";
+            //   })(foo || (foo = {}));
+            //
+            if self.scopes[self.current_scope].members.contains_key(name_text) {
+                // Add a "_" to make tests easier to read, since non-bundler tests don't
+                // run the renamer. For external-facing things the renamer will avoid
+                // collisions automatically so this isn't important for correctness.
+                let prefixed = self.alloc.slice_from_iter((0..name_text.len() + 1).map(|i| {
+                    if i == 0 {
+                        b'_'
+                    } else {
+                        name_text[i - 1]
+                    }
+                }));
+                arg_ref = self.new_symbol(ast::SymbolHoisted, prefixed);
+                self.scopes[self.current_scope].generated.push(arg_ref);
+            } else {
+                arg_ref = self.declare_symbol(ast::SymbolHoisted, name_loc, name_text);
+            }
+            self.scopes[self.current_scope].ts_namespace.as_mut().unwrap().arg_ref = arg_ref;
+            self.ref_to_ts_namespace_member_data.insert(arg_ref, enum_member_data);
+
+            self.pop_scope();
+        }
+
+        self.lexer.expect(TCloseBrace)?;
+
+        if opts.is_type_script_declare {
+            if opts.is_namespace_scope && opts.is_export {
+                self.has_non_local_export_declare_inside_namespace = true;
+            }
+
+            return Ok(js_ast::Stmt { loc, data: js_ast::S::STypeScript(Default::default()) });
+        }
+
+        // Save these for when we do out-of-order enum visiting.
+        // Make a copy of "scopesInOrder" instead of a slice since the original
+        // array may be flattened in the future by "popAndFlattenScope"
+        self.scopes_in_order_for_enum.insert(loc, self.scopes_in_order[scope_index..].to_vec());
+
+        Ok(js_ast::Stmt {
+            loc,
+            data: js_ast::S::SEnum(self.alloc.new_box(js_ast::SEnum {
+                name,
+                arg: arg_ref,
+                values,
+                is_export: opts.is_export,
+            })),
+        })
+    }
+
+    // This assumes the caller has already parsed the "import" token
+    pub(super) fn parse_type_script_import_equals_stmt(
+        &mut self,
+        loc: Loc,
+        opts: ParseStmtOpts<'a>,
+        default_name_loc: Loc,
+        default_name: &'a [u8],
+    ) -> LexResult<js_ast::Stmt<'a>> {
+        self.lexer.expect(TEquals)?;
+
+        let kind = self.select_local_kind(js_ast::LocalConst);
+        let is_require = self.lexer.identifier.string == "require";
+        let mut value = Expr {
+            loc: self.lexer.loc(),
+            data: E::EIdentifier(
+                self.alloc.new_box(js_ast::EIdentifier { r#ref: self.current_name_ref(), ..Default::default() }),
+            ),
+        };
+        self.lexer.expect(TIdentifier)?;
+
+        if is_require && self.lexer.token == TOpenParen {
+            // "import ns = require('x')"
+            self.lexer.next()?;
+            let path = Expr {
+                loc: self.lexer.loc(),
+                data: E::EString(self.alloc.new_box(js_ast::EString {
+                    value: self.alloc.slice(self.lexer.string_literal()?),
+                    ..Default::default()
+                })),
+            };
+            self.lexer.expect(TStringLiteral)?;
+            self.lexer.expect(TCloseParen)?;
+            value = Expr {
+                loc: value.loc,
+                data: E::ECall(self.alloc.new_box(js_ast::ECall {
+                    target: value,
+                    args: self.alloc.vec_from_iter([path]),
+                    ..Default::default()
+                })),
+            };
+        } else {
+            // "import Foo = Bar"
+            // "import Foo = Bar.Baz"
+            while self.lexer.token == TDot {
+                self.lexer.next()?;
+                value = Expr {
+                    loc: value.loc,
+                    data: E::EDot(self.alloc.new_box(js_ast::EDot {
+                        target: value,
+                        name: self.name_text(&self.lexer.identifier),
+                        name_loc: self.lexer.loc(),
+                        can_be_removed_if_unused: true,
+                        ..Default::default()
+                    })),
+                };
+                self.lexer.expect(TIdentifier)?;
+            }
+        }
+
+        self.lexer.expect_or_insert_semicolon()?;
+
+        if opts.is_type_script_declare {
+            // "import type foo = require('bar');"
+            // "import type foo = bar.baz;"
+            return Ok(js_ast::Stmt { loc, data: js_ast::S::STypeScript(Default::default()) });
+        }
+
+        let r = self.declare_symbol(ast::SymbolConst, default_name_loc, default_name);
+        let decls = self.alloc.vec_from_iter([js_ast::Decl {
+            binding: js_ast::Binding {
+                loc: default_name_loc,
+                data: js_ast::B::BIdentifier(js_ast::BIdentifier { r#ref: r }),
+            },
+            value_or_nil: Some(value),
+        }]);
+
+        Ok(js_ast::Stmt {
+            loc,
+            data: js_ast::S::SLocal(self.alloc.new_box(js_ast::SLocal {
+                kind,
+                decls,
+                is_export: opts.is_export,
+                was_ts_import_equals: true,
+            })),
+        })
+    }
+
+    // Generate a TypeScript namespace object for this namespace's scope. If this
+    // namespace is another block that is to be merged with an existing namespace,
+    // use that earlier namespace's object instead.
+    fn get_or_create_exported_namespace_members(
+        &mut self,
+        name: &[u8],
+        is_export: bool,
+    ) -> js_ast::TSNamespaceMembersId {
+        // Merge with a sibling namespace from the same scope
+        if let Some(existing_member) = self.scopes[self.current_scope].members.get(name) {
+            if let Some(js_ast::TSNamespaceMemberData::TSNamespaceMemberNamespace(ns_member_data)) =
+                self.ref_to_ts_namespace_member_data.get(&existing_member.r#ref)
+            {
+                return ns_member_data.exported_members;
+            }
+        }
+
+        // Merge with a sibling namespace from a different scope
+        if is_export {
+            if let Some(parent_namespace) = &self.scopes[self.current_scope].ts_namespace {
+                if let Some(existing) = self.scopes[parent_namespace.exported_members].get(name) {
+                    if let js_ast::TSNamespaceMemberData::TSNamespaceMemberNamespace(existing) = existing.data {
+                        return existing.exported_members;
+                    }
+                }
+            }
+        }
+
+        // Otherwise, generate a new namespace object
+        self.scopes.new_ts_namespace_members()
+    }
+
+    pub(super) fn parse_type_script_namespace_stmt(
+        &mut self,
+        mut loc: Loc,
+        mut opts: ParseStmtOpts<'a>,
+    ) -> LexResult<js_ast::Stmt<'a>> {
+        use js_ast::TSNamespaceMemberData::{TSNamespaceMemberNamespace, TSNamespaceMemberProperty};
+        use js_ast::{Stmt, TSNamespaceMember, S};
+
+        // Note: Go recurses on each dot in "namespace A.B.C". Hold unfinished
+        // parents explicitly so a long qualified name doesn't exhaust the stack.
+        struct Namespace<'a> {
+            loc: Loc,
+            name_loc: Loc,
+            name_text: &'a [u8],
+            scope_index: usize,
+            exported_members: js_ast::TSNamespaceMembersId,
+            is_module_scope: bool,
+            is_export: bool,
+            old_has_non_local_export_declare_inside_namespace: bool,
+            old_fn_or_arrow_data: FnOrArrowDataParse,
+        }
+        let mut parents = Vec::new();
+        let mut stmts = self.alloc.new_vec();
+        let mut current = loop {
+            // "namespace Foo {}"
+            let name_loc = self.lexer.loc();
+            let name_text = self.identifier_bytes(&self.lexer.identifier, self.lexer.raw());
+            self.lexer.next()?;
+
+            // Generate the namespace object
+            let exported_members = self.get_or_create_exported_namespace_members(name_text, opts.is_export);
+            let ts_namespace = js_ast::TSNamespaceScope {
+                exported_members,
+                lazily_generated_propery_accesses: HashMap::new(),
+                arg_ref: ast::INVALID_REF,
+                is_enum_scope: false,
+            };
+
+            // Declare the namespace and create the scope
+            let scope_index = self.push_scope_for_parse_pass(js_ast::ScopeEntry, loc);
+            self.scopes[self.current_scope].ts_namespace = Some(Box::new(ts_namespace));
+
+            let old_has_non_local_export_declare_inside_namespace =
+                std::mem::take(&mut self.has_non_local_export_declare_inside_namespace);
+            let old_fn_or_arrow_data = std::mem::replace(
+                &mut self.fn_or_arrow_data_parse,
+                FnOrArrowDataParse {
+                    is_this_disallowed: true,
+                    is_return_disallowed: true,
+                    needs_async_loc: Loc { start: -1 },
+                    ..Default::default()
+                },
+            );
+            let current = Namespace {
+                loc,
+                name_loc,
+                name_text,
+                scope_index,
+                exported_members,
+                is_module_scope: opts.is_module_scope,
+                is_export: opts.is_export,
+                old_has_non_local_export_declare_inside_namespace,
+                old_fn_or_arrow_data,
+            };
+
+            // Parse the statements inside the namespace
+            if self.lexer.token == TDot {
+                let dot_loc = self.lexer.loc();
+                self.lexer.next()?;
+                parents.push(current);
+                loc = dot_loc;
+                opts = ParseStmtOpts {
+                    is_export: true,
+                    is_namespace_scope: true,
+                    is_type_script_declare: opts.is_type_script_declare,
+                    ..Default::default()
+                };
+                continue;
+            } else if opts.is_type_script_declare && self.lexer.token != TOpenBrace {
+                self.lexer.expect_or_insert_semicolon()?;
+            } else {
+                self.lexer.expect(TOpenBrace)?;
+                stmts = self.parse_stmts_up_to(
+                    TCloseBrace,
+                    ParseStmtOpts {
+                        is_namespace_scope: true,
+                        is_type_script_declare: opts.is_type_script_declare,
+                        ..Default::default()
+                    },
+                )?;
+                self.lexer.next()?;
+            }
+            break current;
+        };
+
+        loop {
+            let Namespace {
+                loc,
+                name_loc,
+                name_text,
+                scope_index,
+                exported_members,
+                is_module_scope,
+                is_export,
+                old_has_non_local_export_declare_inside_namespace,
+                old_fn_or_arrow_data,
+            } = current;
+            let has_non_local_export_declare_inside_namespace = self.has_non_local_export_declare_inside_namespace;
+            self.has_non_local_export_declare_inside_namespace = old_has_non_local_export_declare_inside_namespace;
+            self.fn_or_arrow_data_parse = old_fn_or_arrow_data;
+
+            // Add any exported members from this namespace's body as members of the
+            // associated namespace object.
+            for stmt in &stmts {
+                match &stmt.data {
+                    S::SFunction(s) if s.is_export => {
+                        let name = s.r#fn.name.unwrap();
+                        let member = TSNamespaceMember {
+                            loc: name.loc,
+                            data: TSNamespaceMemberProperty(js_ast::TSNamespaceMemberProperty),
+                            is_enum_value: false,
+                        };
+                        self.scopes[exported_members]
+                            .insert(self.symbols[name.r#ref.inner_index as usize].original_name, member);
+                        self.ref_to_ts_namespace_member_data.insert(name.r#ref, member.data);
+                    }
+                    S::SClass(s) if s.is_export => {
+                        let name = s.class.name.unwrap();
+                        let member = TSNamespaceMember {
+                            loc: name.loc,
+                            data: TSNamespaceMemberProperty(js_ast::TSNamespaceMemberProperty),
+                            is_enum_value: false,
+                        };
+                        self.scopes[exported_members]
+                            .insert(self.symbols[name.r#ref.inner_index as usize].original_name, member);
+                        self.ref_to_ts_namespace_member_data.insert(name.r#ref, member.data);
+                    }
+                    S::SNamespace(s) if s.is_export => {
+                        if let Some(&data @ TSNamespaceMemberNamespace(_)) =
+                            self.ref_to_ts_namespace_member_data.get(&s.name.r#ref)
+                        {
+                            let member = TSNamespaceMember { loc: s.name.loc, data, is_enum_value: false };
+                            self.scopes[exported_members]
+                                .insert(self.symbols[s.name.r#ref.inner_index as usize].original_name, member);
+                            self.ref_to_ts_namespace_member_data.insert(s.name.r#ref, member.data);
+                        }
+                    }
+                    S::SEnum(s) if s.is_export => {
+                        if let Some(&data @ TSNamespaceMemberNamespace(_)) =
+                            self.ref_to_ts_namespace_member_data.get(&s.name.r#ref)
+                        {
+                            let member = TSNamespaceMember { loc: s.name.loc, data, is_enum_value: false };
+                            self.scopes[exported_members]
+                                .insert(self.symbols[s.name.r#ref.inner_index as usize].original_name, member);
+                            self.ref_to_ts_namespace_member_data.insert(s.name.r#ref, member.data);
+                        }
+                    }
+                    S::SLocal(s) if s.is_export => {
+                        for_each_identifier_binding_in_decls(&s.decls, &mut |loc, b| {
+                            let name = self.symbols[b.r#ref.inner_index as usize].original_name;
+                            let member = TSNamespaceMember {
+                                loc,
+                                data: TSNamespaceMemberProperty(js_ast::TSNamespaceMemberProperty),
+                                is_enum_value: false,
+                            };
+                            self.scopes[exported_members].insert(name, member);
+                            self.ref_to_ts_namespace_member_data.insert(b.r#ref, member.data);
+                        });
+                    }
+                    _ => {}
+                }
+            }
+
+            // Import assignments may be only used in type expressions, not value
+            // expressions. If this is the case, the TypeScript compiler removes
+            // them entirely from the output. That can cause the namespace itself
+            // to be considered empty and thus be removed.
+            let mut import_equals_count = 0;
+            for stmt in &stmts {
+                if matches!(&stmt.data, S::SLocal(local) if local.was_ts_import_equals && !local.is_export) {
+                    import_equals_count += 1;
+                }
+            }
+
+            // TypeScript omits namespaces without values. These namespaces
+            // are only allowed to be used in type expressions. They are
+            // allowed to be exported, but can also only be used in type
+            // expressions when imported. So we shouldn't count them as a
+            // real export either.
+            //
+            // TypeScript also strangely counts namespaces containing only
+            // "export declare" statements as non-empty even though "declare"
+            // statements are only type annotations. We cannot omit the namespace
+            // in that case. See https://github.com/evanw/esbuild/issues/1158.
+            let stmt = if (stmts.len() == import_equals_count && !has_non_local_export_declare_inside_namespace)
+                || opts.is_type_script_declare
+            {
+                self.pop_and_discard_scope(scope_index);
+                if is_module_scope {
+                    self.local_type_names.insert(name_text, true);
+                }
+                Stmt { loc, data: S::STypeScript(Default::default()) }
+            } else {
+                // Avoid a collision with the namespace closure argument variable if the
+                // namespace exports a symbol with the same name as the namespace itself:
+                //
+                //   namespace foo {
+                //     export let foo = 123
+                //     console.log(foo)
+                //   }
+                //
+                // TypeScript generates the following code in this case:
+                //
+                //   var foo;
+                //   (function (foo_1) {
+                //     foo_1.foo = 123;
+                //     console.log(foo_1.foo);
+                //   })(foo || (foo = {}));
+                //
+                let arg_ref = if self.scopes[self.current_scope].members.contains_key(name_text) {
+                    // Add a "_" to make tests easier to read, since non-bundler tests don't
+                    // run the renamer. For external-facing things the renamer will avoid
+                    // collisions automatically so this isn't important for correctness.
+                    let prefixed = self.alloc.slice_from_iter((0..name_text.len() + 1).map(|i| {
+                        if i == 0 {
+                            b'_'
+                        } else {
+                            name_text[i - 1]
+                        }
+                    }));
+                    let arg_ref = self.new_symbol(ast::SymbolHoisted, prefixed);
+                    self.scopes[self.current_scope].generated.push(arg_ref);
+                    arg_ref
+                } else {
+                    self.declare_symbol(ast::SymbolHoisted, name_loc, name_text)
+                };
+                self.scopes[self.current_scope].ts_namespace.as_mut().unwrap().arg_ref = arg_ref;
+                let ns_member_data =
+                    TSNamespaceMemberNamespace(js_ast::TSNamespaceMemberNamespace { exported_members });
+                self.ref_to_ts_namespace_member_data.insert(arg_ref, ns_member_data);
+
+                self.pop_scope();
+                let name = ast::LocRef {
+                    loc: name_loc,
+                    r#ref: self.declare_symbol(ast::SymbolTSNamespace, name_loc, name_text),
+                };
+                self.ref_to_ts_namespace_member_data.insert(name.r#ref, ns_member_data);
+                Stmt {
+                    loc,
+                    data: S::SNamespace(self.alloc.new_box(js_ast::SNamespace {
+                        name,
+                        arg: arg_ref,
+                        stmts,
+                        is_export,
+                    })),
+                }
+            };
+            let Some(parent) = parents.pop() else { return Ok(stmt) };
+            current = parent;
+            stmts = self.alloc.vec_from_iter([stmt]);
+        }
+    }
+}
+
+// Note: js_ast::for_each_identifier_binding_in_decls recursively visits nested
+// patterns. Use a stack here just as for Parser::declare_binding.
+pub(super) fn for_each_identifier_binding_in_decls(
+    decls: &[js_ast::Decl],
+    callback: &mut impl FnMut(Loc, &js_ast::BIdentifier),
+) {
+    let mut pending = Vec::new();
+    for decl in decls {
+        let mut binding = &decl.binding;
+        loop {
+            match &binding.data {
+                js_ast::B::BMissing(_) => {}
+                js_ast::B::BIdentifier(b) => callback(binding.loc, b),
+                js_ast::B::BArray(b) => pending.extend(b.items.iter().rev().map(|item| &item.binding)),
+                js_ast::B::BObject(b) => pending.extend(b.properties.iter().rev().map(|property| &property.value)),
+            }
+            let Some(next) = pending.pop() else { break };
+            binding = next;
+        }
+    }
+}
+
+#[cfg(test)]
+mod statement_tests {
+    use super::*;
+    use js_ast::S;
+
+    fn with_ts(text: &str, run: impl FnOnce(&mut Parser<'_>)) {
+        let arena = arena::Arena::new();
+        let source = test_util::source_for_test(text);
+        let log = logger::new_defer_log(logger::DeferLogAll, None);
+        let mut options = Options::default();
+        options.ts.parse = true;
+        let lexer = js_lexer::new_lexer(log.clone(), &source, options.ts).unwrap();
+        let mut p = new_parser(arena.alloc(), log, &source, lexer, options);
+        run(&mut p);
+    }
+
+    // ts_parser_test.go: TestTSEnum
+    #[test]
+    fn enum_separator_diagnostics() {
+        for (text, expected, column) in [
+            ("enum x { y z }", r#"Expected "," after "y" in enum"#, 10),
+            ("enum x { 'y' 'z' }", r#"Expected "," after "y" in enum"#, 12),
+            ("enum x { y = 0 z }", r#"Expected "," before "z" in enum"#, 15),
+            ("enum x { 'y' = 0 'z' }", r#"Expected "," before "z" in enum"#, 17),
+        ] {
+            with_ts(text, |p| {
+                assert!(p.parse_type_script_enum_stmt(p.lexer.loc(), Default::default()).is_err());
+                let messages = p.log.done();
+                assert_eq!(messages.len(), 1);
+                assert_eq!(messages[0].kind, logger::Error);
+                assert_eq!(messages[0].data.text, expected);
+                let location = messages[0].data.location.as_ref().unwrap();
+                assert_eq!((location.column, location.length, location.suggestion.as_str()), (column, 0, ","));
+            });
+        }
+    }
+
+    #[test]
+    fn enum_members_and_argument_collision() {
+        with_ts(r#"enum X { X, "\uD800", default = 1; } enum X { Y = X }"#, |p| {
+            let mut members = None;
+            for expected_arg in [b"_X".as_slice(), b"X"] {
+                let loc = p.lexer.loc();
+                let S::SEnum(s) = p.parse_type_script_enum_stmt(loc, Default::default()).unwrap().data else {
+                    panic!("expected enum");
+                };
+                assert_eq!(p.symbols[s.arg.inner_index as usize].original_name, expected_arg);
+                let scope = p.scopes_in_order_for_enum[&loc][0].scope;
+                let ns = p.scopes[scope].ts_namespace.as_ref().unwrap();
+                assert!(ns.is_enum_scope);
+                assert_eq!(ns.arg_ref, s.arg);
+                assert_eq!(ns.exported_members, *members.get_or_insert(ns.exported_members));
+                assert_eq!(p.ref_to_ts_namespace_member_data[&s.arg], p.ref_to_ts_namespace_member_data[&s.name.r#ref]);
+            }
+            let members = &p.scopes[members.unwrap()];
+            assert_eq!(members.len(), 4);
+            for key in [b"X".as_slice(), b"\xed\xa0\x80", b"default", b"Y"] {
+                assert!(members[key].is_enum_value);
+            }
+            assert!(p.log.done().is_empty());
+        });
+    }
+
+    #[test]
+    fn import_equals() {
+        for (text, is_require) in [(r#"= require("\uD800");"#, true), ("= Bar.Baz;", false)] {
+            with_ts(text, |p| {
+                let loc = p.lexer.loc();
+                let S::SLocal(s) =
+                    p.parse_type_script_import_equals_stmt(loc, Default::default(), loc, b"Foo").unwrap().data
+                else {
+                    panic!("expected local");
+                };
+                assert!(s.was_ts_import_equals);
+                assert_eq!(s.kind, js_ast::LocalConst);
+                match &s.decls[0].value_or_nil.as_ref().unwrap().data {
+                    E::ECall(e) if is_require => {
+                        assert!(matches!(&e.args[0].data, E::EString(path) if path.value == [0xD800]));
+                    }
+                    E::EDot(e) if !is_require => {
+                        assert_eq!(e.name, "Baz");
+                        assert!(e.can_be_removed_if_unused);
+                    }
+                    _ => panic!("unexpected import assignment"),
+                }
+                assert!(p.log.done().is_empty());
+            });
+        }
+    }
+
+    #[test]
+    fn merged_namespace_exports() {
+        with_ts(
+            "namespace A.B { export enum E { X } export const [x, {y}] = z; } \
+             namespace A.B { export enum E { Y } export class C {} export function f() {} }",
+            |p| {
+                for _ in 0..2 {
+                    let loc = p.lexer.loc();
+                    p.lexer.expect_contextual_keyword("namespace").unwrap();
+                    let opts = ParseStmtOpts { is_module_scope: true, ..Default::default() };
+                    assert!(matches!(p.parse_type_script_namespace_stmt(loc, opts).unwrap().data, S::SNamespace(_)));
+                }
+                let namespace = |data| match data {
+                    js_ast::TSNamespaceMemberData::TSNamespaceMemberNamespace(ns) => &p.scopes[ns.exported_members],
+                    _ => panic!("expected namespace"),
+                };
+                let a = p.scopes[p.current_scope].members[b"A".as_slice()].r#ref;
+                let a = namespace(p.ref_to_ts_namespace_member_data[&a]);
+                let b = namespace(a[b"B".as_slice()].data);
+                for key in [b"E", b"x", b"y", b"C", b"f"] {
+                    assert!(b.contains_key(key.as_slice()));
+                }
+                let e = namespace(b[b"E".as_slice()].data);
+                for key in [b"X", b"Y"] {
+                    assert!(e[key.as_slice()].is_enum_value);
+                }
+                assert!(p.log.done().is_empty());
+            },
+        );
+    }
+
+    #[test]
+    fn namespace_elision() {
+        for (text, omitted) in [
+            ("namespace N {}", true),
+            ("namespace N { import X = A.B }", true),
+            ("namespace N { import X = A.B; import Y = C.D }", true),
+            ("namespace N { import X = A.B; 0 }", false),
+            ("namespace N { export import X = A.B }", false),
+            ("namespace N { export declare enum E {} }", false),
+            ("namespace N { export declare const x: number }", false),
+            ("declare namespace N { export enum E {} }", true),
+        ] {
+            with_ts(text, |p| {
+                let opts = ParseStmtOpts { is_module_scope: true, ..Default::default() };
+                let stmt = p.parse_stmt(opts).unwrap();
+                assert_eq!(matches!(stmt.data, S::STypeScript(_)), omitted, "{text}");
+                assert_eq!(p.scopes_in_order.len() == 1, omitted, "{text}");
+                assert_eq!(p.local_type_names.contains_key(b"N".as_slice()), omitted, "{text}");
+                assert_eq!(p.current_scope, p.scopes_in_order[0].scope);
+                assert!(!p.has_non_local_export_declare_inside_namespace);
+                assert!(p.log.done().is_empty());
+            });
+        }
+    }
+
+    #[test]
+    fn deep_dotted_namespace() {
+        let text = format!("namespace {}A {{ 0 }}", "A.".repeat(9_999));
+        with_ts(&text, |p| {
+            let loc = p.lexer.loc();
+            p.lexer.expect_contextual_keyword("namespace").unwrap();
+            let opts = ParseStmtOpts { is_module_scope: true, ..Default::default() };
+            let mut stmt = p.parse_type_script_namespace_stmt(loc, opts).unwrap();
+            // Note: The heap version of the tree must be dropped iteratively too.
+            for i in 0..10_000 {
+                let S::SNamespace(mut ns) = stmt.data else { panic!("expected namespace") };
+                assert_eq!(ns.is_export, i != 0);
+                stmt = ns.stmts.pop().unwrap();
+            }
+            assert!(matches!(stmt.data, S::SExpr(_)));
+            assert!(p.log.done().is_empty());
+        });
+    }
+
+    #[test]
+    fn import_phases_and_raw_paths() {
+        for (text, phase, default_name, star) in [
+            (r#"import source from from "\uD800""#, ast::SourcePhase, Some("from"), false),
+            (r#"import source from "\uD800""#, ast::EvaluationPhase, Some("source"), false),
+            (r#"import source x from "\uD800""#, ast::SourcePhase, Some("x"), false),
+            (r#"import defer * as ns from "\uD800""#, ast::DeferPhase, None, true),
+            (r#"import type from "\uD800""#, ast::EvaluationPhase, Some("type"), false),
+            (r#"import d, * as ns from "\uD800""#, ast::EvaluationPhase, Some("d"), true),
+            (r#"import "\uD800""#, ast::EvaluationPhase, None, false),
+        ] {
+            with_ts(text, |p| {
+                let opts = ParseStmtOpts { is_module_scope: true, ..Default::default() };
+                let S::SImport(s) = p.parse_stmt(opts).unwrap().data else { panic!("expected import") };
+                assert_eq!(
+                    s.default_name.map(|x| p.symbols[x.r#ref.inner_index as usize].original_name),
+                    default_name.map(str::as_bytes)
+                );
+                assert_eq!(s.star_name_loc.is_some(), star);
+                assert_eq!(p.import_records.len(), 1);
+                let record = &p.import_records[s.import_record_index as usize];
+                assert_eq!(record.path.text, b"\xed\xa0\x80");
+                assert_eq!(record.phase, phase);
+                assert_eq!(record.flags.has(ast::WAS_ORIGINALLY_BARE_IMPORT), default_name.is_none() && !star);
+                assert!(p.scopes[p.current_scope].is_after_const_local_prefix);
+                assert!(p.log.done().is_empty());
+            });
+        }
+    }
+
+    #[test]
+    fn type_only_imports_and_empty_clauses() {
+        for (text, kept, has_items) in [
+            ("import type from from 'bar'", false, false),
+            ("import type * as foo from 'bar'", false, false),
+            ("import type {foo} from 'bar'", false, false),
+            ("import type foo = require('bar')", false, false),
+            ("import {} from 'bar'", false, false),
+            ("import {type x} from 'bar'", false, false),
+            ("import d, {} from 'bar'", true, false),
+            ("import d, {type x} from 'bar'", true, false),
+            ("import d, {x as y, type z} from 'bar'", true, true),
+        ] {
+            with_ts(text, |p| {
+                p.options.ts.config.preserve_value_imports = config::True;
+                let opts = ParseStmtOpts { is_module_scope: true, ..Default::default() };
+                match p.parse_stmt(opts).unwrap().data {
+                    S::SImport(s) if kept => {
+                        assert_eq!(s.items.is_some(), has_items);
+                        let entries = &p.import_items_for_namespace[&s.namespace_ref].entries;
+                        assert_eq!(entries.len(), usize::from(has_items));
+                        if has_items {
+                            let r = entries["x"].r#ref;
+                            assert!(p.is_import_item[&r]);
+                            assert_eq!(p.symbols[r.inner_index as usize].original_name, b"y");
+                        }
+                    }
+                    S::STypeScript(_) if !kept => {}
+                    _ => panic!("unexpected import for {text}"),
+                }
+                assert_eq!(p.import_records.len(), usize::from(kept));
+                assert_eq!(p.scopes[p.current_scope].is_after_const_local_prefix, kept);
+                assert!(p.log.done().is_empty());
+            });
+        }
+    }
+}

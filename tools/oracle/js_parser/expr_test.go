@@ -5,14 +5,9 @@ package js_parser
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
-	goast "go/ast"
-	goparser "go/parser"
-	"go/token"
 	"hash/fnv"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -29,79 +24,15 @@ import (
 	"github.com/evanw/esbuild/internal/test"
 )
 
-// TestZZOracle also generates the existing standalone parsers' table. Keep
-// that table unchanged. A Go overlay instruments the unported functions in a
-// temporary copy, so even a backtracking attempt or a syntax error partway
-// through a method can be classified without guessing from the source text.
+// TestZZOracle owns js_parser.tsv. Generate the other parse fixtures in this
+// same process, after the standalone parser tests have succeeded.
 func TestMain(m *testing.M) {
 	if code := m.Run(); code != 0 {
 		os.Exit(code)
 	}
-	out := os.Getenv("ORACLE_OUT")
-	if out == "" || os.Getenv("ORACLE_EXPR_CHILD") != "" {
-		return
-	}
-	dir, err := os.MkdirTemp("", "js-parser-expr-")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(dir)
-	replace := map[string]string{}
-	for _, file := range []string{"js_parser.go", "ts_parser.go"} {
-		path, err := filepath.Abs(file)
-		if err != nil {
-			panic(err)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			panic(err)
-		}
-		fset := token.NewFileSet()
-		f, err := goparser.ParseFile(fset, path, data, 0)
-		if err != nil {
-			panic(err)
-		}
-		var generated strings.Builder
-		start := 0
-		for _, d := range f.Decls {
-			fn, ok := d.(*goast.FuncDecl)
-			if !ok || fn.Recv == nil || len(fn.Recv.List[0].Names) == 0 {
-				continue
-			}
-			if _, ok := fn.Recv.List[0].Type.(*goast.StarExpr); !ok {
-				continue
-			}
-			switch fn.Name.Name {
-			case "parseFn", "parseFnBody", "parseBinding", "parseClassExpr", "parseDecorators", "parseStmtsUpTo", "parseAndDeclareDecls",
-				"parseClauseAlias", "parseExportClause", "parsePath":
-			default:
-				continue
-			}
-			// The unguarded source index is used below to identify single statements.
-			recv := fn.Recv.List[0].Names[0].Name
-			index := fset.Position(fn.Body.Lbrace).Offset + 1
-			generated.Write(data[start:index])
-			fmt.Fprintf(&generated, "\nif %s.source.Index == 37 { panic(%q) }\n", recv, "seam:"+fn.Name.Name)
-			start = index
-		}
-		generated.Write(data[start:])
-		replace[path] = filepath.Join(dir, file)
-		if err := os.WriteFile(replace[path], []byte(generated.String()), 0600); err != nil {
-			panic(err)
-		}
-	}
-	overlay := filepath.Join(dir, "overlay.json")
-	data, err := json.Marshal(map[string]interface{}{"Replace": replace})
-	if err != nil {
-		panic(err)
-	}
-	if err := os.WriteFile(overlay, data, 0600); err != nil {
-		panic(err)
-	}
-	cmd := exec.Command("go", "test", "-overlay", overlay, "-count=1", "-run", "^TestZZExpressions$", ".")
-	cmd.Env = append(os.Environ(), "ORACLE_EXPR_CHILD=1")
-	if data, err := cmd.CombinedOutput(); err != nil {
-		panic(string(data))
+	if out := os.Getenv("ORACLE_OUT"); out != "" {
+		writeExprOracle(out)
+		writePassOracle(out)
 	}
 }
 
@@ -215,10 +146,6 @@ func exprTranscript(text string, flags int, level js_ast.L, mode string) (result
 	var stmt js_ast.Stmt
 	defer func() {
 		if r := recover(); r != nil {
-			if s, ok := r.(string); ok && strings.HasPrefix(s, "seam:") {
-				result = s
-				return
-			}
 			if _, ok := r.(js_lexer.LexerPanic); !ok {
 				panic(fmt.Sprintf("input %q: %v", text, r))
 			}
@@ -336,21 +263,19 @@ func exprTranscript(text string, flags int, level js_ast.L, mode string) (result
 	return
 }
 
-func TestZZExpressions(t *testing.T) {
-	if os.Getenv("ORACLE_EXPR_CHILD") == "" {
-		t.Fatal("run via tools/run_oracle.sh js_parser")
-	}
-	path := filepath.Join(filepath.Dir(os.Getenv("ORACLE_OUT")), "expr.tsv")
-	if os.Getenv("ORACLE_OUT") == os.DevNull {
+func writeExprOracle(output string) {
+	path := filepath.Join(filepath.Dir(output), "expr.tsv")
+	if output == os.DevNull {
 		path = os.DevNull
 	}
 	f, err := os.Create(path)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	defer f.Close()
 	out := bufio.NewWriter(f)
 	want, _ := strconv.Atoi(os.Getenv("ORACLE_TRANSCRIPT"))
+	table := os.Getenv("ORACLE_TRANSCRIPT_TABLE")
 	line := 0
 	seen := map[string]bool{}
 	emit := func(text string, flags int, level js_ast.L, mode string) {
@@ -369,25 +294,21 @@ func TestZZExpressions(t *testing.T) {
 			text = strings.Repeat(parts[1], n) + parts[2] + strings.Repeat(parts[3], n)
 		}
 		result := exprTranscript(text, flags, level, mode)
-		if line == want {
+		if line == want && (table == "" || table == "expr") {
 			dest := os.Getenv("ORACLE_TRANSCRIPT_OUT")
 			if dest == "" {
 				dest = filepath.Join(filepath.Dir(path), "expr.transcript")
 			}
 			if err := os.WriteFile(dest, []byte(result), 0600); err != nil {
-				t.Fatal(err)
+				panic(err)
 			}
 		}
-		if strings.HasPrefix(result, "seam:") {
-			fmt.Fprintf(out, "%s\t%s\n", input, result)
-		} else {
-			h := fnv.New64a()
-			h.Write([]byte(result))
-			fmt.Fprintf(out, "%s\t%016x\n", input, h.Sum64())
-		}
+		h := fnv.New64a()
+		h.Write([]byte(result))
+		fmt.Fprintf(out, "%s\t%016x\n", input, h.Sum64())
 	}
 	exprCases(emit)
 	if err := out.Flush(); err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 }

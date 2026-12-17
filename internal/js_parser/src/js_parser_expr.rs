@@ -1,5 +1,4 @@
 //! The expression half of the parse pass (js_parser.go:2166–5600).
-use super::seam::*;
 use super::ts_parser::*;
 use super::*;
 use js_ast::*;
@@ -27,14 +26,14 @@ pub(super) struct PropertyOpts<'a> {
 
 impl<'a> Parser<'a> {
     // Note: An escaped identifier owns the decoded text. Only copy that case.
-    fn name_text(&self, name: &MaybeSubstring<'a>) -> &'a str {
+    pub(super) fn name_text(&self, name: &MaybeSubstring<'a>) -> &'a str {
         match &name.string {
             Cow::Borrowed(s) => s,
             Cow::Owned(s) => self.alloc.str(s),
         }
     }
 
-    fn current_name_ref(&mut self) -> Ref {
+    pub(super) fn current_name_ref(&mut self) -> Ref {
         let name = std::mem::take(&mut self.lexer.identifier);
         let r = self.store_identifier_in_ref(&name, self.lexer.raw());
         self.lexer.identifier = name;
@@ -635,6 +634,20 @@ impl<'a> Parser<'a> {
 
 impl<'a> Parser<'a> {
     pub(super) fn parse_property_binding(&mut self) -> LexResult<PropertyBinding<'a>> {
+        let (mut property, needs_value) = self.parse_property_binding_head()?;
+        if needs_value {
+            property.value = self.parse_binding(ParseBindingOpts::default())?;
+            if self.lexer.token == TEquals {
+                self.lexer.next()?;
+                property.default_value_or_nil = Some(self.parse_expr(LComma)?);
+            }
+        }
+        Ok(property)
+    }
+
+    // Note: Suspend after the colon so parse_binding can parse nested
+    // patterns on an explicit stack. Shorthand and spread are already done.
+    pub(super) fn parse_property_binding_head(&mut self) -> LexResult<(PropertyBinding<'a>, bool)> {
         let key;
         let mut close_bracket_loc = Loc::default();
         let mut is_computed = false;
@@ -648,7 +661,7 @@ impl<'a> Parser<'a> {
                     data: B::BIdentifier(BIdentifier { r#ref: self.current_name_ref() }),
                 };
                 self.lexer.expect(TIdentifier)?;
-                return Ok(PropertyBinding { loc, is_spread: true, value, ..Default::default() });
+                return Ok((PropertyBinding { loc, is_spread: true, value, ..Default::default() }, false));
             }
             TNumericLiteral => {
                 key = Expr { loc: self.lexer.loc(), data: E::ENumber(ENumber { value: self.lexer.number }) };
@@ -714,27 +727,18 @@ impl<'a> Parser<'a> {
                         self.lexer.next()?;
                         default_value_or_nil = Some(self.parse_expr(LComma)?);
                     }
-                    return Ok(PropertyBinding { loc, key, value, default_value_or_nil, ..Default::default() });
+                    return Ok((
+                        PropertyBinding { loc, key, value, default_value_or_nil, ..Default::default() },
+                        false,
+                    ));
                 }
             }
         }
         self.lexer.expect(TColon)?;
-        let value = self.parse_binding(ParseBindingOpts::default())?;
-        let mut default_value_or_nil = None;
-        if self.lexer.token == TEquals {
-            self.lexer.next()?;
-            default_value_or_nil = Some(self.parse_expr(LComma)?);
-        }
-        Ok(PropertyBinding {
-            loc,
-            is_computed,
-            prefer_quoted_key,
-            key,
-            value,
-            default_value_or_nil,
-            close_bracket_loc,
-            ..Default::default()
-        })
+        Ok((
+            PropertyBinding { loc, is_computed, prefer_quoted_key, key, close_bracket_loc, ..Default::default() },
+            true,
+        ))
     }
 
     // Note: Append the suffix directly in the arena, omitting the leading '#'.
@@ -744,7 +748,7 @@ impl<'a> Parser<'a> {
         self.alloc.slice_from_iter((0..stem.len() + suffix.len()).map(|_| *bytes.next().unwrap()))
     }
 
-    fn identifier_utf16(&self, text: &str) -> &'a [u16] {
+    pub(super) fn identifier_utf16(&self, text: &str) -> &'a [u16] {
         // Note: Write directly into the arena instead of allocating a temporary Vec.
         if text.is_ascii() {
             return self.alloc.slice_from_iter(text.bytes().map(u16::from));
@@ -862,7 +866,12 @@ impl<'a> Parser<'a> {
 
     // This parses an expression. This assumes we've already parsed the "async"
     // keyword and are currently looking at the following token.
-    fn parse_async_prefix_expr(&mut self, async_range: Range, level: L, flags: ExprFlag) -> LexResult<Expr<'a>> {
+    pub(super) fn parse_async_prefix_expr(
+        &mut self,
+        async_range: Range,
+        level: L,
+        flags: ExprFlag,
+    ) -> LexResult<Expr<'a>> {
         let loc = async_range.loc;
         // "async function() {}"
         if !self.lexer.has_newline_before && self.lexer.token == TFunction {
@@ -2051,7 +2060,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn store_identifier_in_ref(&mut self, name: &MaybeSubstring<'a>, raw: &[u8]) -> Ref {
+    pub(super) fn store_identifier_in_ref(&mut self, name: &MaybeSubstring<'a>, raw: &[u8]) -> Ref {
         if name.start.is_valid() {
             return self.store_name_in_ref(name);
         }
@@ -2062,7 +2071,7 @@ impl<'a> Parser<'a> {
     // after diagnosing it. The parser still stores the original bytes in the
     // name table. Only re-decode escapes on this error path. The lexer has
     // already validated the syntax and range of each Unicode escape.
-    fn identifier_bytes(&self, name: &MaybeSubstring<'a>, raw: &[u8]) -> &'a [u8] {
+    pub(super) fn identifier_bytes(&self, name: &MaybeSubstring<'a>, raw: &[u8]) -> &'a [u8] {
         if name.start.is_valid() || !name.string.contains(go_std::utf8::RUNE_ERROR) || !raw.contains(&b'\\') {
             return self.name_text(name).as_bytes();
         }
@@ -3267,7 +3276,7 @@ impl<'a> Parser<'a> {
                 }
                 self.mark_syntax_feature(compat::CONST_AND_LET, token_range);
                 let is_export = opts.is_export;
-                let decls = self.parse_and_declare_decls(ast::SymbolOther, opts)?;
+                let decls = self.parse_and_declare_decls(ast::SymbolOther, &opts)?;
                 return Ok((
                     None,
                     Some(Stmt {
@@ -3295,7 +3304,7 @@ impl<'a> Parser<'a> {
             opts.is_using_stmt = true;
             let is_export = opts.is_export;
             let is_for_loop_init = opts.is_for_loop_init;
-            let decls = self.parse_and_declare_decls(ast::SymbolConst, opts)?;
+            let decls = self.parse_and_declare_decls(ast::SymbolConst, &opts)?;
             if !is_for_loop_init {
                 self.require_initializers(LocalUsing, &decls);
             }
@@ -3330,7 +3339,7 @@ impl<'a> Parser<'a> {
                     opts.is_using_stmt = true;
                     let is_export = opts.is_export;
                     let is_for_loop_init = opts.is_for_loop_init;
-                    let decls = self.parse_and_declare_decls(ast::SymbolConst, opts)?;
+                    let decls = self.parse_and_declare_decls(ast::SymbolConst, &opts)?;
                     if !is_for_loop_init {
                         self.require_initializers(LocalAwaitUsing, &decls);
                     }

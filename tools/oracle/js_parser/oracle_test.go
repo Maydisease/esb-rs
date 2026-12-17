@@ -145,6 +145,7 @@ func oracleJSON(out *bufio.Writer) {
 }
 
 func TestZZOracle(t *testing.T) {
+	writeStmtDeepOracle(os.Getenv("ORACLE_OUT"))
 	f, err := os.Create(os.Getenv("ORACLE_OUT"))
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +161,7 @@ func TestZZOracle(t *testing.T) {
 	oracleDeferred(out)
 	oracleLiterals(out)
 	oracleUsage(out)
+	oracleStmtHelpers(out)
 	if err := out.Flush(); err != nil {
 		t.Fatal(err)
 	}

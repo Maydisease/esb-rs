@@ -76,7 +76,7 @@ fn golden() {
         let result = match kind {
             // The in-crate tests exercise private parser state.
             "cases" | "scopes" | "define" | "options" | "init" | "esm" | "deferred" | "literals" | "usage"
-            | "feature" => continue,
+            | "feature" | "declname" | "parens" => continue,
             "json" => json(log.clone(), &source, options),
             "map" => source_map(log.clone(), &source),
             "global" => global_name(log.clone(), &source),
