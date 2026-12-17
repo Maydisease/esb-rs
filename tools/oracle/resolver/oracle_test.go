@@ -326,6 +326,10 @@ func TestZZOracle(t *testing.T) {
 	oraclePackage(out)
 	oracleTSConfig(out)
 	yarnOracle(out)
+	oracleResolver(out)
+	oracleDirectories(out)
+	oraclePackages(out)
+	oracleFiles(out)
 }
 
 // Use a dash for an empty trailing hex field so the TSV ends in visible text.

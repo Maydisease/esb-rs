@@ -10,7 +10,7 @@ use logger::{
     LineColumnTracker, Loc, Log, MsgData, Range, Source, Warning, MSG_ID_PACKAGE_JSON_INVALID_IMPORTS_OR_EXPORTS,
 };
 
-use crate::seam_resolver::{
+use crate::resolver::{
     default_main_fields, get_bool, get_property, get_string, is_package_path, make_pretty_paths, DirInfo,
     ResolverQuery, SideEffectsData, MAIN_FIELDS_FOR_FAILURE,
 };
