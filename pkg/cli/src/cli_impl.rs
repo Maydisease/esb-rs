@@ -1,17 +1,17 @@
-// Port of "pkg/cli/cli_impl.go" (lines 1-1197, 1427-1496, 1558-1594)
+// Port of "pkg/cli/cli_impl.go"
 //
 // This file implements the public CLI. It's deliberately implemented using
 // esbuild's public "Build", "Transform", and "AnalyzeMetafile" APIs instead of
 // using internal APIs so that any tests that cover the CLI also implicitly
 // cover the public API as well.
 
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 use go_std::{strconv, strings as go_strings, SharedBytes};
 
 use crate::cli_js_table::VALID_ENGINES;
-use crate::seam;
+use crate::mangle_cache::{parse_mangle_cache, print_mangle_cache};
 
 // Note: internal/cli_helpers currently defines its own Loader enum until it is
 // updated to depend on pkg/api. Both enums have identical variants.
@@ -965,12 +965,10 @@ pub(crate) fn parse_targets(
     Ok((target, engines))
 }
 
-#[allow(dead_code)] // TODO: Called by runImpl/serveImpl once ported
 pub(crate) fn is_arg_for_build(arg: &str) -> bool {
     !arg.starts_with('-') || arg == "--bundle"
 }
 
-#[allow(dead_code)] // TODO: Called by runImpl once ported
 #[derive(Clone, Debug)]
 pub(crate) enum RunOptions {
     Build(Box<api::BuildOptions>, ParseOptionsExtras),
@@ -978,7 +976,6 @@ pub(crate) enum RunOptions {
 }
 
 /// This returns either BuildOptions, TransformOptions, or an error
-#[allow(dead_code)] // TODO: Called by runImpl once ported
 pub(crate) fn parse_options_for_run(os_args: &[String]) -> Result<RunOptions, cli_helpers::ErrorWithNote> {
     // If there's an entry point or we're bundling, then we're building
     for arg in os_args {
@@ -1031,7 +1028,7 @@ fn split_with_empty_check(s: &str, sep: &str) -> Vec<String> {
     s.split(sep).map(str::to_string).collect()
 }
 
-#[allow(dead_code, clippy::enum_variant_names)] // TODO: Called by runImpl/serveImpl once ported
+#[allow(clippy::enum_variant_names)]
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum AnalyzeMode {
@@ -1040,7 +1037,6 @@ pub(crate) enum AnalyzeMode {
     AnalyzeVerbose,
 }
 
-#[allow(dead_code)] // TODO: Called by runImpl/serveImpl once ported
 pub(crate) fn filter_analyze_flags(mut os_args: Vec<String>) -> (Vec<String>, AnalyzeMode) {
     if os_args.iter().any(|arg| is_arg_for_build(arg)) {
         let mut analyze = AnalyzeMode::AnalyzeDisabled;
@@ -1064,7 +1060,6 @@ pub(crate) fn filter_analyze_flags(mut os_args: Vec<String>) -> (Vec<String>, An
 }
 
 /// Print metafile analysis after the build if it's enabled
-#[allow(dead_code)] // TODO: Called by runImpl/serveImpl once ported
 pub(crate) fn add_analyze_plugin(build_options: &mut api::BuildOptions, analyze: AnalyzeMode, os_args: &[String]) {
     let os_args = os_args.to_vec();
     build_options.plugins.push(api::Plugin {
@@ -1075,7 +1070,7 @@ pub(crate) fn add_analyze_plugin(build_options: &mut api::BuildOptions, analyze:
                 if !result.metafile.is_empty() {
                     let metafile = &result.metafile;
                     logger::print_text_with_color(logger::OsFile::Stderr, color, |colors| {
-                        seam::api_analyze_metafile(
+                        api::analyze_metafile(
                             metafile,
                             api::AnalyzeMetafileOptions {
                                 color: colors != logger::Colors::default(),
@@ -1096,8 +1091,234 @@ pub(crate) fn add_analyze_plugin(build_options: &mut api::BuildOptions, analyze:
     build_options.metafile = true;
 }
 
-// TODO: Port `runImpl` (lines 1198-1425) once the build/transform/context APIs
-// in `pkg/api` are ported.
+pub(crate) fn run_impl(os_args: &[String], plugins: Vec<api::Plugin>) -> i32 {
+    run_impl_with_io(os_args, plugins, &mut io::stdin(), &mut io::stdout())
+}
+
+// Note: Pass the streams separately so tests can also exercise failed reads.
+// The build API handles its own stdout, just as in Go.
+pub(crate) fn run_impl_with_io(
+    os_args: &[String],
+    plugins: Vec<api::Plugin>,
+    stdin: &mut dyn Read,
+    stdout: &mut dyn Write,
+) -> i32 {
+    // Special-case running a server
+    for arg in os_args {
+        if arg == "--serve"
+            || arg.starts_with("--serve=")
+            || arg.starts_with("--servedir=")
+            || arg.starts_with("--serve-fallback=")
+        {
+            serve_impl(os_args);
+            return 1; // There was an error starting the server if we get here
+        }
+    }
+
+    let (os_args, analyze) = filter_analyze_flags(os_args.to_vec());
+    match parse_options_for_run(&os_args) {
+        Ok(RunOptions::Build(mut build_options, extras)) => {
+            // Add any plugins from the caller after parsing the build options
+            build_options.plugins.extend(plugins);
+
+            // The "--analyze" flag is implemented as a plugin
+            if analyze != AnalyzeMode::AnalyzeDisabled {
+                add_analyze_plugin(&mut build_options, analyze, &os_args);
+            }
+
+            // Read the "NODE_PATH" from the environment. This is part of node's
+            // module resolution algorithm. Documentation for this can be found here:
+            // https://nodejs.org/api/modules.html#modules_loading_from_the_global_folders
+            if let Some(value) = std::env::var_os("NODE_PATH") {
+                // On Windows, NODE_PATH is delimited by semicolons instead of colons
+                let separator = if fs::check_if_windows() { ";" } else { ":" };
+                // Note: api::BuildOptions.node_paths holds strings, like the CLI arguments.
+                let bytes = fs::os_bytes(value);
+                build_options.node_paths = split_with_empty_check(&go_std::utf8::to_string_like_go(&bytes), separator);
+            }
+
+            // Read from stdin when there are no entry points
+            if build_options.entry_points.is_empty() && build_options.entry_points_advanced.is_empty() {
+                let options = build_options.stdin.get_or_insert_with(api::StdinOptions::default);
+                let Some(bytes) = read_stdin(&os_args, stdin) else { return 1 };
+                options.contents = bytes.into();
+                // Note: The API requires a String. "." resolves against the real
+                // working directory if its absolute path isn't valid UTF-8.
+                options.resolve_dir = std::env::current_dir()
+                    .map(|cwd| cwd.into_os_string().into_string().unwrap_or_else(|_| ".".into()))
+                    .unwrap_or_default();
+            } else if let Some(options) = &build_options.stdin {
+                if !options.sourcefile.is_empty() {
+                    logger::print_error_to_stderr(&os_args, "\"sourcefile\" only applies when reading from stdin");
+                } else {
+                    logger::print_error_to_stderr(
+                        &os_args,
+                        "\"loader\" without extension only applies when reading from stdin",
+                    );
+                }
+                return 1;
+            }
+
+            // Validate the metafile absolute path and directory ahead of time so we
+            // don't write any output files if it's incorrect. That makes this API
+            // option consistent with how we handle all other API options.
+            let mut write_metafile = None;
+            if let Some(path) = extras.metafile {
+                if build_options.outfile.is_empty() && build_options.outdir.is_empty() {
+                    // Cannot use "metafile" when writing to stdout
+                    logger::print_error_to_stderr(&os_args, "Cannot use \"metafile\" without an output path");
+                    return 1;
+                }
+                let Ok(file) = PostBuildFile::new(&build_options.abs_working_dir, path.as_bytes()) else {
+                    logger::print_error_to_stderr(&os_args, &format!("Invalid metafile path: {path}"));
+                    return 1;
+                };
+                write_metafile = file;
+            }
+
+            // Also validate the mangle cache absolute path and directory ahead of time
+            // for the same reason
+            let mut write_mangle_cache = None;
+            if let Some(path) = extras.mangle_cache {
+                let Ok(file) = PostBuildFile::new(&build_options.abs_working_dir, path.as_bytes()) else {
+                    logger::print_error_to_stderr(&os_args, &format!("Invalid mangle cache path: {path}"));
+                    return 1;
+                };
+                if let Some(file) = file {
+                    // Go reads the original argument and writes the absolute path.
+                    let Some((cache, order)) = parse_mangle_cache(&os_args, file.fs.as_ref(), path.as_bytes()) else {
+                        return 1; // Stop now if parsing failed
+                    };
+                    build_options.mangle_cache = Some(cache);
+                    write_mangle_cache = Some((file, order, build_options.charset == api::CharsetASCII));
+                }
+            }
+
+            // Handle post-build actions with a plugin so they also work in watch mode
+            // Note: The successful match above excludes Go's two unreachable
+            // "panic(err.Text)" checks for a previously reported parse error.
+            let on_end: api::OnEndCallback = Arc::new(move |result| {
+                // Write the metafile to the file system
+                if let Some(file) = &write_metafile {
+                    if !result.metafile.is_empty() {
+                        file.write(&os_args, || result.metafile.as_bytes());
+                    }
+                }
+
+                // Write the mangle cache to the file system
+                // Don't write out either file on build errors.
+                if let (Some((file, order, ascii_only)), Some(cache)) = (&write_mangle_cache, &result.mangle_cache) {
+                    file.write(&os_args, || print_mangle_cache(cache, order, *ascii_only));
+                }
+                (api::OnEndResult::default(), None)
+            });
+            build_options.plugins.push(api::Plugin {
+                name: "PostBuildActions".into(),
+                setup: Arc::new(move |build| (build.on_end)(on_end.clone())),
+            });
+
+            // Handle watch mode
+            if extras.watch {
+                let (ctx, _) = api::context(*build_options);
+
+                // Only start watching if the build options passed validation
+                let Some(ctx) = ctx else { return 1 };
+                let _ = ctx.watch(api::WatchOptions { delay: extras.watch_delay });
+
+                // Do not exit if we're in watch mode
+                loop {
+                    std::thread::park();
+                }
+            }
+
+            // This prints the summary which the context API doesn't do
+            let result = api::build(*build_options);
+
+            // Return a non-zero exit code if there were errors
+            if !result.errors.is_empty() {
+                return 1;
+            }
+        }
+        Ok(RunOptions::Transform(transform_options)) => {
+            // Read the input from stdin
+            let Some(bytes) = read_stdin(&os_args, stdin) else { return 1 };
+
+            // Run the transform and stop if there were errors
+            let result = api::transform(bytes, *transform_options);
+            if !result.errors.is_empty() {
+                return 1;
+            }
+
+            // Write the output to stdout
+            let _ = stdout.write_all(&result.code);
+            let _ = stdout.flush();
+        }
+        Err(err) => {
+            logger::print_error_with_note_to_stderr(&os_args, &err.text, &err.note);
+            return 1;
+        }
+    }
+    0
+}
+
+fn read_stdin(os_args: &[String], stdin: &mut dyn Read) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    if let Err(err) = stdin.read_to_end(&mut bytes) {
+        let err = fs::Error::path_error("read", b"/dev/stdin", &err);
+        logger::print_error_to_stderr(os_args, &format!("Could not read from stdin: {err}"));
+        return None;
+    }
+    Some(bytes)
+}
+
+// Note: Both Go post-build closures validate and write their files the same way.
+// Keep the absolute path as bytes, including any non-UTF-8 working directory.
+struct PostBuildFile {
+    fs: Arc<dyn fs::FS>,
+    path: Vec<u8>,
+    dir: Vec<u8>,
+}
+
+impl PostBuildFile {
+    fn new(working_dir: &str, path: &[u8]) -> Result<Option<Self>, ()> {
+        let Ok(fs) =
+            fs::real_fs(fs::RealFSOptions { abs_working_dir: working_dir.as_bytes().to_vec(), ..Default::default() })
+        else {
+            // Don't fail in this case since the error will be reported by "api.Build"
+            return Ok(None);
+        };
+        let path = fs.abs(path).ok_or(())?;
+        let dir = fs.dir(&path);
+        Ok(Some(Self { fs, path, dir }))
+    }
+
+    fn write<T: AsRef<[u8]>>(&self, os_args: &[String], contents: impl FnOnce() -> T) {
+        struct AfterFileClose;
+        impl Drop for AfterFileClose {
+            fn drop(&mut self) {
+                fs::after_file_close();
+            }
+        }
+
+        fs::before_file_open();
+        let _guard = AfterFileClose;
+        if let Err(err) = fs::mkdir_all(self.fs.as_ref(), &self.dir, 0o755) {
+            logger::print_error_to_stderr(os_args, &format!("Failed to create output directory: {err}"));
+        } else {
+            let bytes = contents();
+            // File::create uses 0666 before umask. Distinguish open and write
+            // failures in the same way as Go's ioutil.WriteFile.
+            let result = std::fs::File::create(fs::os_path(&self.path))
+                .map_err(|e| fs::Error::path_error("open", &self.path, &e))
+                .and_then(|mut f| {
+                    f.write_all(bytes.as_ref()).map_err(|e| fs::Error::path_error("write", &self.path, &e))
+                });
+            if let Err(err) = result {
+                logger::print_error_to_stderr(os_args, &format!("Failed to write to output file: {err}"));
+            }
+        }
+    }
+}
 
 /// Port of Go's `net.SplitHostPort` (from Go's `net/ipsock.go`), preserving the
 /// exact error strings returned by `parseServeOptionsImpl`.
@@ -1287,8 +1508,85 @@ pub(crate) fn parse_serve_options_impl(os_args: &[String]) -> Result<(api::Serve
     ))
 }
 
-// TODO: Port `serveImpl` (lines 1497-1556) once the context/serve APIs in
-// `pkg/api` are ported.
+fn serve_impl(os_args: &[String]) {
+    let (mut serve_options, filtered_args) = match parse_serve_options_impl(os_args) {
+        Ok(options) => options,
+        Err(err) => {
+            logger::print_error_with_note_to_stderr(os_args, &err, "");
+            return;
+        }
+    };
+
+    let mut options = new_build_options();
+
+    // Apply defaults appropriate for the CLI
+    options.log_limit = 5;
+    options.log_level = api::LogLevelInfo;
+
+    let (filtered_args, analyze) = filter_analyze_flags(filtered_args);
+    let extras = match parse_options_impl(&filtered_args, Some(&mut options), None, ParseOptionsKind::KindInternal) {
+        Ok(extras) => extras,
+        Err(err) => {
+            logger::print_error_with_note_to_stderr(os_args, &err.text, &err.note);
+            return;
+        }
+    };
+    if analyze != AnalyzeMode::AnalyzeDisabled {
+        add_analyze_plugin(&mut options, analyze, os_args);
+    }
+
+    serve_options.on_request = Some(Arc::new(move |args| {
+        logger::print_text(logger::OsFile::Stderr, logger::LevelInfo, &filtered_args, |colors| {
+            format_request(&args, colors)
+        });
+    }));
+
+    // Validate build options
+    let (ctx, _) = api::context(options);
+    let Some(ctx) = ctx else { return };
+
+    // Try to enable serve mode
+    if let Err(err) = ctx.serve(serve_options) {
+        logger::print_error_with_note_to_stderr(os_args, &err.to_string(), "");
+        return;
+    }
+
+    // Also enable watch mode if it was requested
+    if extras.watch {
+        if let Err(err) = ctx.watch(api::WatchOptions::default()) {
+            logger::print_error_with_note_to_stderr(os_args, &err.to_string(), "");
+            return;
+        }
+    }
+
+    // Do not exit if we're in serve mode
+    loop {
+        std::thread::park();
+    }
+}
+
+pub(crate) const SUCCESS_STATUS: std::ops::RangeInclusive<isize> = 200..=299;
+pub(crate) const REDIRECT_STATUS: std::ops::RangeInclusive<isize> = 300..=399;
+
+pub(crate) fn format_request(args: &api::ServeOnRequestArgs, colors: logger::Colors) -> String {
+    let mut status_color = colors.red;
+    if SUCCESS_STATUS.contains(&args.status) {
+        status_color = colors.green;
+    } else if REDIRECT_STATUS.contains(&args.status) {
+        status_color = colors.yellow;
+    }
+    format!(
+        "{}{} - {} {}{}{} [{}ms]{}\n",
+        colors.dim,
+        args.remote_address,
+        strconv::quote_str(&format!("{} {}", args.method, args.path)),
+        status_color,
+        args.status,
+        colors.dim,
+        args.time_in_ms,
+        colors.reset
+    )
+}
 
 pub(crate) fn parse_log_level(value: &str, arg: &str) -> Result<api::LogLevel, cli_helpers::ErrorWithNote> {
     match value {
@@ -1315,4 +1613,15 @@ pub(crate) fn parse_log_style(value: &str, arg: &str) -> Result<api::LogStyle, c
             "Valid values are \"default\", \"clang\", or \"visualstudio\".",
         )),
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn post_build_paths() {
+    // No conversion to UTF-8 between resolution, mkdir and the OS boundary.
+    let output = PostBuildFile::new("/tmp", b"sub-\xff/cache-\xfe.json").unwrap().unwrap();
+    assert!(output.dir.ends_with(b"/sub-\xff"));
+    assert!(output.path.ends_with(b"/sub-\xff/cache-\xfe.json"));
+    assert_eq!(fs::os_bytes(fs::os_path(&output.path).into_owned().into_os_string()), output.path);
+    assert!(PostBuildFile::new("relative", b"meta.json").unwrap().is_none());
 }

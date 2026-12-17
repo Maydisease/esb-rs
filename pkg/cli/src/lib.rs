@@ -17,11 +17,12 @@
 //! }
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod cli;
 mod cli_impl;
 mod cli_js_table;
 mod mangle_cache;
-mod seam;
 
 #[cfg(test)]
 mod golden_tests;

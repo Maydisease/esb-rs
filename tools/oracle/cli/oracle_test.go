@@ -1381,4 +1381,7 @@ func TestZZOracle(t *testing.T) {
 		}
 		emitPrintMC(entries, isFalse, origOrder, i%2 == 1)
 	}
+
+	emitExecutions(t)
+	emitRequests(t)
 }

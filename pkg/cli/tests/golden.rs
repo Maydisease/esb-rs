@@ -537,3 +537,7 @@ fn golden_public_cli_parsers() {
     assert!(transform_count >= 500, "too few transform_ext cases: {transform_count}");
     assert!(serve_count >= 400, "too few serve cases: {serve_count}");
 }
+
+// These transcripts include Unix file errors and a directory as stdin.
+#[cfg(unix)]
+mod execution;
