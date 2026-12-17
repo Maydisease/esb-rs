@@ -290,3 +290,299 @@ pub(super) fn stmt_cares_about_scope(stmt: &js_ast::Stmt<'_>) -> bool {
 pub(super) fn stmts_care_about_scope(stmts: &[js_ast::Stmt<'_>]) -> bool {
     stmts.iter().any(stmt_cares_about_scope)
 }
+
+// TODO: skipTypeScriptTypeArgumentsOpts, ts_parser.go:795.
+#[derive(Default)]
+pub(super) struct SkipTypeScriptTypeArgumentsOpts {
+    pub(super) is_inside_jsx_element: bool,
+    pub(super) is_parse_type_arguments_in_expression: bool,
+}
+
+impl<'a> Parser<'a> {
+    // TODO: skipTypeScriptType, ts_parser.go:164.
+    pub(super) fn skip_type_script_type(&mut self, _level: js_ast::L) -> LexResult<()> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: skipTypeScriptTypeArguments, ts_parser.go:800.
+    pub(super) fn skip_type_script_type_arguments(
+        &mut self,
+        _opts: SkipTypeScriptTypeArgumentsOpts,
+    ) -> LexResult<bool> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: trySkipTypeArgumentsInExpressionWithBacktracking, ts_parser.go:843.
+    pub(super) fn try_skip_type_arguments_in_expression_with_backtracking(&mut self) -> LexResult<bool> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: parseAndDeclareDecls, js_parser.go:5601.
+    pub(super) fn parse_and_declare_decls(
+        &mut self,
+        _kind: ast::SymbolKind,
+        _opts: ParseStmtOpts<'a>,
+    ) -> LexResult<arena::Vec<'a, js_ast::Decl<'a>>> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // js_parser.go:5675
+    pub(super) fn require_initializers(&mut self, kind: js_ast::LocalKind, decls: &[js_ast::Decl<'a>]) {
+        for d in decls {
+            if d.value_or_nil.is_none() {
+                let what = if kind == js_ast::LocalUsing { "declaration" } else { "constant" };
+                if let js_ast::B::BIdentifier(id) = &d.binding.data {
+                    let r = js_lexer::range_of_identifier(self.source, d.binding.loc);
+                    let name = self.symbols[id.r#ref.inner_index as usize].original_name;
+                    self.log.add_error(
+                        Some(&mut self.tracker),
+                        r,
+                        format!("The {what} {} must be initialized", go_std::strconv::quote(name)),
+                    );
+                } else {
+                    self.log.add_error(
+                        Some(&mut self.tracker),
+                        Range { loc: d.binding.loc, len: 0 },
+                        format!("This {what} must be initialized"),
+                    );
+                }
+            }
+        }
+    }
+
+    // js_parser.go:8492
+    pub(super) fn forbid_lexical_decl(&mut self, loc: Loc) {
+        let r = js_lexer::range_of_identifier(self.source, loc);
+        self.log.add_error_with_notes(
+            Some(&mut self.tracker),
+            r,
+            "Cannot use a declaration in a single-statement context",
+            vec![logger::MsgData {
+                text: "Wrap this declaration in a block statement to use it here.".into(),
+                ..Default::default()
+            }],
+        );
+    }
+
+    // js_parser.go:8498
+    pub(super) fn forbid_using_in_switch(&mut self, loc: Loc) {
+        let r = js_lexer::range_of_identifier(self.source, loc);
+        self.log.add_error_with_notes(
+            Some(&mut self.tracker),
+            r,
+            "Cannot use a \"using\" declaration directly inside a switch case",
+            vec![logger::MsgData {
+                text: "Wrap this declaration in a block statement to use it here.".into(),
+                ..Default::default()
+            }],
+        );
+    }
+
+    // js_parser.go:13368
+    pub(super) fn report_private_name_usage(&mut self, name: &[u8]) {
+        if self.parse_experimental_decorator_nesting > 0 {
+            self.lower_all_of_these_private_names.insert(self.alloc.slice(name), true);
+        }
+    }
+}
+
+// js_parser.go:7067
+pub(super) fn text_for_parentheses_suggestion(text: &[u8]) -> String {
+    let count = go_std::utf8::rune_count(text).saturating_sub(2).max(1);
+    format!("({})", " ".repeat(count))
+}
+
+// TODO: parseBindingOpts, js_parser.go:5995.
+#[derive(Default)]
+pub(super) struct ParseBindingOpts {
+    pub(super) is_using_stmt: bool,
+}
+
+// js_parser.go:6367
+#[derive(PartialEq, Eq)]
+pub(super) enum FnKind {
+    FnStmt,
+    FnExpr,
+}
+
+// TODO: decoratorContextFlags, js_parser.go:6882.
+go_std::go_flags! {
+    pub(super) struct DecoratorContextFlags(u8);
+    const DECORATOR_BEFORE_CLASS_EXPR = 1 << 0;
+    const DECORATOR_IN_CLASS_EXPR = 1 << 1;
+    const DECORATOR_IN_FN_ARGS = 1 << 2;
+}
+
+impl<'a> Parser<'a> {
+    // TODO: parseBinding, js_parser.go:5999.
+    pub(super) fn parse_binding(&mut self, _opts: ParseBindingOpts) -> LexResult<js_ast::Binding<'a>> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: parseFn, js_parser.go:6152.
+    pub(super) fn parse_fn(
+        &mut self,
+        _name: Option<ast::LocRef>,
+        _class_keyword: Range,
+        _decorator_context: DecoratorContextFlags,
+        _data: FnOrArrowDataParse,
+    ) -> LexResult<(js_ast::Fn<'a>, bool)> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // js_parser.go:6374
+    pub(super) fn validate_function_name(&mut self, function: &js_ast::Fn<'a>, kind: FnKind) {
+        // Prevent the function name from being the same as a function-specific keyword
+        if let Some(name) = &function.name {
+            if function.is_async && self.symbols[name.r#ref.inner_index as usize].original_name == b"await" {
+                self.log.add_error(
+                    Some(&mut self.tracker),
+                    js_lexer::range_of_identifier(self.source, name.loc),
+                    "An async function cannot be named \"await\"",
+                );
+            } else if function.is_generator
+                && self.symbols[name.r#ref.inner_index as usize].original_name == b"yield"
+                && kind == FnKind::FnExpr
+            {
+                self.log.add_error(
+                    Some(&mut self.tracker),
+                    js_lexer::range_of_identifier(self.source, name.loc),
+                    "A generator function expression cannot be named \"yield\"",
+                );
+            }
+        }
+    }
+
+    // TODO: parseClassExpr, js_parser.go:6447.
+    pub(super) fn parse_class_expr(
+        &mut self,
+        _decorators: arena::Vec<'a, js_ast::Decorator<'a>>,
+    ) -> LexResult<Expr<'a>> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: parseDecorators, js_parser.go:6890.
+    pub(super) fn parse_decorators(
+        &mut self,
+        _decorator_scope: ScopeId,
+        _class_keyword: Range,
+        _context: DecoratorContextFlags,
+    ) -> LexResult<arena::Vec<'a, js_ast::Decorator<'a>>> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: parseFnBody, js_parser.go:8470.
+    pub(super) fn parse_fn_body(&mut self, _data: FnOrArrowDataParse) -> LexResult<js_ast::FnBody<'a>> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: parseStmtsUpTo, js_parser.go:8504.
+    pub(super) fn parse_stmts_up_to(
+        &mut self,
+        _end: js_lexer::T,
+        _opts: ParseStmtOpts<'a>,
+    ) -> LexResult<arena::Vec<'a, js_ast::Stmt<'a>>> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // js_parser.go:11891
+    pub(super) fn mark_expr_as_parenthesized(&mut self, value: &mut Expr<'a>, open_paren_loc: Loc, is_async: bool) {
+        // Don't lose comments due to parentheses. For example, we don't want to lose
+        // the comment here:
+        //
+        //   ( /* comment */ (foo) );
+        //
+        if !is_async {
+            if let Some(map) = &mut self.expr_comments {
+                if let Some(mut comments) = map.remove(&open_paren_loc) {
+                    let inner = map.entry(value.loc).or_default();
+                    comments.append(inner);
+                    *inner = comments;
+                }
+            }
+        }
+
+        match &mut value.data {
+            E::EArray(e) => e.is_parenthesized = true,
+            E::EObject(e) => e.is_parenthesized = true,
+            E::EFunction(e) => e.is_parenthesized = true,
+            E::EArrow(e) => e.is_parenthesized = true,
+            E::EBinary(e) => e.is_parenthesized = true,
+            _ => {}
+        }
+    }
+
+    // js_parser_lower.go:238
+    pub(super) fn mark_async_fn(&mut self, async_range: Range, is_generator: bool) -> bool {
+        // Lowered async functions are implemented in terms of generators. So if
+        // generators aren't supported, async functions aren't supported either.
+        // But if generators are supported, then async functions are unconditionally
+        // supported because we can use generators to implement them.
+        if !self.options.unsupported_js_features.has(compat::GENERATOR) {
+            return false;
+        }
+
+        let feature = if is_generator { compat::ASYNC_GENERATOR } else { compat::ASYNC_AWAIT };
+        self.mark_syntax_feature(feature, async_range)
+    }
+}
+
+// TODO: typeParameterFlags, ts_parser.go:655.
+go_std::go_flags! {
+    pub(super) struct TypeParameterFlags(u8);
+    // TypeScript 4.7
+    const ALLOW_IN_OUT_VARIANCE_ANNOTATIONS = 1 << 0;
+    // TypeScript 5.0
+    const ALLOW_CONST_MODIFIER = 1 << 1;
+    // Allow "<>" without any type parameters
+    const ALLOW_EMPTY_TYPE_PARAMETERS = 1 << 2;
+}
+
+// TODO: skipTypeScriptTypeParametersResult, ts_parser.go:668.
+#[derive(PartialEq, Eq)]
+pub(super) enum SkipTypeScriptTypeParametersResult {
+    DidNotSkipAnything,
+    CouldBeTypeCast,
+    DefinitelyTypeParameters,
+}
+pub(super) use SkipTypeScriptTypeParametersResult::*;
+
+impl Parser<'_> {
+    // TODO: skipTypeScriptReturnType, ts_parser.go:160.
+    pub(super) fn skip_type_script_return_type(&mut self) -> LexResult<()> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: skipTypeScriptTypeParameters, ts_parser.go:678.
+    pub(super) fn skip_type_script_type_parameters(
+        &mut self,
+        _flags: TypeParameterFlags,
+    ) -> LexResult<SkipTypeScriptTypeParametersResult> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: trySkipTypeScriptTypeParametersThenOpenParenWithBacktracking, ts_parser.go:870.
+    pub(super) fn try_skip_type_script_type_parameters_then_open_paren_with_backtracking(
+        &mut self,
+    ) -> LexResult<SkipTypeScriptTypeParametersResult> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: trySkipTypeScriptArrowReturnTypeWithBacktracking, ts_parser.go:895.
+    pub(super) fn try_skip_type_script_arrow_return_type_with_backtracking(&mut self) -> LexResult<bool> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: isTypeScriptArrowReturnTypeAfterQuestionAndBeforeColon, ts_parser.go:929.
+    pub(super) fn is_type_script_arrow_return_type_after_question_and_before_colon(
+        &mut self,
+        _await: AwaitOrYield,
+    ) -> LexResult<bool> {
+        Err(self.lexer.syntax_error())
+    }
+
+    // TODO: isTSArrowFnJSX, ts_parser.go:1052.
+    pub(super) fn is_ts_arrow_fn_jsx(&mut self) -> LexResult<bool> {
+        Err(self.lexer.syntax_error())
+    }
+}
