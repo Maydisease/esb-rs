@@ -255,7 +255,7 @@ impl<'a> BorderRadiusTracker<'a> {
             loc: min_loc,
             data: R::RDeclaration(alloc.new_box(RDeclaration {
                 key: DBorderRadius,
-                key_text: "border-radius",
+                key_text: b"border-radius",
                 value: tokens,
                 key_range,
                 important: self.important,

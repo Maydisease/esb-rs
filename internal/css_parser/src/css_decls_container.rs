@@ -5,7 +5,7 @@ use css_lexer::{TDelimSlash, TIdent, TSymbol};
 use go_std::{strings::to_lower, utf8::to_string_like_go};
 
 use crate::css_decls_font_family::is_css_wide_and_reserved_keyword;
-use crate::css_parser::{bytes_to_arena_str, Parser};
+use crate::css_parser::Parser;
 
 impl<'a> Parser<'a, '_> {
     // Scan for container names in the "container" shorthand property
@@ -50,7 +50,7 @@ impl<'a> Parser<'a, '_> {
             return;
         }
 
-        let name = bytes_to_arena_str(self.alloc, token.text);
+        let name = token.text;
         token.kind = TSymbol;
         token.payload_index = self.symbol_for_name(token.loc, name).r#ref.inner_index;
     }

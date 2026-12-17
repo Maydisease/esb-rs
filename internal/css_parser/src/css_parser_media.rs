@@ -11,10 +11,10 @@ use css_lexer::{
     TCloseParen, TColon, TComma, TDelimEquals, TDelimGreaterThan, TDelimLessThan, TDelimSlash, TDimension, TEndOfFile,
     TFunction, TIdent, TNumber, TOpenParen, TWhitespace, T,
 };
-use go_std::strings::equal_fold;
+use go_std::{strings::equal_fold, utf8::to_string_like_go};
 use logger::Loc;
 
-use crate::css_parser::{bytes_to_arena_str, Parser};
+use crate::css_parser::Parser;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MediaOr {
@@ -64,11 +64,12 @@ impl<'a> Parser<'a, '_> {
             self.expect(TIdent);
             return None;
         }
-        let mut media_type = self.decoded_str();
+        let mut media_type = self.decoded_bytes();
+        let mut keyword = to_string_like_go(media_type);
         let mut op = MQTypeOpNone;
-        if equal_fold(media_type, "not") {
+        if equal_fold(&keyword, "not") {
             op = MQTypeOpNot;
-        } else if equal_fold(media_type, "only") {
+        } else if equal_fold(&keyword, "only") {
             op = MQTypeOpOnly;
         }
         if op != MQTypeOpNone {
@@ -78,15 +79,16 @@ impl<'a> Parser<'a, '_> {
                 self.expect(TIdent);
                 return None;
             }
-            media_type = self.decoded_str();
+            media_type = self.decoded_bytes();
+            keyword = to_string_like_go(media_type);
         }
 
         // The <media-type> production does not include the keywords "only", "not", "and", "or", and "layer".
-        if equal_fold(media_type, "only")
-            || equal_fold(media_type, "not")
-            || equal_fold(media_type, "and")
-            || equal_fold(media_type, "or")
-            || equal_fold(media_type, "layer")
+        if equal_fold(&keyword, "only")
+            || equal_fold(&keyword, "not")
+            || equal_fold(&keyword, "and")
+            || equal_fold(&keyword, "or")
+            || equal_fold(&keyword, "layer")
         {
             self.unexpected();
             return None;
@@ -96,7 +98,7 @@ impl<'a> Parser<'a, '_> {
 
         // Potentially parse a chain of "and" operators
         let mut and_or_null = MediaQuery::default();
-        if self.peek(TIdent) && equal_fold(self.decoded_str(), "and") {
+        if self.peek(TIdent) && equal_fold(&to_string_like_go(self.decoded_bytes()), "and") {
             self.advance();
             self.eat(TWhitespace);
             and_or_null = self.parse_media_condition(MediaOr::WithoutOr)?;
@@ -110,7 +112,7 @@ impl<'a> Parser<'a, '_> {
         kind == TOpenParen
             || kind == TFunction
             || (kind == TIdent
-                && equal_fold(self.decoded_str(), "not")
+                && equal_fold(&to_string_like_go(self.decoded_bytes()), "not")
                 && self.next().kind == TWhitespace
                 && self.at(self.index + 2).kind == TOpenParen)
     }
@@ -119,7 +121,7 @@ impl<'a> Parser<'a, '_> {
         let loc = self.current().range.loc;
 
         // Handle a leading "not"
-        if self.peek(TIdent) && equal_fold(self.decoded_str(), "not") {
+        if self.peek(TIdent) && equal_fold(&to_string_like_go(self.decoded_bytes()), "not") {
             self.advance();
             self.eat(TWhitespace);
             let inner = self.parse_media_in_parens()?;
@@ -132,7 +134,7 @@ impl<'a> Parser<'a, '_> {
 
         // Potentially parse a chain of "and" or "or" operators
         if self.peek(TIdent) {
-            let keyword = self.decoded_str();
+            let keyword = &to_string_like_go(self.decoded_bytes());
             if equal_fold(keyword, "and") || (or == MediaOr::WithOr && equal_fold(keyword, "or")) {
                 let op = if keyword.len() == 2 { MQBinaryOpOr } else { MQBinaryOpAnd };
                 let mut inner = self.append_media_term(self.alloc.new_vec(), first, op);
@@ -142,7 +144,7 @@ impl<'a> Parser<'a, '_> {
                     let next = self.parse_media_in_parens()?;
                     inner = self.append_media_term(inner, next, op);
                     self.eat(TWhitespace);
-                    if !self.peek(TIdent) || !equal_fold(self.decoded_str(), keyword) {
+                    if !self.peek(TIdent) || !equal_fold(&to_string_like_go(self.decoded_bytes()), keyword) {
                         break;
                     }
                 }
@@ -298,14 +300,14 @@ impl<'a> Parser<'a, '_> {
 fn lower_media_range<'a>(
     alloc: Alloc<'a>,
     loc: Loc,
-    name: &'a str,
+    name: &'a [u8],
     cmp: MQCmp,
     value: Vec<'a, Token<'a>>,
 ) -> MediaQuery<'a> {
     match cmp {
         MQCmpLe => {
             // "foo <= 123" => "max-foo: 123"
-            let name = alloc.str(&format!("max-{name}"));
+            let name = alloc.slice(&[b"max-", name].concat());
             MediaQuery {
                 loc,
                 data: MQ::MQPlainOrBoolean(alloc.new_box(MQPlainOrBoolean { name, value_or_nil: Some(value) })),
@@ -314,7 +316,7 @@ fn lower_media_range<'a>(
 
         MQCmpGe => {
             // "foo >= 123" => "min-foo: 123"
-            let name = alloc.str(&format!("min-{name}"));
+            let name = alloc.slice(&[b"min-", name].concat());
             MediaQuery {
                 loc,
                 data: MQ::MQPlainOrBoolean(alloc.new_box(MQPlainOrBoolean { name, value_or_nil: Some(value) })),
@@ -323,7 +325,7 @@ fn lower_media_range<'a>(
 
         MQCmpLt => {
             // "foo < 123" => "not (min-foo: 123)"
-            let name = alloc.str(&format!("min-{name}"));
+            let name = alloc.slice(&[b"min-", name].concat());
             MediaQuery {
                 loc,
                 data: MQ::MQNot(alloc.new_box(MQNot {
@@ -337,7 +339,7 @@ fn lower_media_range<'a>(
 
         MQCmpGt => {
             // "foo > 123" => "not (max-foo: 123)"
-            let name = alloc.str(&format!("max-{name}"));
+            let name = alloc.slice(&[b"max-", name].concat());
             MediaQuery {
                 loc,
                 data: MQ::MQNot(alloc.new_box(MQNot {
@@ -372,10 +374,10 @@ fn parse_plain_or_boolean_media_feature<'a>(
     tokens: &mut [Token<'a>],
 ) -> Option<MQPlainOrBoolean<'a>> {
     if tokens.len() == 1 && tokens[0].kind == TIdent {
-        return Some(MQPlainOrBoolean { name: bytes_to_arena_str(alloc, tokens[0].text), value_or_nil: None });
+        return Some(MQPlainOrBoolean { name: tokens[0].text, value_or_nil: None });
     }
     if tokens.len() >= 3 && tokens[0].kind == TIdent && tokens[1].kind == TColon {
-        let name = bytes_to_arena_str(alloc, tokens[0].text);
+        let name = tokens[0].text;
         let (value, rest) = scan_media_value(&mut tokens[2..]);
         if rest.is_empty() {
             let value_or_nil = Some(take_token_slice(alloc, value));
@@ -393,7 +395,7 @@ fn parse_range_media_feature<'a>(alloc: Alloc<'a>, tokens: &mut [Token<'a>]) -> 
             let (second, rest) = scan_media_value(rest);
             if !second.is_empty() {
                 if rest.is_empty() {
-                    if let Some((name, name_loc)) = is_single_ident(alloc, first) {
+                    if let Some((name, name_loc)) = is_single_ident(first) {
                         return Some(MQRange {
                             name,
                             name_loc,
@@ -401,7 +403,7 @@ fn parse_range_media_feature<'a>(alloc: Alloc<'a>, tokens: &mut [Token<'a>]) -> 
                             after: take_token_slice(alloc, second),
                             ..Default::default()
                         });
-                    } else if let Some((name, name_loc)) = is_single_ident(alloc, second) {
+                    } else if let Some((name, name_loc)) = is_single_ident(second) {
                         return Some(MQRange {
                             before: take_token_slice(alloc, first),
                             before_cmp: first_cmp,
@@ -410,7 +412,7 @@ fn parse_range_media_feature<'a>(alloc: Alloc<'a>, tokens: &mut [Token<'a>]) -> 
                             ..Default::default()
                         });
                     }
-                } else if let Some((name, name_loc)) = is_single_ident(alloc, second) {
+                } else if let Some((name, name_loc)) = is_single_ident(second) {
                     let (second_cmp, rest) = scan_media_comparison(rest);
                     if second_cmp != MQCmpNone {
                         let (f, s) = (first_cmp.dir(), second_cmp.dir());
@@ -435,9 +437,9 @@ fn parse_range_media_feature<'a>(alloc: Alloc<'a>, tokens: &mut [Token<'a>]) -> 
     None
 }
 
-fn is_single_ident<'a>(alloc: Alloc<'a>, tokens: &[Token<'a>]) -> Option<(&'a str, Loc)> {
+fn is_single_ident<'a>(tokens: &[Token<'a>]) -> Option<(&'a [u8], Loc)> {
     if tokens.len() == 1 && tokens[0].kind == TIdent {
-        Some((bytes_to_arena_str(alloc, tokens[0].text), tokens[0].loc))
+        Some((tokens[0].text, tokens[0].loc))
     } else {
         None
     }

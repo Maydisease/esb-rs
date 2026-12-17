@@ -35,15 +35,15 @@ pub struct AST<'a> {
     pub source_map_comment: logger::Span,
     pub approximate_line_count: i32,
     pub local_symbols: StdVec<LocRef>,
-    pub local_scope: HashMap<&'a str, LocRef>,
-    pub global_scope: HashMap<&'a str, LocRef>,
+    pub local_scope: HashMap<&'a [u8], LocRef>,
+    pub global_scope: HashMap<&'a [u8], LocRef>,
     pub composes: HashMap<Ref, Composes<'a>>,
     // These contain all layer names in the file. It can be used to replace the
     // layer-related side effects of importing this file. They are split into two
     // groups (those before and after "@import" rules) so that the linker can put
     // them in the right places.
-    pub layers_pre_import: StdVec<StdVec<&'a str>>,
-    pub layers_post_import: StdVec<StdVec<&'a str>>,
+    pub layers_pre_import: StdVec<StdVec<&'a [u8]>>,
+    pub layers_post_import: StdVec<StdVec<&'a [u8]>>,
 }
 
 #[derive(Debug, Default)]
@@ -70,12 +70,12 @@ pub struct Composes<'a> {
     // This tracks what CSS properties each class uses so that we can warn when
     // "composes" is used incorrectly to compose two classes from separate files
     // that declare the same CSS properties.
-    pub properties: HashMap<&'a str, Loc>,
+    pub properties: HashMap<&'a [u8], Loc>,
 }
 
 #[derive(Debug, Default)]
 pub struct ImportedComposesName<'a> {
-    pub alias: &'a str,
+    pub alias: &'a [u8],
     pub alias_loc: Loc,
     pub import_record_index: u32,
 }

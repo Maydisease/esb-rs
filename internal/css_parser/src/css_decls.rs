@@ -109,9 +109,9 @@ impl<'a> Parser<'a, '_> {
         mut rules: Vec<'a, Rule<'a>>,
         composes_context: Option<&ComposesContext>,
     ) -> Vec<'a, Rule<'a>> {
-        let mut margin = BoxTracker::new(DMargin, "margin", true);
-        let mut padding = BoxTracker::new(DPadding, "padding", false);
-        let mut inset = BoxTracker::new(DInset, "inset", true);
+        let mut margin = BoxTracker::new(DMargin, b"margin", true);
+        let mut padding = BoxTracker::new(DPadding, b"padding", false);
+        let mut inset = BoxTracker::new(DInset, b"inset", true);
         let mut border_radius = BorderRadiusTracker::default();
         let mut rewritten_rules: Vec<'a, Rule<'a>> = self.alloc.vec_with_capacity(rules.len());
         let mut did_warn_about_composes = false;
@@ -120,7 +120,7 @@ impl<'a> Parser<'a, '_> {
         // Don't automatically generate the "inset" property if it's not supported
         if self.options.unsupported_css_features.has(INSET_PROPERTY) {
             inset.key = DUnknown;
-            inset.key_text = "";
+            inset.key_text = b"";
         }
 
         // If this is a local class selector, track which CSS properties it declares.
@@ -139,7 +139,7 @@ impl<'a> Parser<'a, '_> {
         }
 
         // Only generate this map if it's needed
-        let declaration_keys: Option<HashSet<&'a str>> = if !self.options.css_prefix_data.is_empty()
+        let declaration_keys: Option<HashSet<&'a [u8]>> = if !self.options.css_prefix_data.is_empty()
             && rules
                 .iter()
                 .any(|r| matches!(&r.data, R::RDeclaration(d) if self.options.css_prefix_data.contains_key(&d.key)))
@@ -617,14 +617,14 @@ impl<'a> Parser<'a, '_> {
         prefix: &str,
         loc: Loc,
         decl_index: usize,
-        declaration_keys: &HashSet<&'a str>,
+        declaration_keys: &HashSet<&'a [u8]>,
     ) -> usize {
-        let (decl_key, decl_key_text, decl_key_range, decl_important, mut value) = {
+        let (decl_key, decl_key_text, decl_key_range, decl_important, mut value, prefixed_key) = {
             let R::RDeclaration(decl) = &rules[decl_index].data else { return decl_index };
-            let prefixed_key = format!("{prefix}{}", decl.key_text);
+            let prefixed_key = [prefix.as_bytes(), decl.key_text].concat();
 
             // Don't insert a prefixed declaration if there already is one
-            if declaration_keys.contains(prefixed_key.as_str()) {
+            if declaration_keys.contains(prefixed_key.as_slice()) {
                 // We found a previous declaration with a matching prefixed property.
                 // The value is ignored, which matches the behavior of "autoprefixer".
                 return decl_index;
@@ -671,10 +671,11 @@ impl<'a> Parser<'a, '_> {
                 decl.key_range,
                 decl.important,
                 clone_tokens_without_import_records(self.alloc, &decl.value),
+                prefixed_key,
             )
         };
 
-        let mut key_text: &'a str = self.alloc.str(&format!("{prefix}{decl_key_text}"));
+        let mut key_text: &'a [u8] = self.alloc.slice(&prefixed_key);
 
         // Additional special cases for how to transform the contents
         match decl_key {
@@ -794,7 +795,7 @@ impl<'a> Parser<'a, '_> {
             Rule {
                 loc,
                 data: R::RDeclaration(self.alloc.new_box(RDeclaration {
-                    key_text: "top",
+                    key_text: b"top",
                     key_range: decl.key_range,
                     key: DTop,
                     value: single(t0),
@@ -804,7 +805,7 @@ impl<'a> Parser<'a, '_> {
             Rule {
                 loc,
                 data: R::RDeclaration(self.alloc.new_box(RDeclaration {
-                    key_text: "right",
+                    key_text: b"right",
                     key_range: decl.key_range,
                     key: DRight,
                     value: single(t1),
@@ -814,7 +815,7 @@ impl<'a> Parser<'a, '_> {
             Rule {
                 loc,
                 data: R::RDeclaration(self.alloc.new_box(RDeclaration {
-                    key_text: "bottom",
+                    key_text: b"bottom",
                     key_range: decl.key_range,
                     key: DBottom,
                     value: single(t2),
@@ -824,7 +825,7 @@ impl<'a> Parser<'a, '_> {
             Rule {
                 loc,
                 data: R::RDeclaration(self.alloc.new_box(RDeclaration {
-                    key_text: "left",
+                    key_text: b"left",
                     key_range: decl.key_range,
                     key: DLeft,
                     value: single(t3),

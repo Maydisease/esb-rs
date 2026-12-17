@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	esast "github.com/evanw/esbuild/internal/ast"
 	"github.com/evanw/esbuild/internal/compat"
@@ -674,11 +673,6 @@ func extractCorpusFromGoTests(t *testing.T) []oracleCase {
 		if !ok {
 			return true
 		}
-		// Skip inputs with invalid UTF-8 inside non-comment/non-string identifiers if needed;
-		// we add dedicated invalid-UTF-8 cases below where Go & Rust match byte-for-byte.
-		if !utf8.ValidString(input) {
-			return true
-		}
 		// Mark color/gradient seam cases in the TSV instead of dropping them,
 		// while still testing the non-seam version if default options don't hit the seam.
 		if reachesSeam(input, loader, flags) && flags != 0 && !reachesSeam(input, config.LoaderCSS, 0) {
@@ -1074,6 +1068,34 @@ func generatedCases() []oracleCase {
 				continue
 			}
 			add(css, config.LoaderCSS, flags, "")
+		}
+	}
+
+	// Source bytes must survive identifier decoding, symbol lookup, lowering,
+	// and the sorted metadata tables. Some of these names look identical
+	// when decoded as runes but are different keys in Go.
+	for _, css := range []string{
+		".x\xff, .x\xfe, .x\ufffd, #x\xff, .\\78 \xff { --x\xff: var(--x\xfe); --x\xfe: 2 }",
+		":local(.x\xff) :global(.x\xff), :global(.x\xfe) :local(.x\xfe) { x\xff: y }",
+		".x\xed\xa0\x80 { composes: a\xff a\xfe; composes: b\xff from global; --p\xff: 0; --p\xfe: 1 }",
+		".a\xff { composes: ext\xfe from 'b\xff.css'; composes: u\x80 from url(f\xfe.css) }",
+		"@charset '\xe2\x82'; @layer pre\xff.inner\xfe; @import 'file\xff.css'; @layer post\xff { @layer sub\xfe; }",
+		"@import url(x\xff.css) layer(a\xfe); @import url('y\x80.css'); a { src: url(z\xff), url('q\xfe') }",
+		"@keyframes f\xff { from, 100% { opacity: 0 } } .a { animation: 1s f\xff; animation-name: 'f\xfe' }",
+		"@keyframes 'k\xfe' { s\xff { opacity: 1 } }",
+		"@container c\xff (width > 0px) { .a { container: c\xff / size; container-name: c\xff c\xfe } }",
+		"@counter-style s\xff { system: cyclic } .a { list-style: s\xff; list-style-type: s\xfe }",
+		"ns\xff|el\xfe#i\x80.c\xff[ns\x80|a\xfe='v\xff' i]:p\xff(x)::e\xfe { k\xff: f\xff(0) }",
+		"@media t\xff and (a\xfe: 1), (b\xff), (1px < w\xfe <= 2px), (z\xff >= 1), (y\xff > 2) { a { x: y } }",
+		"@a\xff x; @a\xfe y { b: 2 } @a\xe2\x82 z; .a\xff\\62\xfe { x: y }",
+		".a { composes: b from x\xff; }",
+		".a { composes: a\xff; composes: a\xff from; composes: a\xff from global; composes: a\xff from global extra }",
+		".x\xff[x=y i], .x\xfe[x=y ii], .x\xff[x=y] { k\xff: v }",
+		".a:nth-child(0n-000), .b:nth-child(0001n-1), .c:nth-child(-2n+01), .d:nth-child(n-\xff) { x: y }",
+	} {
+		for _, loader := range []config.Loader{config.LoaderCSS, config.LoaderGlobalCSS, config.LoaderLocalCSS} {
+			add(css, loader, 0, "")
+			add(css, loader, flagMinifySyntax|flagMinifyWhitespace|flagMinifyIdentifiers|flagCompatMediaRange, "")
 		}
 	}
 

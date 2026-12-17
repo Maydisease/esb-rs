@@ -5,7 +5,7 @@ use css_lexer::{TFunction, TIdent, TString, TSymbol, TURL};
 use go_std::{strings::to_lower, utf8::to_string_like_go};
 
 use crate::css_decls_font_family::is_css_wide_and_reserved_keyword;
-use crate::css_parser::{bytes_to_arena_str, Parser};
+use crate::css_parser::Parser;
 
 // list-style-image: <image> | none
 // <image>: <url> | <gradient>
@@ -105,7 +105,7 @@ impl<'a> Parser<'a, '_> {
 
             let t = &mut tokens[type_index];
             if t.kind == TIdent {
-                let name = bytes_to_arena_str(self.alloc, t.text);
+                let name = t.text;
                 t.kind = TSymbol;
                 t.payload_index = self.symbol_for_name(t.loc, name).r#ref.inner_index;
             }
@@ -116,7 +116,7 @@ impl<'a> Parser<'a, '_> {
         if t.kind == TIdent {
             let lower = to_lower(&to_string_like_go(t.text));
             if lower != "none" && !is_css_wide_and_reserved_keyword(&lower) && !is_predefined_counter_style(&lower) {
-                let name = bytes_to_arena_str(self.alloc, t.text);
+                let name = t.text;
                 t.kind = TSymbol;
                 t.payload_index = self.symbol_for_name(t.loc, name).r#ref.inner_index;
             }

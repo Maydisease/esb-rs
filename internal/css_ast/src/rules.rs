@@ -2,7 +2,7 @@
 
 use arena::{Box, Vec};
 use ast::LocRef;
-use go_std::strings::equal_fold;
+use go_std::{strings::equal_fold, utf8::to_string_like_go};
 use helpers::{hash_combine, hash_combine_string};
 use logger::{Loc, Range};
 
@@ -51,12 +51,12 @@ pub fn hash_rules(mut hash: u32, rules: &[Rule]) -> u32 {
 
 #[derive(Debug, Default)]
 pub struct RAtCharset<'a> {
-    pub encoding: &'a str,
+    pub encoding: &'a [u8],
 }
 
 #[derive(Debug, Default)]
 pub struct RAtKeyframes<'a> {
-    pub at_token: &'a str,
+    pub at_token: &'a [u8],
     pub name: LocRef,
     pub blocks: Vec<'a, KeyframeBlock<'a>>,
     pub close_brace_loc: Loc,
@@ -64,7 +64,7 @@ pub struct RAtKeyframes<'a> {
 
 #[derive(Debug, Default)]
 pub struct KeyframeBlock<'a> {
-    pub selectors: Vec<'a, &'a str>,
+    pub selectors: Vec<'a, &'a [u8]>,
     pub rules: Vec<'a, Rule<'a>>,
     pub loc: Loc,
     pub close_brace_loc: Loc,
@@ -72,7 +72,7 @@ pub struct KeyframeBlock<'a> {
 
 #[derive(Debug, Default)]
 pub struct RKnownAt<'a> {
-    pub at_token: &'a str,
+    pub at_token: &'a [u8],
     pub prelude: Vec<'a, Token<'a>>,
     // Note: nil prints a semicolon, an empty list prints an empty block.
     pub rules: Option<Vec<'a, Rule<'a>>>,
@@ -81,7 +81,7 @@ pub struct RKnownAt<'a> {
 
 #[derive(Debug, Default)]
 pub struct RUnknownAt<'a> {
-    pub at_token: &'a str,
+    pub at_token: &'a [u8],
     pub prelude: Vec<'a, Token<'a>>,
     pub block: Vec<'a, Token<'a>>,
 }
@@ -95,7 +95,7 @@ pub struct RQualified<'a> {
 
 #[derive(Debug, Default)]
 pub struct RDeclaration<'a> {
-    pub key_text: &'a str,
+    pub key_text: &'a [u8],
     pub value: Vec<'a, Token<'a>>,
     pub key_range: Range,
     pub key: D, // Compare using this instead of "Key" for speed
@@ -114,7 +114,7 @@ pub struct RComment<'a> {
 
 #[derive(Debug, Default)]
 pub struct RAtLayer<'a> {
-    pub names: Vec<'a, Vec<'a, &'a str>>,
+    pub names: Vec<'a, Vec<'a, &'a [u8]>>,
     // Note: Preserve the same nil vs. empty distinction as RKnownAt.
     pub rules: Option<Vec<'a, Rule<'a>>>,
     pub close_brace_loc: Loc,
@@ -166,7 +166,7 @@ impl R<'_> {
             }
             (R::RAtCharset(a), R::RAtCharset(b)) => a.encoding == b.encoding,
             (R::RAtKeyframes(a), R::RAtKeyframes(b)) => {
-                equal_fold(a.at_token, b.at_token)
+                equal_fold(&to_string_like_go(a.at_token), &to_string_like_go(b.at_token))
                     && CrossFileEqualityCheck::refs_are_equivalent(check, a.name.r#ref, b.name.r#ref)
                     && a.blocks.len() == b.blocks.len()
                     && a.blocks
@@ -175,7 +175,7 @@ impl R<'_> {
                         .all(|(a, b)| *a.selectors == *b.selectors && rules_equal(&a.rules, &b.rules, check))
             }
             (R::RKnownAt(a), R::RKnownAt(b)) => {
-                equal_fold(a.at_token, b.at_token)
+                equal_fold(&to_string_like_go(a.at_token), &to_string_like_go(b.at_token))
                     && tokens_equal(&a.prelude, &b.prelude, check)
                     && rules_equal(
                         a.rules.as_deref().unwrap_or_default(),
@@ -184,7 +184,7 @@ impl R<'_> {
                     )
             }
             (R::RUnknownAt(a), R::RUnknownAt(b)) => {
-                equal_fold(a.at_token, b.at_token)
+                equal_fold(&to_string_like_go(a.at_token), &to_string_like_go(b.at_token))
                     && tokens_equal(&a.prelude, &b.prelude, check)
                     && tokens_equal(&a.block, &b.block, check)
             }

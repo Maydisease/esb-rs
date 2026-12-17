@@ -31,6 +31,7 @@ use css_lexer::{
 use go_std::{
     strconv,
     strings::{equal_fold, to_lower},
+    utf8::to_string_like_go,
 };
 use logger::{
     make_line_column_tracker, LineColumnTracker, Loc, Log, Msg, MsgData, Path, Range, Source, Warning,
@@ -56,14 +57,14 @@ pub(crate) struct Parser<'a, 's> {
     pub(crate) symbols: StdVec<Symbol<'a>>,
     pub(crate) composes: HashMap<Ref, Composes<'a>>,
     pub(crate) local_symbols: StdVec<LocRef>,
-    pub(crate) local_scope: HashMap<&'a str, LocRef>,
-    pub(crate) global_scope: HashMap<&'a str, LocRef>,
+    pub(crate) local_scope: HashMap<&'a [u8], LocRef>,
+    pub(crate) global_scope: HashMap<&'a [u8], LocRef>,
     pub(crate) nesting_warnings: HashSet<Loc>,
     pub(crate) tracker: LineColumnTracker,
     pub(crate) enclosing_at_media: StdVec<Vec<'a, MediaQuery<'a>>>,
-    pub(crate) layers_pre_import: StdVec<StdVec<&'a str>>,
-    pub(crate) layers_post_import: StdVec<StdVec<&'a str>>,
-    pub(crate) enclosing_layer: StdVec<&'a str>,
+    pub(crate) layers_pre_import: StdVec<StdVec<&'a [u8]>>,
+    pub(crate) layers_post_import: StdVec<StdVec<&'a [u8]>>,
+    pub(crate) enclosing_layer: StdVec<&'a [u8]>,
     pub(crate) anon_layer_count: usize,
     pub(crate) index: usize,
     pub(crate) legal_comment_index: usize,
@@ -176,15 +177,6 @@ pub fn parse<'a>(alloc: Alloc<'a>, log: &Log, source: &Source, options: Options)
     }
 }
 
-pub(crate) fn bytes_to_arena_str<'a>(alloc: Alloc<'a>, bytes: &'a [u8]) -> &'a str {
-    // Note: Names and identifiers are valid UTF-8 in css_ast; invalid bytes
-    // are replaced with U+FFFD (see AGENTS.md).
-    match std::str::from_utf8(bytes) {
-        Ok(s) => s,
-        Err(_) => alloc.str(&String::from_utf8_lossy(bytes)),
-    }
-}
-
 fn decoded_token_bytes<'a>(alloc: Alloc<'a>, token: css_lexer::Token, contents: &'a [u8]) -> &'a [u8] {
     match token.decoded_text(contents) {
         Cow::Borrowed(slice) => slice,
@@ -260,10 +252,6 @@ impl<'a> Parser<'a, '_> {
 
     pub(crate) fn decoded_bytes(&self) -> &'a [u8] {
         decoded_token_bytes(self.alloc, self.current(), self.contents)
-    }
-
-    pub(crate) fn decoded_str(&self) -> &'a str {
-        bytes_to_arena_str(self.alloc, self.decoded_bytes())
     }
 
     pub(crate) fn peek(&self, kind: T) -> bool {
@@ -355,7 +343,7 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
-    pub(crate) fn symbol_for_name(&mut self, loc: Loc, name: &'a str) -> LocRef {
+    pub(crate) fn symbol_for_name(&mut self, loc: Loc, name: &'a [u8]) -> LocRef {
         let (kind, scope) = if self.make_local_symbols {
             (SymbolLocalCSS, &mut self.local_scope)
         } else {
@@ -369,7 +357,7 @@ impl<'a> Parser<'a, '_> {
                     loc,
                     r#ref: Ref { source_index: self.source.index, inner_index: self.symbols.len() as u32 },
                 };
-                let symbol = Symbol { kind, original_name: name.as_bytes(), ..Default::default() };
+                let symbol = Symbol { kind, original_name: name, ..Default::default() };
                 symbol.set_link(INVALID_REF);
                 self.symbols.push(symbol);
                 scope.insert(name, entry);
@@ -384,7 +372,7 @@ impl<'a> Parser<'a, '_> {
         entry
     }
 
-    fn record_at_layer_rule(&mut self, layers: &[Vec<'a, &'a str>]) {
+    fn record_at_layer_rule(&mut self, layers: &[Vec<'a, &'a [u8]>]) {
         if self.anon_layer_count > 0 {
             return;
         }
@@ -824,7 +812,7 @@ impl<'a> Parser<'a, '_> {
             }
 
             TFunction => {
-                if equal_fold(self.decoded_str(), "url") {
+                if equal_fold(&to_string_like_go(self.decoded_bytes()), "url") {
                     let matching_loc = Loc { start: self.current().range.end() - 1 };
                     let mut i = self.index + 1;
 
@@ -871,9 +859,9 @@ impl<'a> Parser<'a, '_> {
 
     fn parse_at_rule(&mut self, context: AtRuleContext) -> Rule<'a> {
         // Parse the name
-        let at_token = self.decoded_str();
+        let at_token = self.decoded_bytes();
         let at_range = self.current().range;
-        let lower_at_token = to_lower(at_token);
+        let lower_at_token = to_lower(&to_string_like_go(at_token));
         let mut kind = special_at_rule(&lower_at_token);
         self.advance();
 
@@ -911,10 +899,9 @@ impl<'a> Parser<'a, '_> {
                         kind = AtRuleKind::Empty;
                         self.expect(TWhitespace);
                         if self.peek(TString) {
-                            let raw_encoding = self.decoded_bytes();
-                            let encoding = bytes_to_arena_str(self.alloc, raw_encoding);
+                            let encoding = self.decoded_bytes();
                             let range = self.current().range;
-                            if !equal_fold(encoding, "UTF-8") {
+                            if !equal_fold(&to_string_like_go(encoding), "UTF-8") {
                                 self.log.add_id(
                                     MSG_ID_CSS_UNSUPPORTED_AT_CHARSET,
                                     Warning,
@@ -922,7 +909,7 @@ impl<'a> Parser<'a, '_> {
                                     range,
                                     format!(
                                         "\"UTF-8\" will be used instead of unsupported charset {}",
-                                        strconv::quote(raw_encoding)
+                                        strconv::quote(encoding)
                                     ),
                                 );
                             }
@@ -972,7 +959,9 @@ impl<'a> Parser<'a, '_> {
 
                             // Parse the optional "layer()"
                             self.eat(TWhitespace);
-                            if (self.peek(TIdent) || self.peek(TFunction)) && equal_fold(self.decoded_str(), "layer") {
+                            if (self.peek(TIdent) || self.peek(TFunction))
+                                && equal_fold(&to_string_like_go(self.decoded_bytes()), "layer")
+                            {
                                 self.parse_component_value();
                                 conditions.layers = self.convert_tokens(import_conditions_start..self.index);
                                 import_conditions_start = self.index;
@@ -985,7 +974,8 @@ impl<'a> Parser<'a, '_> {
 
                             // Parse the optional "supports()"
                             self.eat(TWhitespace);
-                            if self.peek(TFunction) && equal_fold(self.decoded_str(), "supports") {
+                            if self.peek(TFunction) && equal_fold(&to_string_like_go(self.decoded_bytes()), "supports")
+                            {
                                 self.parse_component_value();
                                 conditions.supports = self.convert_tokens(import_conditions_start..self.index);
 
@@ -1044,10 +1034,9 @@ impl<'a> Parser<'a, '_> {
                     let name;
 
                     if self.peek(TIdent) {
-                        let raw_name = self.decoded_bytes();
-                        name = bytes_to_arena_str(self.alloc, raw_name);
+                        name = self.decoded_bytes();
                         if is_invalid_animation_name(name) {
-                            let quoted = strconv::quote(raw_name);
+                            let quoted = strconv::quote(name);
                             let mut data = self.tracker.msg_data(
                                 self.current().range,
                                 format!("Cannot use {quoted} as a name for \"@keyframes\" without quotes"),
@@ -1076,7 +1065,7 @@ impl<'a> Parser<'a, '_> {
                         // Firefox and Safari but Chrome has strangely decided to deliberately not
                         // support this. We always turn all string names into identifiers to avoid
                         // them silently breaking in Chrome.
-                        name = self.decoded_str();
+                        name = self.decoded_bytes();
                         self.advance();
                         if !self.make_local_symbols && is_invalid_animation_name(name) {
                             break 'abort_rule_parser;
@@ -1169,17 +1158,18 @@ impl<'a> Parser<'a, '_> {
                                                 if first_selector_loc.start == 0 {
                                                     first_selector_loc = self.current().range.loc;
                                                 }
-                                                let mut text = self.decoded_str();
+                                                let mut text = self.decoded_bytes();
                                                 if t.kind == TIdent {
-                                                    if equal_fold(text, "from") {
+                                                    let keyword = &to_string_like_go(text);
+                                                    if equal_fold(keyword, "from") {
                                                         if self.options.minify_syntax {
-                                                            text = "0%"; // "0%" is equivalent to but shorter than "from"
+                                                            text = b"0%"; // "0%" is equivalent to but shorter than "from"
                                                         }
-                                                    } else if !equal_fold(text, "to") {
+                                                    } else if !equal_fold(keyword, "to") {
                                                         self.expect(TPercentage);
                                                     }
-                                                } else if self.options.minify_syntax && text == "100%" {
-                                                    text = "to"; // "to" is equivalent to but shorter than "100%"
+                                                } else if self.options.minify_syntax && text == b"100%" {
+                                                    text = b"to"; // "to" is equivalent to but shorter than "100%"
                                                 }
                                                 selectors.push(self.alloc, text);
                                                 self.advance();
@@ -1398,7 +1388,7 @@ impl<'a> Parser<'a, '_> {
 
                     // Parse the end limit
                     let mut end = self.alloc.new_vec();
-                    if equal_fold(self.decoded_str(), "to") && self.eat(TIdent) {
+                    if equal_fold(&to_string_like_go(self.decoded_bytes()), "to") && self.eat(TIdent) {
                         self.eat(TWhitespace);
                         if !self.expect(TOpenParen) {
                             break 'abort_rule_parser;
@@ -1547,7 +1537,7 @@ impl<'a> Parser<'a, '_> {
                 // Handle local names for "@counter-style"
                 if prelude.len() == 1 && lower_at_token == "counter-style" && prelude[0].kind == TIdent {
                     let loc = prelude[0].loc;
-                    let name = bytes_to_arena_str(self.alloc, prelude[0].text);
+                    let name = prelude[0].text;
                     prelude[0].kind = TSymbol;
                     prelude[0].payload_index = self.symbol_for_name(loc, name).r#ref.inner_index;
                 }
@@ -1585,8 +1575,8 @@ impl<'a> Parser<'a, '_> {
 
                 // Handle local names for "@container"
                 if !prelude.is_empty() && lower_at_token == "container" && prelude[0].kind == TIdent {
-                    let name = bytes_to_arena_str(self.alloc, prelude[0].text);
-                    if !equal_fold(name, "not") {
+                    let name = prelude[0].text;
+                    if !equal_fold(&to_string_like_go(name), "not") {
                         let loc = prelude[0].loc;
                         prelude[0].kind = TSymbol;
                         prelude[0].payload_index = self.symbol_for_name(loc, name).r#ref.inner_index;
@@ -1645,19 +1635,19 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
-    fn expect_valid_layer_name_ident(&mut self) -> Option<&'a str> {
+    fn expect_valid_layer_name_ident(&mut self) -> Option<&'a [u8]> {
         let r = self.current().range;
-        let text = self.decoded_str();
+        let text = self.decoded_bytes();
         if !self.expect(TIdent) {
             return None;
         }
-        if matches!(text, "initial" | "inherit" | "unset") {
+        if matches!(text, b"initial" | b"inherit" | b"unset") {
             self.log.add_id(
                 MSG_ID_CSS_INVALID_AT_LAYER,
                 Warning,
                 Some(&mut self.tracker),
                 r,
-                format!("{} cannot be used as a layer name", strconv::quote_str(text)),
+                format!("{} cannot be used as a layer name", strconv::quote(text)),
             );
             self.prev_error = r.loc;
             return None;
@@ -1852,7 +1842,7 @@ impl<'a> Parser<'a, '_> {
                 TFunction => {
                     let original_start = idx;
                     let mut nested_opts = opts;
-                    let fn_name = bytes_to_arena_str(self.alloc, token.text);
+                    let fn_name = &to_string_like_go(token.text);
                     if equal_fold(fn_name, "var") {
                         // CSS variables require verbatim whitespace for correctness
                         nested_opts.verbatim_whitespace = true;
@@ -1870,7 +1860,7 @@ impl<'a> Parser<'a, '_> {
                     }
 
                     // Treat a URL function call with a string just like a URL token
-                    let is_url_string = equal_fold(bytes_to_arena_str(self.alloc, token.text), "url")
+                    let is_url_string = equal_fold(&to_string_like_go(token.text), "url")
                         && token.children.as_ref().is_some_and(|c| c.len() == 1 && c[0].kind == TString);
                     if is_url_string {
                         let url_text = token.children.as_ref().unwrap()[0].text;
@@ -2261,10 +2251,9 @@ impl<'a> Parser<'a, '_> {
         }
 
         let key_token = self.tokens[key_start];
-        let raw_key_bytes = decoded_token_bytes(self.alloc, key_token, self.contents);
-        let key_text = bytes_to_arena_str(self.alloc, raw_key_bytes);
+        let key_text = decoded_token_bytes(self.alloc, key_token, self.contents);
         let mut value_end = self.index;
-        let verbatim_whitespace = key_text.starts_with("--");
+        let verbatim_whitespace = key_text.starts_with(b"--");
 
         // Remove trailing "!important"
         let mut important = false;
@@ -2275,10 +2264,11 @@ impl<'a> Parser<'a, '_> {
         if i >= 0
             && self.tokens[value_start + i as usize].kind == TIdent
             && equal_fold(
-                bytes_to_arena_str(
+                &to_string_like_go(decoded_token_bytes(
                     self.alloc,
-                    decoded_token_bytes(self.alloc, self.tokens[value_start + i as usize], self.contents),
-                ),
+                    self.tokens[value_start + i as usize],
+                    self.contents,
+                )),
                 "important",
             )
         {
@@ -2313,16 +2303,15 @@ impl<'a> Parser<'a, '_> {
             }
         }
 
-        let lower_key_text = to_lower(key_text);
+        let lower_key_text = to_lower(&to_string_like_go(key_text));
         let key = known_declaration(&lower_key_text).unwrap_or(DUnknown);
 
         // Attempt to point out trivial typos
         if key == DUnknown {
             if let Some(corrected) = maybe_correct_declaration_typo(&lower_key_text) {
-                let mut data = self.tracker.msg_data(
-                    key_token.range,
-                    format!("{} is not a known CSS property", strconv::quote(raw_key_bytes)),
-                );
+                let mut data = self
+                    .tracker
+                    .msg_data(key_token.range, format!("{} is not a known CSS property", strconv::quote(key_text)));
                 if let Some(loc) = &mut data.location {
                     loc.suggestion = corrected.to_string();
                 }
@@ -2500,36 +2489,36 @@ fn special_at_rule(lower_at_token: &str) -> AtRuleKind {
     }
 }
 
-fn at_known_rule_can_be_removed_if_empty(at_token: &str) -> bool {
+fn at_known_rule_can_be_removed_if_empty(at_token: &[u8]) -> bool {
     matches!(
         at_token,
-        "media"
-            | "supports"
-            | "font-face"
-            | "page"
+        b"media"
+            | b"supports"
+            | b"font-face"
+            | b"page"
             // https://www.w3.org/TR/css-page-3/#syntax-page-selector
-            | "bottom-center"
-            | "bottom-left-corner"
-            | "bottom-left"
-            | "bottom-right-corner"
-            | "bottom-right"
-            | "left-bottom"
-            | "left-middle"
-            | "left-top"
-            | "right-bottom"
-            | "right-middle"
-            | "right-top"
-            | "top-center"
-            | "top-left-corner"
-            | "top-left"
-            | "top-right-corner"
-            | "top-right"
+            | b"bottom-center"
+            | b"bottom-left-corner"
+            | b"bottom-left"
+            | b"bottom-right-corner"
+            | b"bottom-right"
+            | b"left-bottom"
+            | b"left-middle"
+            | b"left-top"
+            | b"right-bottom"
+            | b"right-middle"
+            | b"right-top"
+            | b"top-center"
+            | b"top-left-corner"
+            | b"top-left"
+            | b"top-right-corner"
+            | b"top-right"
             // https://drafts.csswg.org/css-cascade-6/#scoped-styles
-            | "scope"
+            | b"scope"
             // https://drafts.csswg.org/css-fonts-4/#font-palette-values
-            | "font-palette-values"
+            | b"font-palette-values"
             // https://drafts.csswg.org/css-contain-3/#container-rule
-            | "container"
+            | b"container"
     )
 }
 
@@ -2712,87 +2701,87 @@ fn all_selectors_are_dead(selectors: &[ComplexSelector<'_>]) -> bool {
 }
 
 // Reference: https://developer.mozilla.org/en-US/docs/Web/HTML/Element
-fn is_non_deprecated_element_supported_by_ie7(name: &str) -> bool {
+fn is_non_deprecated_element_supported_by_ie7(name: &[u8]) -> bool {
     matches!(
         name,
-        "a" | "abbr"
-            | "address"
-            | "area"
-            | "b"
-            | "base"
-            | "blockquote"
-            | "body"
-            | "br"
-            | "button"
-            | "caption"
-            | "cite"
-            | "code"
-            | "col"
-            | "colgroup"
-            | "dd"
-            | "del"
-            | "dfn"
-            | "div"
-            | "dl"
-            | "dt"
-            | "em"
-            | "embed"
-            | "fieldset"
-            | "form"
-            | "h1"
-            | "h2"
-            | "h3"
-            | "h4"
-            | "h5"
-            | "h6"
-            | "head"
-            | "hr"
-            | "html"
-            | "i"
-            | "iframe"
-            | "img"
-            | "input"
-            | "ins"
-            | "kbd"
-            | "label"
-            | "legend"
-            | "li"
-            | "link"
-            | "map"
-            | "menu"
-            | "meta"
-            | "noscript"
-            | "object"
-            | "ol"
-            | "optgroup"
-            | "option"
-            | "p"
-            | "param"
-            | "pre"
-            | "q"
-            | "ruby"
-            | "s"
-            | "samp"
-            | "script"
-            | "select"
-            | "small"
-            | "span"
-            | "strong"
-            | "style"
-            | "sub"
-            | "sup"
-            | "table"
-            | "tbody"
-            | "td"
-            | "textarea"
-            | "tfoot"
-            | "th"
-            | "thead"
-            | "title"
-            | "tr"
-            | "u"
-            | "ul"
-            | "var"
+        b"a" | b"abbr"
+            | b"address"
+            | b"area"
+            | b"b"
+            | b"base"
+            | b"blockquote"
+            | b"body"
+            | b"br"
+            | b"button"
+            | b"caption"
+            | b"cite"
+            | b"code"
+            | b"col"
+            | b"colgroup"
+            | b"dd"
+            | b"del"
+            | b"dfn"
+            | b"div"
+            | b"dl"
+            | b"dt"
+            | b"em"
+            | b"embed"
+            | b"fieldset"
+            | b"form"
+            | b"h1"
+            | b"h2"
+            | b"h3"
+            | b"h4"
+            | b"h5"
+            | b"h6"
+            | b"head"
+            | b"hr"
+            | b"html"
+            | b"i"
+            | b"iframe"
+            | b"img"
+            | b"input"
+            | b"ins"
+            | b"kbd"
+            | b"label"
+            | b"legend"
+            | b"li"
+            | b"link"
+            | b"map"
+            | b"menu"
+            | b"meta"
+            | b"noscript"
+            | b"object"
+            | b"ol"
+            | b"optgroup"
+            | b"option"
+            | b"p"
+            | b"param"
+            | b"pre"
+            | b"q"
+            | b"ruby"
+            | b"s"
+            | b"samp"
+            | b"script"
+            | b"select"
+            | b"small"
+            | b"span"
+            | b"strong"
+            | b"style"
+            | b"sub"
+            | b"sup"
+            | b"table"
+            | b"tbody"
+            | b"td"
+            | b"textarea"
+            | b"tfoot"
+            | b"th"
+            | b"thead"
+            | b"title"
+            | b"tr"
+            | b"u"
+            | b"ul"
+            | b"var"
     )
 }
 
@@ -2861,7 +2850,7 @@ fn is_safe_selectors(complex_selectors: &[ComplexSelector<'_>]) -> bool {
                         // Reference: https://developer.mozilla.org/en-US/docs/Web/CSS/Pseudo-classes
                         if s.args.is_none()
                             && !s.is_element
-                            && matches!(s.name, "active" | "first-child" | "hover" | "link" | "visited")
+                            && matches!(s.name, b"active" | b"first-child" | b"hover" | b"link" | b"visited")
                         {
                             continue;
                         }
