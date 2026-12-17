@@ -1,19 +1,31 @@
+use go_std::math;
+
 /// This wraps float64 math operations. Why does this exist? The Go compiler
 /// contains some optimizations to take advantage of "fused multiply and add"
 /// (FMA) instructions on certain processors. These instructions lead to
 /// different output on those processors, which means esbuild's output is no
-/// longer deterministic across all platforms. So the Go code forces all
-/// floating-point math through this wrapper type.
+/// longer deterministic across all platforms. From the Go specification itself
+/// (https://go.dev/ref/spec#Floating_point_operators):
 ///
-/// Rust never fuses floating-point operations on its own, so the wrapper
-/// isn't needed for that here. It's kept so that code using it ports over
-/// unchanged.
+/// An implementation may combine multiple floating-point operations into a
+/// single fused operation, possibly across statements, and produce a result
+/// that differs from the value obtained by executing and rounding the
+/// instructions individually. An explicit floating-point type conversion
+/// rounds to the precision of the target type, preventing fusion that would
+/// discard that rounding.
 ///
-/// TODO: "sin", "cos", "log2", "cbrt", "pow", and "atan2" currently call the
-/// platform's math library. Go implements these in pure Go on the platforms
-/// esbuild ships for, and the results can differ in the last bit. They need
-/// to be replaced with ports of Go's implementations (in "go_std") before the
-/// CSS color code that depends on them can match Go's output exactly.
+/// For instance, some architectures provide a "fused multiply and add" (FMA)
+/// instruction that computes x*y + z without rounding the intermediate result
+/// x*y.
+///
+/// Therefore we need to add explicit type conversions such as "float64(x)" to
+/// prevent optimizations that break correctness. Rather than adding them on a
+/// case-by-case basis as real correctness issues are discovered, we instead
+/// preemptively force them to be added everywhere by using this wrapper type
+/// for all floating-point math.
+///
+/// Note: Rust doesn't fuse these operations implicitly. The math functions
+/// themselves use Go's arm64 rounding, including its explicit fused steps.
 #[derive(Clone, Copy, PartialEq, PartialOrd, Default, Debug)]
 pub struct F64 {
     value: f64,
@@ -22,48 +34,6 @@ pub struct F64 {
 #[inline]
 pub fn new_f64(a: f64) -> F64 {
     F64 { value: a }
-}
-
-// Go's "math.Min", which differs from "f64::min" for NaN and negative zero
-fn go_min(x: f64, y: f64) -> f64 {
-    if x == f64::NEG_INFINITY || y == f64::NEG_INFINITY {
-        return f64::NEG_INFINITY;
-    }
-    if x.is_nan() || y.is_nan() {
-        return f64::NAN;
-    }
-    if x == 0.0 && x == y {
-        if x.is_sign_negative() {
-            return x;
-        }
-        return y;
-    }
-    if x < y {
-        x
-    } else {
-        y
-    }
-}
-
-// Go's "math.Max", which differs from "f64::max" for NaN and negative zero
-fn go_max(x: f64, y: f64) -> f64 {
-    if x == f64::INFINITY || y == f64::INFINITY {
-        return f64::INFINITY;
-    }
-    if x.is_nan() || y.is_nan() {
-        return f64::NAN;
-    }
-    if x == 0.0 && x == y {
-        if x.is_sign_negative() {
-            return y;
-        }
-        return x;
-    }
-    if x > y {
-        x
-    } else {
-        y
-    }
 }
 
 impl F64 {
@@ -89,30 +59,30 @@ impl F64 {
     }
 
     pub fn sin(self) -> F64 {
-        new_f64(self.value.sin())
+        new_f64(math::sin(self.value))
     }
 
     pub fn cos(self) -> F64 {
-        new_f64(self.value.cos())
+        new_f64(math::cos(self.value))
     }
 
     pub fn log2(self) -> F64 {
-        new_f64(self.value.log2())
+        new_f64(math::log2(self.value))
     }
 
     #[inline]
     pub fn round(self) -> F64 {
-        new_f64(self.value.round())
+        new_f64(math::round(self.value))
     }
 
     #[inline]
     pub fn floor(self) -> F64 {
-        new_f64(self.value.floor())
+        new_f64(math::floor(self.value))
     }
 
     #[inline]
     pub fn ceil(self) -> F64 {
-        new_f64(self.value.ceil())
+        new_f64(math::ceil(self.value))
     }
 
     #[inline]
@@ -127,11 +97,11 @@ impl F64 {
 
     #[inline]
     pub fn sqrt(self) -> F64 {
-        new_f64(self.value.sqrt())
+        new_f64(math::sqrt(self.value))
     }
 
     pub fn cbrt(self) -> F64 {
-        new_f64(self.value.cbrt())
+        new_f64(math::cbrt(self.value))
     }
 
     #[inline]
@@ -179,15 +149,15 @@ impl F64 {
     }
 
     pub fn pow(self, b: F64) -> F64 {
-        new_f64(self.value.powf(b.value))
+        new_f64(math::pow(self.value, b.value))
     }
 
     pub fn pow_const(self, b: f64) -> F64 {
-        new_f64(self.value.powf(b))
+        new_f64(math::pow(self.value, b))
     }
 
     pub fn atan2(self, b: F64) -> F64 {
-        new_f64(self.value.atan2(b.value))
+        new_f64(math::atan2(self.value, b.value))
     }
 
     #[inline]
@@ -197,19 +167,19 @@ impl F64 {
 }
 
 pub fn min2(a: F64, b: F64) -> F64 {
-    new_f64(go_min(a.value, b.value))
+    new_f64(math::min(a.value, b.value))
 }
 
 pub fn max2(a: F64, b: F64) -> F64 {
-    new_f64(go_max(a.value, b.value))
+    new_f64(math::max(a.value, b.value))
 }
 
 pub fn min3(a: F64, b: F64, c: F64) -> F64 {
-    new_f64(go_min(go_min(a.value, b.value), c.value))
+    new_f64(math::min(math::min(a.value, b.value), c.value))
 }
 
 pub fn max3(a: F64, b: F64, c: F64) -> F64 {
-    new_f64(go_max(go_max(a.value, b.value), c.value))
+    new_f64(math::max(math::max(a.value, b.value), c.value))
 }
 
 pub fn lerp(a: F64, b: F64, t: F64) -> F64 {

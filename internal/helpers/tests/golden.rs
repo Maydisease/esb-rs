@@ -25,7 +25,8 @@ fn float(text: &str) -> helpers::F64 {
     helpers::new_f64(f64::from_bits(u64::from_str_radix(text, 16).unwrap()))
 }
 
-// NaN payloads aren't significant, so normalize them before comparing
+// The original arithmetic chains compare NaNs by class. The math oracle
+// below compares every bit, including NaN signs and payloads.
 fn bits(value: helpers::F64) -> String {
     if value.is_nan() {
         return "nan".to_string();
@@ -182,6 +183,8 @@ fn matches_go() {
                 }
             }
 
+            "floatblock" => check_float_block(&f),
+
             "float" => {
                 let (x, y, z) = (float(f[1]), float(f[2]), float(f[3]));
                 let actual = [
@@ -271,6 +274,7 @@ fn matches_go() {
         ("mime", 12),
         ("typo", 21),
         ("float", 600),
+        ("floatblock", 321),
         ("quotedlist", 100),
         ("joiner", 200),
         ("bitset", 100),
@@ -358,4 +362,98 @@ fn timer_logs_nested_timings() {
     assert!(msgs[0].notes[0].text.starts_with("outer: "), "{:?}", msgs[0].notes[0].text);
     assert!(msgs[0].notes[1].text.starts_with("  inner: "), "{:?}", msgs[0].notes[1].text);
     assert!(msgs[0].notes.iter().all(|note| note.text.ends_with("ms") && note.disable_maximum_width));
+}
+
+// ORACLE_TRANSCRIPT=N prints the raw bits for the same block as
+// ORACLE_TRANSCRIPT=N tools/run_oracle.sh helpers.
+fn check_float_block(fields: &[&str]) {
+    let id = fields[1];
+    let trace = std::env::var("ORACLE_TRANSCRIPT").is_ok_and(|v| v == id);
+    let mut h = 14695981039346656037_u64;
+    let mut record = |x: helpers::F64, y: helpers::F64, z: helpers::F64| {
+        let row = [
+            x,
+            y,
+            z,
+            x.sin(),
+            x.cos(),
+            x.log2(),
+            x.cbrt(),
+            x.pow(y),
+            x.pow_const(y.value()),
+            x.atan2(y),
+            x.round(),
+            x.floor(),
+            x.ceil(),
+            x.sqrt(),
+            x.abs(),
+            x.neg(),
+            x.with_sign_from(y),
+            helpers::min2(x, y),
+            helpers::max2(x, y),
+            helpers::min3(x, y, z),
+            helpers::max3(x, y, z),
+        ];
+        let mut hash = |f: helpers::F64| {
+            if trace {
+                eprint!("{:016x} ", f.value().to_bits());
+            }
+            for byte in f.value().to_le_bytes() {
+                h = (h ^ u64::from(byte)).wrapping_mul(1099511628211);
+            }
+        };
+        for f in row {
+            hash(f);
+        }
+        if id != "1" && !x.is_nan() && !y.is_nan() && !z.is_nan() {
+            for f in [
+                x.add(y),
+                x.sub(y),
+                x.mul(y),
+                x.div(y),
+                x.add_const(y.value()),
+                x.sub_const(y.value()),
+                x.mul_const(y.value()),
+                x.div_const(y.value()),
+                x.squared(),
+                x.cubed(),
+                helpers::lerp(x, y, z),
+            ] {
+                hash(f);
+            }
+        }
+        if trace {
+            eprintln!();
+        }
+    };
+    match fields[3] {
+        "grid" => {
+            let edge: Vec<_> = fields[4..].iter().map(|s| float(s)).collect();
+            for &a in &edge {
+                for (&b, &c) in edge.iter().zip(edge.iter().rev()) {
+                    record(a, b, c);
+                }
+            }
+        }
+        "random" => {
+            let mut state = u64::from_str_radix(fields[4], 16).unwrap();
+            let mut next = || {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state
+            };
+            for i in 0..1024 {
+                let (a, b, c) = (next(), next(), next());
+                let (a, b, c) = if i % 5 == 0 {
+                    ((a % 36001) as f64 / 100.0, b as i64 as f64 / (1_u64 << 60) as f64, (c % 256) as f64 / 255.0)
+                } else {
+                    (f64::from_bits(a), f64::from_bits(b), f64::from_bits(c))
+                };
+                record(helpers::new_f64(a), helpers::new_f64(b), helpers::new_f64(c));
+            }
+        }
+        kind => panic!("unknown float block {kind}"),
+    }
+    assert_eq!(h, u64::from_str_radix(fields[2], 16).unwrap(), "float block {id}, rerun with ORACLE_TRANSCRIPT={id}");
 }

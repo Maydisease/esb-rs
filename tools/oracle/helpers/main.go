@@ -200,6 +200,8 @@ func main() {
 			b(x.IsNaN()))
 	}
 
+	floatBlocks()
+
 	for i := 0; i < 100; i++ {
 		var items []string
 		fields := []string{"quotedlist"}
