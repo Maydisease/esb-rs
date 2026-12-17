@@ -1,0 +1,215 @@
+id	js_ast_helpers.rs line	original	replacement	before	caught by	first golden line
+1	110	e.value == 0.0	e.value == -1.0	caught	helpers_golden::matches_go	7066
+2	110	e.value == 0.0	e.value == 1.0	caught	helpers_golden::matches_go	7050
+3	113	check_equality_big_int(e.value, "0")	check_equality_big_int(e.value, "-1")	caught	helpers_golden::matches_go	10610
+4	113	check_equality_big_int(e.value, "0")	check_equality_big_int(e.value, "1")	caught	helpers_golden::matches_go	8706
+5	118	e.value.is_empty()	e.value.len() <= 1	caught	helpers_golden::matches_go	7258
+6	118	e.value.is_empty()	!e.value.is_empty()	caught	helpers_golden::matches_go	7162
+7	542	i + 1 == count	i + 0 == count	caught	js_ast_test::convert_binding_to_expr_test,removal_golden::binding_walk_and_conversion_match_go	-
+8	542	i + 1 == count	i + 2 == count	caught	js_ast_test::convert_binding_to_expr_test,removal_golden::binding_walk_and_conversion_match_go	-
+9	875	e.args.is_empty()	e.args.len() <= 1	missed	helpers_golden::matches_go	49193
+10	875	e.args.is_empty()	!e.args.is_empty()	caught	helpers_golden::matches_go	23057
+11	878	target.r#fn.args.is_empty()	target.r#fn.args.len() <= 1	caught	helpers_golden::matches_go	44082
+12	878	target.r#fn.args.is_empty()	!target.r#fn.args.is_empty()	caught	helpers_golden::matches_go	23057
+13	878	target.r#fn.body.block.stmts.is_empty()	target.r#fn.body.block.stmts.len() <= 1	caught	helpers_golden::matches_go	44056
+14	878	target.r#fn.body.block.stmts.is_empty()	!target.r#fn.body.block.stmts.is_empty()	caught	helpers_golden::matches_go	23057
+15	883	target.args.is_empty()	target.args.len() <= 1	caught	helpers_golden::matches_go	44058
+16	883	target.args.is_empty()	!target.args.is_empty()	caught	helpers_golden::matches_go	23058
+17	887	stmts.is_empty()	stmts.len() <= 1	caught	helpers_golden::matches_go	44034
+18	887	stmts.is_empty()	!stmts.is_empty()	caught	helpers_golden::matches_go	23058
+19	890	stmts.len() == 1	stmts.len() == 0	caught	helpers_golden::matches_go	44034
+20	890	stmts.len() == 1	stmts.len() == 2	caught	helpers_golden::matches_go	44034
+21	969	right.value.is_empty()	right.value.len() <= 1	caught	helpers_golden::matches_go	23053
+22	969	right.value.is_empty()	!right.value.is_empty()	caught	helpers_golden::matches_go	23053
+23	989	f64::from(i) == f	f64::from(i) <= f	caught	helpers_golden::matches_go	23265
+24	989	f64::from(i) == f	f64::from(i) >= f	caught	helpers_golden::matches_go	23275
+25	999	4294967296.0	4294967295.0	caught	helpers_golden::matches_go	23285
+26	999	4294967296.0	4294967297.0	caught	helpers_golden::matches_go	23285
+27	1031	e.items.is_empty()	e.items.len() <= 1	missed	helpers_golden::matches_go	49187
+28	1031	e.items.is_empty()	!e.items.is_empty()	caught	helpers_golden::matches_go	25266
+29	1033	e.properties.is_empty()	e.properties.len() <= 1	missed	helpers_golden::matches_go	49190
+30	1033	e.properties.is_empty()	!e.properties.is_empty()	caught	helpers_golden::matches_go	25325
+31	1037	e.value.is_empty()	e.value.len() <= 1	caught	helpers_golden::matches_go	25243
+32	1037	e.value.is_empty()	!e.value.is_empty()	caught	helpers_golden::matches_go	25240
+33	1057	e.value.len() < 2	e.value.len() <= 2	caught	helpers_golden::matches_go	25628
+34	1057	e.value.len() < 2	e.value.len() < 1	caught	helpers_golden::matches_go	25406
+35	1057	e.value.len() < 2	e.value.len() < 3	caught	helpers_golden::matches_go	25628
+36	1058	try_to_string_on_number_safely(e.value, 10)	try_to_string_on_number_safely(e.value, 9)	caught	helpers_golden::matches_go	25447
+37	1058	try_to_string_on_number_safely(e.value, 10)	try_to_string_on_number_safely(e.value, 11)	caught	helpers_golden::matches_go	25447
+38	1100	delta != 0	delta != -1	caught	helpers_golden::matches_go	30432
+39	1100	delta != 0	delta != 1	caught	helpers_golden::matches_go	30432
+40	1109	math::log10(int_value.abs()).floor().max(0.0)	math::log10(int_value.abs()).floor().max(-1.0)	missed	helpers_golden::matches_go	48316
+41	1109	math::log10(int_value.abs()).floor().max(0.0)	math::log10(int_value.abs()).floor().max(1.0)	missed	helpers_golden::matches_go	48084
+42	1110	digits.wrapping_add(1)	digits.wrapping_add(0)	missed	helpers_golden::matches_go	48083
+43	1110	digits.wrapping_add(1)	digits.wrapping_add(2)	missed	helpers_golden::matches_go	48084
+44	1110	int_value < 0.0	int_value <= 0.0	missed	helpers_golden::matches_go	48304
+45	1110	int_value < 0.0	int_value < -1.0	missed	helpers_golden::matches_go	48086
+46	1110	int_value < 0.0	int_value < 1.0	missed	helpers_golden::matches_go	48304
+47	1116	l.abs() <= max	l.abs() < max	caught	helpers_golden::matches_go	27105
+48	1116	l == l.trunc()	l <= l.trunc()	caught	helpers_golden::matches_go	26445
+49	1116	l == l.trunc()	l >= l.trunc()	caught	helpers_golden::matches_go	26745
+50	1116	r.abs() <= max	r.abs() < max	caught	helpers_golden::matches_go	26297
+51	1116	r == r.trunc()	r <= r.trunc()	missed	helpers_golden::matches_go	48581
+52	1116	r == r.trunc()	r >= r.trunc()	missed	helpers_golden::matches_go	48579
+53	1131	u32::MAX as f64	u32::MAX as f64 - 1.0	caught	helpers_golden::matches_go	26313
+54	1131	u32::MAX as f64	u32::MAX as f64 + 1.0	caught	helpers_golden::matches_go	26319
+55	1139	u32::MAX as f64	u32::MAX as f64 - 1.0	caught	helpers_golden::matches_go	26314
+56	1139	u32::MAX as f64	u32::MAX as f64 + 1.0	caught	helpers_golden::matches_go	26320
+57	1142	255.0	254.0	caught	helpers_golden::matches_go	26297
+58	1142	255.0	256.0	caught	helpers_golden::matches_go	26303
+59	1146	right == 0.0	right == -1.0	caught	helpers_golden::matches_go	26268
+60	1146	right == 0.0	right == 1.0	caught	helpers_golden::matches_go	26268
+61	1151	to_uint32(right) & 31	to_uint32(right) & 30	caught	helpers_golden::matches_go	27793
+62	1151	to_uint32(right) & 31	to_uint32(right) & 32	caught	helpers_golden::matches_go	-
+63	1155	, 2)	, 1)	missed	helpers_golden::matches_go	48083
+64	1155	, 2)	, 3)	missed	helpers_golden::matches_go	48084
+65	1159	, 3)	, 2)	missed	helpers_golden::matches_go	48086
+66	1159	, 3)	, 4)	missed	helpers_golden::matches_go	48087
+67	1161	approximate_printed_int_char_count(result) <= left_len.wrapping_add(op_len).wrapping_add(right_len)	approximate_printed_int_char_count(result) < left_len.wrapping_add(op_len).wrapping_add(right_len)	missed	helpers_golden::matches_go	48083
+68	1192	to_uint32(right) & 31	to_uint32(right) & 30	caught	helpers_golden::matches_go	30887
+69	1192	to_uint32(right) & 31	to_uint32(right) & 32	caught	helpers_golden::matches_go	-
+70	1193	to_uint32(right) & 31	to_uint32(right) & 30	caught	helpers_golden::matches_go	30961
+71	1193	to_uint32(right) & 31	to_uint32(right) & 32	caught	helpers_golden::matches_go	-
+72	1194	to_uint32(right) & 31	to_uint32(right) & 30	caught	helpers_golden::matches_go	31034
+73	1194	to_uint32(right) & 31	to_uint32(right) & 32	caught	helpers_golden::matches_go	-
+74	1198	left < right	left <= right	caught	helpers_golden::matches_go	30448
+75	1199	left > right	left >= right	caught	helpers_golden::matches_go	30596
+76	1200	left <= right	left < right	caught	helpers_golden::matches_go	30522
+77	1201	left >= right	left > right	caught	helpers_golden::matches_go	30670
+78	1211	string_compare_ucs2(left, right) < 0	string_compare_ucs2(left, right) <= 0	caught	helpers_golden::matches_go	30426
+79	1211	string_compare_ucs2(left, right) < 0	string_compare_ucs2(left, right) < -1	caught	helpers_golden::matches_go	30427
+80	1211	string_compare_ucs2(left, right) < 0	string_compare_ucs2(left, right) < 1	caught	helpers_golden::matches_go	30426
+81	1212	string_compare_ucs2(left, right) > 0	string_compare_ucs2(left, right) >= 0	caught	helpers_golden::matches_go	30574
+82	1212	string_compare_ucs2(left, right) > 0	string_compare_ucs2(left, right) > -1	caught	helpers_golden::matches_go	30574
+83	1212	string_compare_ucs2(left, right) > 0	string_compare_ucs2(left, right) > 1	caught	helpers_golden::matches_go	30578
+84	1213	string_compare_ucs2(left, right) <= 0	string_compare_ucs2(left, right) < 0	caught	helpers_golden::matches_go	30500
+85	1213	string_compare_ucs2(left, right) <= 0	string_compare_ucs2(left, right) <= -1	caught	helpers_golden::matches_go	30500
+86	1213	string_compare_ucs2(left, right) <= 0	string_compare_ucs2(left, right) <= 1	caught	helpers_golden::matches_go	30504
+87	1214	string_compare_ucs2(left, right) >= 0	string_compare_ucs2(left, right) > 0	caught	helpers_golden::matches_go	30648
+88	1214	string_compare_ucs2(left, right) >= 0	string_compare_ucs2(left, right) >= -1	caught	helpers_golden::matches_go	30649
+89	1214	string_compare_ucs2(left, right) >= 0	string_compare_ucs2(left, right) >= 1	caught	helpers_golden::matches_go	30648
+90	1215	string_compare_ucs2(left, right) == 0	string_compare_ucs2(left, right) == -1	caught	helpers_golden::matches_go	31092
+91	1215	string_compare_ucs2(left, right) == 0	string_compare_ucs2(left, right) == 1	caught	helpers_golden::matches_go	31092
+92	1216	string_compare_ucs2(left, right) != 0	string_compare_ucs2(left, right) != -1	caught	helpers_golden::matches_go	31166
+93	1216	string_compare_ucs2(left, right) != 0	string_compare_ucs2(left, right) != 1	caught	helpers_golden::matches_go	31166
+94	1263	a.len() < 2	a.len() <= 2	caught	helpers_golden::matches_go	7714
+95	1263	a.len() < 2	a.len() < 1	missed	helpers_golden::matches_go	49108
+96	1263	a.len() < 2	a.len() < 3	caught	helpers_golden::matches_go	7714
+97	1263	b.len() < 2	b.len() <= 2	missed	helpers_golden::matches_go	49114
+98	1263	b.len() < 2	b.len() < 1	caught	helpers_golden::matches_go	7090
+99	1263	b.len() < 2	b.len() < 3	missed	helpers_golden::matches_go	49114
+100	1384	a.args.len() == b.args.len()	a.args.len() <= b.args.len()	caught	helpers_golden::matches_go	46268
+101	1384	a.args.len() == b.args.len()	a.args.len() >= b.args.len()	caught	helpers_golden::matches_go	46348
+102	1392	a.value == 0.0	a.value == -1.0	caught	helpers_golden::matches_go	28231
+103	1392	a.value == 0.0	a.value == 1.0	caught	helpers_golden::matches_go	28231
+104	1392	b.value == 0.0	b.value == -1.0	caught	helpers_golden::matches_go	28231
+105	1392	b.value == 0.0	b.value == 1.0	caught	helpers_golden::matches_go	28231
+106	1430	i < a.len()	i <= a.len()	caught	helpers_golden::matches_go	-
+107	1440	f64::from(i) == n	f64::from(i) <= n	caught	helpers_golden::matches_go	23265
+108	1440	f64::from(i) == n	f64::from(i) >= n	caught	helpers_golden::matches_go	23255
+109	1474	i != 0	i != 1	caught	helpers_golden::matches_go	32878
+110	1474	i != 0	i > 1	caught	helpers_golden::matches_go	32878
+111	1491	e.properties.is_empty()	e.properties.len() <= 1	missed	helpers_golden::matches_go	49191
+112	1491	e.properties.is_empty()	!e.properties.is_empty()	caught	helpers_golden::matches_go	32866
+113	1571	l.value.is_empty()	l.value.len() <= 1	caught	helpers_golden::matches_go	33144
+114	1571	l.value.is_empty()	!l.value.is_empty()	caught	helpers_golden::matches_go	32874
+115	1584	parts.last_mut()	parts.last_mut().filter(|_| false)	caught	helpers_golden::matches_go	34146
+116	1584	parts.last_mut()	if parts.len() > 1 { parts.last_mut() } else { None }	missed	helpers_golden::matches_go	49207
+117	1607	r.value.is_empty()	r.value.len() <= 1	caught	helpers_golden::matches_go	33508
+118	1607	r.value.is_empty()	!r.value.is_empty()	caught	helpers_golden::matches_go	33498
+119	1639	pending.is_empty()	pending.len() <= 1	caught	helpers_golden::matches_go	34314
+120	1639	pending.is_empty()	!pending.is_empty()	caught	helpers_golden::matches_go,helpers_golden::unchanged_template_reuses_text	34309
+121	1640	parts.last_mut()	parts.last_mut().filter(|_| false)	caught	helpers_golden::matches_go	34309
+122	1640	parts.last_mut()	if parts.len() > 1 { parts.last_mut() } else { None }	caught	helpers_golden::matches_go	34309
+123	1649	pending.is_empty()	pending.len() <= 1	missed	helpers_golden::matches_go	49178
+124	1649	pending.is_empty()	!pending.is_empty()	caught	helpers_golden::matches_go,helpers_golden::unchanged_template_reuses_text	32847
+125	1650	parts.last_mut()	parts.last_mut().filter(|_| false)	caught	helpers_golden::matches_go	32848
+126	1650	parts.last_mut()	if parts.len() > 1 { parts.last_mut() } else { None }	caught	helpers_golden::matches_go	32848
+127	1655	parts.is_empty()	parts.len() <= 1	caught	helpers_golden::matches_go,helpers_golden::unchanged_template_reuses_text	32848
+128	1655	parts.is_empty()	!parts.is_empty()	caught	helpers_golden::matches_go,helpers_golden::unchanged_template_reuses_text	32846
+129	1741	e.value != 0.0	e.value != -1.0	caught	helpers_golden::matches_go	35036
+130	1741	e.value != 0.0	e.value != 1.0	caught	helpers_golden::matches_go	35020
+131	1742	check_equality_big_int(e.value, "0")	check_equality_big_int(e.value, "-1")	caught	helpers_golden::matches_go	34984
+132	1742	check_equality_big_int(e.value, "0")	check_equality_big_int(e.value, "1")	caught	helpers_golden::matches_go	34984
+133	1743	e.value.is_empty()	e.value.len() <= 1	caught	helpers_golden::matches_go	35016
+134	1743	e.value.is_empty()	!e.value.is_empty()	caught	helpers_golden::matches_go	34996
+135	1807	extract_numeric_value(&e.right.data) == Some(0.0)	extract_numeric_value(&e.right.data) == Some(-1.0)	caught	helpers_golden::matches_go	43943
+136	1807	extract_numeric_value(&e.right.data) == Some(0.0)	extract_numeric_value(&e.right.data) == Some(1.0)	caught	helpers_golden::matches_go	43943
+137	2014	class.decorators.is_empty()	class.decorators.len() <= 1	caught	removal_golden::statement_and_class_removal_matches_go	-
+138	2014	class.decorators.is_empty()	!class.decorators.is_empty()	caught	helpers_golden::matches_go,removal_golden::statement_and_class_removal_matches_go	42323
+139	2038	property.decorators.is_empty()	property.decorators.len() <= 1	caught	removal_golden::statement_and_class_removal_matches_go	-
+140	2038	property.decorators.is_empty()	!property.decorators.is_empty()	caught	removal_golden::statement_and_class_removal_matches_go	-
+141	2049	arg.decorators.is_empty()	arg.decorators.len() <= 1	caught	removal_golden::statement_and_class_removal_matches_go	-
+142	2049	arg.decorators.is_empty()	!arg.decorators.is_empty()	caught	removal_golden::statement_and_class_removal_matches_go	-
+143	2304	value.len() > 1	value.len() >= 1	missed	js_ast_helpers::tests::decimal_syntax_before_round_trip	-
+144	2304	value.len() > 1	value.len() > 0	missed	js_ast_helpers::tests::decimal_syntax_before_round_trip	-
+145	2304	value.len() > 1	value.len() > 2	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25245
+146	2307	b'0' as u16	b'/' as u16	missed	js_ast_helpers::tests::decimal_syntax_before_round_trip	-
+147	2307	b'0' as u16	b'1' as u16	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25241
+148	2307	b'9' as u16	b'8' as u16	missed	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	49086
+149	2307	b'9' as u16	b':' as u16	missed	js_ast_helpers::tests::decimal_syntax_before_round_trip	-
+150	2310	int_value.wrapping_mul(10)	int_value.wrapping_mul(9)	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25252
+151	2310	int_value.wrapping_mul(10)	int_value.wrapping_mul(11)	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25252
+152	2310	i32::from(b'0')	i32::from(b'/')	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25241
+153	2310	i32::from(b'0')	i32::from(b'1')	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25241
+154	2315	value.is_empty()	value.len() <= 1	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25241
+155	2315	value.is_empty()	!value.is_empty()	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25241
+156	2581	y.args.is_empty()	y.args.len() <= 1	caught	helpers_golden::matches_go,js_ast_helpers::tests::merging_calls_requires_a_first_argument	46264
+157	2581	y.args.is_empty()	!y.args.is_empty()	caught	helpers_golden::matches_go,js_ast_helpers::tests::merging_calls_requires_a_first_argument	46262
+158	2582	y.args.len() == n.args.len()	y.args.len() <= n.args.len()	caught	helpers_golden::matches_go	46268
+159	2582	y.args.len() == n.args.len()	y.args.len() >= n.args.len()	caught	helpers_golden::matches_go,js_ast_helpers::tests::merging_calls_requires_a_first_argument	46348
+160	2587	y.args[1..]	y.args[0..]	caught	helpers_golden::matches_go	46262
+161	2587	y.args[1..]	y.args[2..]	caught	helpers_golden::matches_go,js_ast_helpers::tests::merging_calls_requires_a_first_argument	46263
+162	2587	n.args[1..]	n.args[0..]	caught	helpers_golden::matches_go	46262
+163	2587	n.args[1..]	n.args[2..]	caught	helpers_golden::matches_go,js_ast_helpers::tests::merging_calls_requires_a_first_argument	46263
+164	1202	left == right	left <= right	caught	helpers_golden::matches_go	31108
+165	1202	left == right	left >= right	caught	helpers_golden::matches_go	31120
+166	1203	left != right	left < right	caught	helpers_golden::matches_go	31194
+167	1203	left != right	left > right	caught	helpers_golden::matches_go	31182
+168	1314	r.value == f64::from(l.value)	r.value <= f64::from(l.value)	caught	helpers_golden::matches_go	27947
+169	1314	r.value == f64::from(l.value)	r.value >= f64::from(l.value)	caught	helpers_golden::matches_go	27946
+170	1323	l.value == r.value	l.value <= r.value	caught	helpers_golden::matches_go	28232
+171	1323	l.value == r.value	l.value >= r.value	caught	helpers_golden::matches_go	28233
+172	1328	l.value == f64::from(r.value)	l.value <= f64::from(r.value)	caught	helpers_golden::matches_go	28218
+173	1328	l.value == f64::from(r.value)	l.value >= f64::from(r.value)	caught	helpers_golden::matches_go	28261
+174	1057	e.value.starts_with('0')	e.value.starts_with('/')	caught	helpers_golden::matches_go	25320
+175	1057	e.value.starts_with('0')	e.value.starts_with('1')	caught	helpers_golden::matches_go	25320
+176	1263	a.starts_with('0')	a.starts_with('/')	caught	helpers_golden::matches_go	7714
+177	1263	a.starts_with('0')	a.starts_with('1')	caught	helpers_golden::matches_go	7090
+178	1263	b.starts_with('0')	b.starts_with('/')	caught	helpers_golden::matches_go	23038
+179	1263	b.starts_with('0')	b.starts_with('1')	caught	helpers_golden::matches_go	23038
+180	1104	a.len() as isize - b.len() as isize	a.len() as isize - b.len() as isize - 1	caught	helpers_golden::matches_go	30426
+181	1104	a.len() as isize - b.len() as isize	a.len() as isize - b.len() as isize + 1	caught	helpers_golden::matches_go	30427
+182	1430	a.len() + b.len()	a.len() + b.len() - 1	caught	helpers_golden::matches_go	-
+183	1430	a.len() + b.len()	a.len() + b.len() + 1	caught	helpers_golden::matches_go	-
+184	1430	i - a.len()	i - a.len() - 1	caught	helpers_golden::matches_go	-
+185	1430	i - a.len()	i - a.len() + 1	caught	helpers_golden::matches_go	-
+186	2304	b'-' as u16	b',' as u16	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25245
+187	2304	b'-' as u16	b'.' as u16	caught	helpers_golden::matches_go,js_ast_helpers::tests::decimal_syntax_before_round_trip	25245
+188	2320	go_std::strconv::format_int(i64::from(int_value), 10)	go_std::strconv::format_int(i64::from(int_value), 9)	caught	helpers_golden::matches_go	25252
+189	2320	go_std::strconv::format_int(i64::from(int_value), 10)	go_std::strconv::format_int(i64::from(int_value), 11)	caught	helpers_golden::matches_go	25252
+190	118	e.value.is_empty()	false	caught	helpers_golden::matches_go	8434
+191	875	e.args.is_empty()	false	caught	helpers_golden::matches_go	23057
+192	878	target.r#fn.args.is_empty()	false	caught	helpers_golden::matches_go	23057
+193	878	target.r#fn.body.block.stmts.is_empty()	false	caught	helpers_golden::matches_go	23057
+194	883	target.args.is_empty()	false	caught	helpers_golden::matches_go	23058
+195	887	stmts.is_empty()	false	caught	helpers_golden::matches_go	23058
+196	969	right.value.is_empty()	false	caught	helpers_golden::matches_go	23054
+197	1031	e.items.is_empty()	false	caught	helpers_golden::matches_go	25266
+198	1033	e.properties.is_empty()	false	caught	helpers_golden::matches_go	25325
+199	1037	e.value.is_empty()	false	caught	helpers_golden::matches_go	25240
+200	1491	e.properties.is_empty()	false	caught	helpers_golden::matches_go	32866
+201	1571	l.value.is_empty()	false	caught	helpers_golden::matches_go	33090
+202	1607	r.value.is_empty()	false	caught	helpers_golden::matches_go	33506
+203	1639	pending.is_empty()	false	missed	helpers_golden::unchanged_template_reuses_text	-
+204	1649	pending.is_empty()	false	missed	helpers_golden::unchanged_template_reuses_text	-
+205	1655	parts.is_empty()	false	caught	helpers_golden::matches_go	32846
+206	1743	e.value.is_empty()	false	caught	helpers_golden::matches_go	35172
+207	2014	class.decorators.is_empty()	false	caught	helpers_golden::matches_go,removal_golden::statement_and_class_removal_matches_go	42323
+208	2038	property.decorators.is_empty()	false	caught	removal_golden::statement_and_class_removal_matches_go	-
+209	2049	arg.decorators.is_empty()	false	caught	removal_golden::statement_and_class_removal_matches_go	-
+210	2315	value.is_empty()	false	missed	js_ast_helpers::tests::decimal_syntax_before_round_trip	-
+211	2581	y.args.is_empty()	false	missed	js_ast_helpers::tests::merging_calls_requires_a_first_argument	-
+212	1474	i != 0	true	caught	helpers_golden::matches_go	32878
+213	1446	n == f64::INFINITY	n != f64::INFINITY	caught	helpers_golden::matches_go	23255
+214	1449	n == f64::NEG_INFINITY	n != f64::NEG_INFINITY	caught	helpers_golden::matches_go	23255

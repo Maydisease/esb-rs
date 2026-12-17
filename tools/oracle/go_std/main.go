@@ -1,8 +1,9 @@
 // Writes golden data for internal/go_std from Go's real standard library.
 //
-// Each line is: hex(input) TAB hex(%q) TAB runes TAB lastRune TAB base64
+// String lines are: hex(input) TAB hex(%q) TAB runes TAB lastRune TAB base64
 // where "runes" is a comma-separated list of "offset:codepoint" pairs from a
-// "for range" loop and "lastRune" is "codepoint:width".
+// "for range" loop and "lastRune" is "codepoint:width". Other lines start
+// with the name of the operation.
 package main
 
 import (
@@ -24,6 +25,15 @@ func (r *rng) next() uint64 {
 	r.state ^= r.state >> 7
 	r.state ^= r.state << 17
 	return r.state
+}
+
+func formatIntCase(out *bufio.Writer, value int64, base int) {
+	defer func() {
+		if err := recover(); err != nil {
+			fmt.Fprintf(out, "fmti-panic\t%d\t%d\t%s\n", value, base, err)
+		}
+	}()
+	fmt.Fprintf(out, "fmti\t%d\t%d\t%s\n", value, base, strconv.FormatInt(value, base))
 }
 
 func main() {
@@ -123,4 +133,21 @@ func main() {
 			last, width,
 			base64.StdEncoding.EncodeToString([]byte(input)))
 	}
+
+	// All bases, including the sign and the points where the digit count changes.
+	for base := 2; base <= 36; base++ {
+		b := int64(base)
+		for _, value := range []int64{math.MinInt64, math.MinInt32, -b, -1, 0, 1, b - 1, b, b + 1, b*b - 1, b * b,
+			99, 100, math.MaxInt32, math.MaxUint32, math.MaxInt64} {
+			formatIntCase(out, value, base)
+		}
+		for i := 0; i < 64; i++ {
+			formatIntCase(out, int64(r.next()), base)
+		}
+	}
+	for _, base := range []int{math.MinInt32, -1, 0, 1, 37, math.MaxInt32} {
+		formatIntCase(out, 0, base)
+	}
+
+	mathCases(out, &r)
 }

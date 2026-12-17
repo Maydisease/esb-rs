@@ -1,5 +1,5 @@
-//! Port of the parts of Go's "strconv" package behind the "%q" format verb,
-//! which esbuild uses in most of its log messages.
+//! Port of the parts of Go's "strconv" package used for quoting strings and
+//! formatting numbers in esbuild.
 
 use crate::isprint_table::PRINT_RANGES;
 use crate::utf8;
@@ -89,6 +89,46 @@ fn append_escaped_rune(buf: &mut Vec<u8>, r: char) {
             }
         }
     }
+}
+
+/// Go's "strconv.FormatInt" returns the string representation of a signed
+/// integer in the given base, for 2 <= base <= 36. The result uses the
+/// lower-case letters 'a' to 'z' for digit values >= 10.
+pub fn format_int(value: i64, radix: isize) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    // Note: Rust's decimal integer formatter has the same output as Go's.
+    if radix == 10 {
+        return value.to_string();
+    }
+    assert!((2..=36).contains(&radix), "strconv: illegal AppendInt/FormatInt base");
+    let base = radix as u64;
+    let mut buf = [0; 64 + 1]; // +1 for sign of 64bit value in base 2
+    let mut i = buf.len();
+    let mut u = value.unsigned_abs();
+    if base.is_power_of_two() {
+        // Use shifts and masks instead of / and %.
+        let shift = base.trailing_zeros();
+        let mask = base - 1;
+        while u >= base {
+            i -= 1;
+            buf[i] = DIGITS[(u & mask) as usize];
+            u >>= shift;
+        }
+    } else {
+        while u >= base {
+            i -= 1;
+            let q = u / base;
+            buf[i] = DIGITS[(u - q * base) as usize];
+            u = q;
+        }
+    }
+    i -= 1;
+    buf[i] = DIGITS[u as usize];
+    if value < 0 {
+        i -= 1;
+        buf[i] = b'-';
+    }
+    std::str::from_utf8(&buf[i..]).unwrap().to_owned()
 }
 
 /// The shortest decimal digits that identify a number (which must be finite

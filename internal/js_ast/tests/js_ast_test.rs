@@ -69,7 +69,8 @@ fn matches_go() {
             }
 
             // These are checked in "helpers_golden.rs"
-            "not" | "simplify_not" | "info" | "pair" | "eq" | "join" | "comma" | "assign" | "bigint" => {}
+            "not" | "simplify_not" | "info" | "pair" | "eq" | "join" | "comma" | "assign" | "bigint" | "removal"
+            | "helper" => {}
 
             kind => panic!("{context}: unknown kind {kind:?}"),
         }

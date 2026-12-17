@@ -10,6 +10,7 @@ pub mod base64;
 mod casefold_table;
 mod flags;
 mod isprint_table;
+pub mod math;
 pub mod shared_bytes;
 pub mod strconv;
 pub mod strings;
