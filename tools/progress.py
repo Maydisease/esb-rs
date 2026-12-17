@@ -48,6 +48,8 @@ PORTED = {
     'internal/runtime': 'all',
     'internal/cli_helpers': 'all',
     'internal/graph': 'all',
+    'internal/bundler': 'all',
+    'internal/linker': 'all',
 }
 
 

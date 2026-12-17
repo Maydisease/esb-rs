@@ -133,10 +133,9 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-1. `internal/bundler` and `internal/linker` (in progress; all prerequisites — `js_parser`,
-   `resolver`, `cache`, `graph`, and `go_std` HTTP/base32 helpers — are 100% ported).
-2. Finish the rest of `pkg/api`, `pkg/cli`, serve and watch, and `cmd/esbuild`, then run
-   end-to-end `bundler_tests`.
+1. Finish the rest of `pkg/api` (`api_impl.go` build/transform/context/plugins, `serve_other.go`,
+   `serve_wasm.go`, `watcher.go`), `pkg/cli` (`Run`/`runImpl`/`serveImpl`), and `cmd/esbuild`
+   (`main.go`, `service.go`), and port/run the upstream `internal/bundler_tests` snapshot suite.
 
 ## Decisions that are implemented
 
@@ -223,6 +222,8 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/js_parser` | Done (`js_parser.go`, `ts_parser.go`, `js_parser_lower.go`, `js_parser_lower_class.go`, `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`; 123k+ Go oracle cases, all 224 upstream tests / 9,363 assertions from `js_parser_test.go`, `js_parser_lower_test.go`, `ts_parser_test.go`, `js_printer_test.go`, and 62 `runtime_test.go` configs passing; benchmarked faster than Go `--no-gc` with `bump-nodes`). |
 | `internal/resolver` | Done (`dataurl.go`, `tsconfig_json.go`, `package_json.go`, `yarnpnp.go` incl. `.pnp.cjs`/`.pnp.js` extraction, `resolver.go`, `yarnpnp_test.go`, 10,344-case Go oracle). |
 | `internal/graph` | Done (`input.go`, `meta.go`, `graph.go`, 1,678-case Go oracle, zero-copy `LinkerGraph<'g>` over `Arc<Frozen<CachedJS/CSS>>`, 0 `unsafe`). |
+| `internal/bundler` | Done (`bundler.go`, `#![forbid(unsafe_code)]`, 7,657-case Go oracle). |
+| `internal/linker` | Done (`linker.go`, `debug.go`, 0 `unsafe`, 6,286 Go oracle cases across graph + codegen passes, end-to-end `bundler::scan_bundle` + `linker::link_bundle` verified). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
 | `pkg/api` | The types of `api.go`, `api_js_table.go`, `favicon.go`, and from `api_impl.go` the option validation, message conversion, message formatting and metafile analysis (lines 1–900, 1201–1253, 2216–2591). Contexts, build, transform, plugins, serve and watch aren't ported. `seam.rs` has working copies of `resolver.IsPackagePath` and `bundler.DefaultExtensionToLoaderMap` until those packages exist. Uses `go_std::path::clean_str`. |
