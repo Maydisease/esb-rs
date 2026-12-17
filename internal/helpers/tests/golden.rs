@@ -56,8 +56,8 @@ fn decode_wtf8(text: &[u8]) -> String {
 fn matches_go() {
     let golden = include_str!("golden/helpers.tsv");
     let mut counts: HashMap<&str, usize> = HashMap::new();
-    let unix = fs::mock_fs(Vec::<(String, Vec<u8>)>::new(), fs::MockUnix, "/work");
-    let windows = fs::mock_fs(Vec::<(String, Vec<u8>)>::new(), fs::MockWindows, "C:\\work");
+    let unix = fs::mock_fs(Vec::<(Vec<u8>, Vec<u8>)>::new(), fs::MockUnix, b"/work");
+    let windows = fs::mock_fs(Vec::<(Vec<u8>, Vec<u8>)>::new(), fs::MockWindows, b"C:\\work");
 
     for (line_index, line) in golden.lines().enumerate() {
         let context = format!("golden line {}", line_index + 1);
@@ -78,11 +78,7 @@ fn matches_go() {
                 for (fs, field) in [(&unix, f[4]), (&windows, f[5])] {
                     let path = unhex(field);
                     assert_eq!(helpers::file_path_from_file_url_bytes(fs.as_ref(), &url), path, "{context}");
-                    assert_eq!(
-                        helpers::file_path_from_file_url(fs.as_ref(), &url),
-                        String::from_utf8_lossy(&path),
-                        "{context}"
-                    );
+                    assert_eq!(helpers::file_path_from_file_url(fs.as_ref(), &url), path, "{context}");
                 }
             }
             "quote" => {

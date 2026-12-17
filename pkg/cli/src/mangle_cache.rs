@@ -17,7 +17,7 @@ use crate::seam;
 pub(crate) fn parse_mangle_cache(
     os_args: &[String],
     fs: &dyn fs::FS,
-    abs_path: &str,
+    abs_path: &[u8],
 ) -> Option<(api::MangleCache, Vec<Vec<u8>>)> {
     // Log problems with the mangle cache to stderr
     let log = logger::new_stderr_log(logger::output_options_for_args(os_args));
@@ -29,14 +29,15 @@ pub(crate) fn parse_mangle_cache(
 pub(crate) fn parse_mangle_cache_with_log(
     log: logger::Log,
     fs: &dyn fs::FS,
-    abs_path: &str,
+    abs_path: &[u8],
 ) -> Option<(api::MangleCache, Vec<Vec<u8>>)> {
     // Try to read the existing file
-    let mut pretty_path = abs_path.to_string();
-    if let Some(rel) = fs.rel(fs.cwd(), abs_path) {
-        pretty_path = rel;
+    let mut pretty_path = fs.rel(fs.cwd(), abs_path).unwrap_or_else(|| abs_path.to_vec());
+    for byte in &mut pretty_path {
+        if *byte == b'\\' {
+            *byte = b'/';
+        }
     }
-    pretty_path = pretty_path.replace('\\', "/");
     let bytes = match fs.read_file(abs_path) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -51,7 +52,7 @@ pub(crate) fn parse_mangle_cache_with_log(
                 logger::Range::default(),
                 format!(
                     "Failed to read from mangle cache file {}: {}",
-                    strconv::quote_str(&pretty_path),
+                    strconv::quote(&pretty_path),
                     err.original_error,
                 ),
             );
@@ -60,8 +61,7 @@ pub(crate) fn parse_mangle_cache_with_log(
     };
 
     // Use our JSON parser so we get pretty-printed error messages
-    let key_path =
-        logger::Path { text: abs_path.as_bytes().to_vec(), namespace: "file".to_string(), ..Default::default() };
+    let key_path = logger::Path { text: abs_path.to_vec(), namespace: "file".to_string(), ..Default::default() };
     let pretty_paths = seam::resolver_make_pretty_paths(fs, &key_path);
     let source = logger::Source { key_path, pretty_paths, contents: bytes, ..Default::default() };
     let arena = arena::Arena::new();

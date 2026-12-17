@@ -39,12 +39,14 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 use go_std::strings::equal_fold;
+use go_std::utf8::to_string_like_go;
 
 use crate::error::{Errno, Error};
+use crate::{os_bytes, os_path};
 
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct GoFilepath {
-    pub cwd: String,
+    pub cwd: Vec<u8>,
     pub is_windows: bool,
     pub path_separator: u8,
 }
@@ -63,11 +65,12 @@ const RESERVED_NAMES: [&str; 22] = [
 
 // is_reserved_name returns true, if path is Windows reserved name.
 // See RESERVED_NAMES for the full list.
-fn is_reserved_name(path: &str) -> bool {
+fn is_reserved_name(path: &[u8]) -> bool {
     if path.is_empty() {
         return false;
     }
-    RESERVED_NAMES.iter().any(|reserved| equal_fold(path, reserved))
+    let path = to_string_like_go(path);
+    RESERVED_NAMES.iter().any(|reserved| equal_fold(&path, reserved))
 }
 
 // A lazybuf is a lazily constructed path buffer.
@@ -76,7 +79,7 @@ fn is_reserved_name(path: &str) -> bool {
 // to hold the output until that output diverges from s.
 struct Lazybuf<'a> {
     path: &'a [u8],
-    vol_and_path: &'a str,
+    vol_and_path: &'a [u8],
     buf: Option<Vec<u8>>,
     w: usize,
     vol_len: usize,
@@ -104,34 +107,23 @@ impl Lazybuf<'_> {
         self.w += 1;
     }
 
-    fn string(&self) -> String {
+    fn string(&self) -> Vec<u8> {
         match &self.buf {
-            None => self.vol_and_path[..self.vol_len + self.w].to_string(),
+            None => self.vol_and_path[..self.vol_len + self.w].to_vec(),
             Some(buf) => {
-                let mut result = self.vol_and_path.as_bytes()[..self.vol_len].to_vec();
+                let mut result = self.vol_and_path[..self.vol_len].to_vec();
                 result.extend_from_slice(&buf[..self.w]);
-
-                // Only whole path elements and ASCII separators are ever
-                // appended, so the bytes are still valid UTF-8
-                String::from_utf8(result).expect("a cleaned path is valid UTF-8")
+                result
             }
         }
     }
 }
 
 impl GoFilepath {
-    fn separator(&self) -> &'static str {
-        if self.path_separator == b'\\' {
-            "\\"
-        } else {
-            "/"
-        }
-    }
-
     // is_abs reports whether the path is absolute.
-    pub fn is_abs(&self, path: &str) -> bool {
+    pub fn is_abs(&self, path: &[u8]) -> bool {
         if !self.is_windows {
-            return path.starts_with('/');
+            return path.starts_with(b"/");
         }
         if is_reserved_name(path) {
             return true;
@@ -144,7 +136,7 @@ impl GoFilepath {
         if path.is_empty() {
             return false;
         }
-        is_slash(path.as_bytes()[0])
+        is_slash(path[0])
     }
 
     // abs returns an absolute representation of path.
@@ -152,7 +144,7 @@ impl GoFilepath {
     // working directory to turn it into an absolute path. The absolute
     // path name for a given file is not guaranteed to be unique.
     // abs calls clean on the result.
-    pub fn abs(&self, path: &str) -> String {
+    pub fn abs(&self, path: &[u8]) -> Vec<u8> {
         if self.is_abs(path) {
             return self.clean(path);
         }
@@ -166,11 +158,10 @@ impl GoFilepath {
 
     // volume_name_len returns length of the leading volume name on Windows.
     // It returns 0 elsewhere.
-    pub fn volume_name_len(&self, path: &str) -> usize {
+    pub fn volume_name_len(&self, path: &[u8]) -> usize {
         if !self.is_windows {
             return 0;
         }
-        let path = path.as_bytes();
         if path.len() < 2 {
             return 0;
         }
@@ -214,65 +205,62 @@ impl GoFilepath {
     // If path is relative the result will be relative to the current directory,
     // unless one of the components is an absolute symbolic link.
     // eval_symlinks calls clean on the result.
-    pub fn eval_symlinks(&self, path: &str) -> Result<String, Error> {
-        let mut path = path.to_string();
+    pub fn eval_symlinks(&self, path: &[u8]) -> Result<Vec<u8>, Error> {
+        let mut path = path.to_vec();
         let mut vol_len = self.volume_name_len(&path);
-        let path_separator = self.separator();
 
-        if vol_len < path.len() && self.is_path_separator(path.as_bytes()[vol_len]) {
+        if vol_len < path.len() && self.is_path_separator(path[vol_len]) {
             vol_len += 1;
         }
-        let mut vol = path[..vol_len].to_string();
+        let mut vol = path[..vol_len].to_vec();
         let mut dest = vol.clone();
         let mut links_walked = 0;
         let mut start = vol_len;
         let mut end = vol_len;
         while start < path.len() {
-            let bytes = path.as_bytes();
-            while start < bytes.len() && self.is_path_separator(bytes[start]) {
+            while start < path.len() && self.is_path_separator(path[start]) {
                 start += 1;
             }
             end = start;
-            while end < bytes.len() && !self.is_path_separator(bytes[end]) {
+            while end < path.len() && !self.is_path_separator(path[end]) {
                 end += 1;
             }
 
             // On Windows, "." can be a symlink.
             // We look it up, and use the value if it is absolute.
             // If not, we just return ".".
-            let is_windows_dot = self.is_windows && &path[self.volume_name_len(&path)..] == ".";
+            let is_windows_dot = self.is_windows && &path[self.volume_name_len(&path)..] == b".";
 
             // The next path component is in path[start..end].
             if end == start {
                 // No more path components.
                 break;
-            } else if &path[start..end] == "." && !is_windows_dot {
+            } else if &path[start..end] == b"." && !is_windows_dot {
                 // Ignore path component ".".
                 start = end;
                 continue;
-            } else if &path[start..end] == ".." {
+            } else if &path[start..end] == b".." {
                 // Back up to previous component if possible.
                 // Note that vol_len includes any leading slash.
 
                 // Set r to the index of the last slash in dest,
                 // after the volume.
-                let dest_bytes = dest.as_bytes();
                 let mut r = dest.len() as isize - 1;
                 while r >= vol_len as isize {
-                    if self.is_path_separator(dest_bytes[r as usize]) {
+                    if self.is_path_separator(dest[r as usize]) {
                         break;
                     }
                     r -= 1;
                 }
-                if r < vol_len as isize || &dest[(r + 1) as usize..] == ".." {
+                if r < vol_len as isize || &dest[(r + 1) as usize..] == b".." {
                     // Either path has no slashes
                     // (it's empty or just "C:")
                     // or it ends in a ".." we had to keep.
                     // Either way, keep this "..".
                     if dest.len() > vol_len {
-                        dest.push_str(path_separator);
+                        dest.push(self.path_separator);
                     }
-                    dest.push_str("..");
+                    dest.extend_from_slice(b"..");
                 } else {
                     // Discard everything since the last slash.
                     dest.truncate(r as usize);
@@ -283,15 +271,16 @@ impl GoFilepath {
 
             // Ordinary path component. Add it to result.
 
-            if dest.len() > self.volume_name_len(&dest) && !self.is_path_separator(dest.as_bytes()[dest.len() - 1]) {
-                dest.push_str(path_separator);
+            if dest.len() > self.volume_name_len(&dest) && !self.is_path_separator(dest[dest.len() - 1]) {
+                dest.push(self.path_separator);
             }
 
-            dest.push_str(&path[start..end]);
+            dest.extend_from_slice(&path[start..end]);
 
             // Resolve symlink.
 
-            let fi = std::fs::symlink_metadata(&dest).map_err(|err| Error::path_error("lstat", &dest, &err))?;
+            let fi =
+                std::fs::symlink_metadata(os_path(&dest)).map_err(|err| Error::path_error("lstat", &dest, &err))?;
 
             if !fi.file_type().is_symlink() {
                 if !fi.file_type().is_dir() && end < path.len() {
@@ -305,11 +294,11 @@ impl GoFilepath {
 
             links_walked += 1;
             if links_walked > 255 {
-                return Err(Error::Other("EvalSymlinks: too many links".to_string()));
+                return Err(Error::Other(b"EvalSymlinks: too many links".to_vec()));
             }
 
-            let link = std::fs::read_link(&dest).map_err(|err| Error::path_error("readlink", &dest, &err))?;
-            let link = link.to_string_lossy().into_owned();
+            let link = std::fs::read_link(os_path(&dest)).map_err(|err| Error::path_error("readlink", &dest, &err))?;
+            let link = os_bytes(link.into_os_string());
 
             if is_windows_dot && !self.is_abs(&link) {
                 // On Windows, if "." is a relative symlink,
@@ -317,28 +306,27 @@ impl GoFilepath {
                 break;
             }
 
-            path = format!("{}{}", link, &path[end..]);
+            path = [link.as_slice(), &path[end..]].concat();
 
             let mut v = self.volume_name_len(&link);
             if v > 0 {
                 // Symlink to drive name is an absolute path.
-                if v < link.len() && self.is_path_separator(link.as_bytes()[v]) {
+                if v < link.len() && self.is_path_separator(link[v]) {
                     v += 1;
                 }
-                vol = link[..v].to_string();
+                vol = link[..v].to_vec();
                 dest = vol.clone();
                 end = vol.len();
-            } else if !link.is_empty() && self.is_path_separator(link.as_bytes()[0]) {
+            } else if !link.is_empty() && self.is_path_separator(link[0]) {
                 // Symlink to absolute path.
-                dest = link[..1].to_string();
+                dest = link[..1].to_vec();
                 end = 1;
             } else {
                 // Symlink to relative path; replace last
                 // path component in dest.
-                let dest_bytes = dest.as_bytes();
                 let mut r = dest.len() as isize - 1;
                 while r >= vol_len as isize {
-                    if self.is_path_separator(dest_bytes[r as usize]) {
+                    if self.is_path_separator(dest[r as usize]) {
                         break;
                     }
                     r -= 1;
@@ -359,11 +347,16 @@ impl GoFilepath {
     // from_slash returns the result of replacing each slash ('/') character
     // in path with a separator character. Multiple slashes are replaced
     // by multiple separators.
-    pub fn from_slash(&self, path: String) -> String {
+    pub fn from_slash(&self, mut path: Vec<u8>) -> Vec<u8> {
         if !self.is_windows {
             return path;
         }
-        path.replace('/', "\\")
+        for byte in &mut path {
+            if *byte == b'/' {
+                *byte = b'\\';
+            }
+        }
+        path
     }
 
     // clean returns the shortest path name equivalent to path
@@ -389,16 +382,16 @@ impl GoFilepath {
     // See also Rob Pike, "Lexical File Names in Plan 9 or
     // Getting Dot-Dot Right,"
     // https://9p.io/sys/doc/lexnames.html
-    pub fn clean(&self, path: &str) -> String {
+    pub fn clean(&self, path: &[u8]) -> Vec<u8> {
         let original_path = path;
         let vol_len = self.volume_name_len(path);
-        let path = &path.as_bytes()[vol_len..];
+        let path = &path[vol_len..];
         if path.is_empty() {
-            if vol_len > 1 && original_path.as_bytes()[1] != b':' {
+            if vol_len > 1 && original_path[1] != b':' {
                 // should be UNC
-                return self.from_slash(original_path.to_string());
+                return self.from_slash(original_path.to_vec());
             }
-            return format!("{original_path}.");
+            return [original_path, b"."].concat();
         }
         let rooted = self.is_path_separator(path[0]);
 
@@ -466,7 +459,7 @@ impl GoFilepath {
     // Given "C:\foo\bar" it returns "C:" on Windows.
     // Given "\\host\share\foo" it returns "\\host\share".
     // On other platforms it returns "".
-    pub fn volume_name<'a>(&self, path: &'a str) -> &'a str {
+    pub fn volume_name<'a>(&self, path: &'a [u8]) -> &'a [u8] {
         &path[..self.volume_name_len(path)]
     }
 
@@ -474,21 +467,20 @@ impl GoFilepath {
     // Trailing path separators are removed before extracting the last element.
     // If the path is empty, base returns ".".
     // If the path consists entirely of separators, base returns a single separator.
-    pub fn base(&self, path: &str) -> String {
+    pub fn base(&self, path: &[u8]) -> Vec<u8> {
         let mut path = path;
         if path.is_empty() {
-            return ".".to_string();
+            return b".".to_vec();
         }
         // Strip trailing slashes.
-        while !path.is_empty() && self.is_path_separator(path.as_bytes()[path.len() - 1]) {
+        while !path.is_empty() && self.is_path_separator(path[path.len() - 1]) {
             path = &path[..path.len() - 1];
         }
         // Throw away volume name
         path = &path[self.volume_name(path).len()..];
         // Find the last element
-        let bytes = path.as_bytes();
-        let mut i = bytes.len() as isize - 1;
-        while i >= 0 && !self.is_path_separator(bytes[i as usize]) {
+        let mut i = path.len() as isize - 1;
+        while i >= 0 && !self.is_path_separator(path[i as usize]) {
             i -= 1;
         }
         if i >= 0 {
@@ -496,9 +488,9 @@ impl GoFilepath {
         }
         // If empty now, it had only slashes.
         if path.is_empty() {
-            return self.separator().to_string();
+            return vec![self.path_separator];
         }
-        path.to_string()
+        path.to_vec()
     }
 
     // dir returns all but the last element of path, typically the path's directory.
@@ -507,35 +499,33 @@ impl GoFilepath {
     // If the path is empty, dir returns ".".
     // If the path consists entirely of separators, dir returns a single separator.
     // The returned path does not end in a separator unless it is the root directory.
-    pub fn dir(&self, path: &str) -> String {
+    pub fn dir(&self, path: &[u8]) -> Vec<u8> {
         let vol = self.volume_name(path);
-        let bytes = path.as_bytes();
-        let mut i = bytes.len() as isize - 1;
-        while i >= vol.len() as isize && !self.is_path_separator(bytes[i as usize]) {
+        let mut i = path.len() as isize - 1;
+        while i >= vol.len() as isize && !self.is_path_separator(path[i as usize]) {
             i -= 1;
         }
         let dir = self.clean(&path[vol.len()..(i + 1) as usize]);
-        if dir == "." && vol.len() > 2 {
+        if dir == b"." && vol.len() > 2 {
             // must be UNC
-            return vol.to_string();
+            return vol.to_vec();
         }
-        format!("{vol}{dir}")
+        [vol, &dir].concat()
     }
 
     // ext returns the file name extension used by path.
     // The extension is the suffix beginning at the final dot
     // in the final element of path; it is empty if there is
     // no dot.
-    pub fn ext<'a>(&self, path: &'a str) -> &'a str {
-        let bytes = path.as_bytes();
-        let mut i = bytes.len();
-        while i > 0 && !self.is_path_separator(bytes[i - 1]) {
+    pub fn ext<'a>(&self, path: &'a [u8]) -> &'a [u8] {
+        let mut i = path.len();
+        while i > 0 && !self.is_path_separator(path[i - 1]) {
             i -= 1;
-            if bytes[i] == b'.' {
+            if path[i] == b'.' {
                 return &path[i..];
             }
         }
-        ""
+        b""
     }
 
     // join joins any number of path elements into a single path,
@@ -545,21 +535,21 @@ impl GoFilepath {
     // an empty string.
     // On Windows, the result will only be a UNC path if the first
     // non-empty element is a UNC path.
-    pub fn join(&self, elem: &[&str]) -> String {
+    pub fn join(&self, elem: &[&[u8]]) -> Vec<u8> {
         for (i, e) in elem.iter().enumerate() {
             if !e.is_empty() {
                 if self.is_windows {
                     return self.join_non_empty(&elem[i..]);
                 }
-                return self.clean(&elem[i..].join(self.separator()));
+                return self.clean(&elem[i..].join(&self.path_separator));
             }
         }
-        String::new()
+        Vec::new()
     }
 
     // join_non_empty is like join, but it assumes that the first element is non-empty.
-    fn join_non_empty(&self, elem: &[&str]) -> String {
-        if elem[0].len() == 2 && elem[0].as_bytes()[1] == b':' {
+    fn join_non_empty(&self, elem: &[&[u8]]) -> Vec<u8> {
+        if elem[0].len() == 2 && elem[0][1] == b':' {
             // First element is drive letter without terminating slash.
             // Keep path relative to current directory on that drive.
             // Skip empty elements.
@@ -570,31 +560,32 @@ impl GoFilepath {
                 }
                 i += 1;
             }
-            return self.clean(&format!("{}{}", elem[0], elem[i..].join(self.separator())));
+            return self.clean(&[elem[0], &elem[i..].join(&self.path_separator)].concat());
         }
         // The following logic prevents Join from inadvertently creating a
         // UNC path on Windows. Unless the first element is a UNC path, Join
         // shouldn't create a UNC path. See golang.org/issue/9167.
-        let p = self.clean(&elem.join(self.separator()));
+        let p = self.clean(&elem.join(&self.path_separator));
         if !self.is_unc(&p) {
             return p;
         }
         // p == UNC only allowed when the first element is a UNC path.
-        let head = self.clean(elem[0]);
+        let mut head = self.clean(elem[0]);
         if self.is_unc(&head) {
             return p;
         }
         // head + tail == UNC, but joining two non-UNC paths should not result
         // in a UNC path. Undo creation of UNC path.
-        let tail = self.clean(&elem[1..].join(self.separator()));
-        if head.as_bytes()[head.len() - 1] == self.path_separator {
-            return format!("{head}{tail}");
+        let tail = self.clean(&elem[1..].join(&self.path_separator));
+        if head[head.len() - 1] != self.path_separator {
+            head.push(self.path_separator);
         }
-        format!("{}{}{}", head, self.separator(), tail)
+        head.extend_from_slice(&tail);
+        head
     }
 
     // is_unc reports whether path is a UNC path.
-    fn is_unc(&self, path: &str) -> bool {
+    fn is_unc(&self, path: &[u8]) -> bool {
         self.volume_name_len(path) > 2
     }
 
@@ -606,25 +597,24 @@ impl GoFilepath {
     // An error is returned if targpath can't be made relative to basepath or if
     // knowing the current working directory would be necessary to compute it.
     // rel calls clean on the result.
-    pub fn rel(&self, basepath: &str, targpath: &str) -> Result<String, Error> {
+    pub fn rel(&self, basepath: &[u8], targpath: &[u8]) -> Result<Vec<u8>, Error> {
         let base_vol = self.volume_name(basepath);
         let targ_vol = self.volume_name(targpath);
         let base = self.clean(basepath);
         let targ = self.clean(targpath);
         if self.same_word(&targ, &base) {
-            return Ok(".".to_string());
+            return Ok(b".".to_vec());
         }
         let mut base = &base[base_vol.len()..];
         let targ = &targ[targ_vol.len()..];
-        if base == "." {
-            base = "";
+        if base == b"." {
+            base = b"";
         }
-        let cannot_make_relative = || Error::Other(format!("Rel: can't make {targpath} relative to {basepath}"));
-        let base_bytes = base.as_bytes();
-        let targ_bytes = targ.as_bytes();
+        let cannot_make_relative =
+            || Error::Other([b"Rel: can't make ".as_slice(), targpath, b" relative to ", basepath].concat());
         // Can't use IsAbs - `\a` and `a` are both relative in Windows.
-        let base_slashed = !base_bytes.is_empty() && base_bytes[0] == self.path_separator;
-        let targ_slashed = !targ_bytes.is_empty() && targ_bytes[0] == self.path_separator;
+        let base_slashed = !base.is_empty() && base[0] == self.path_separator;
+        let targ_slashed = !targ.is_empty() && targ[0] == self.path_separator;
         if base_slashed != targ_slashed || !self.same_word(base_vol, targ_vol) {
             return Err(cannot_make_relative());
         }
@@ -633,10 +623,10 @@ impl GoFilepath {
         let tl = targ.len();
         let (mut b0, mut bi, mut t0, mut ti) = (0, 0, 0, 0);
         loop {
-            while bi < bl && base_bytes[bi] != self.path_separator {
+            while bi < bl && base[bi] != self.path_separator {
                 bi += 1;
             }
-            while ti < tl && targ_bytes[ti] != self.path_separator {
+            while ti < tl && targ[ti] != self.path_separator {
                 ti += 1;
             }
             if !self.same_word(&targ[t0..ti], &base[b0..bi]) {
@@ -651,30 +641,30 @@ impl GoFilepath {
             b0 = bi;
             t0 = ti;
         }
-        if &base[b0..bi] == ".." {
+        if &base[b0..bi] == b".." {
             return Err(cannot_make_relative());
         }
         if b0 != bl {
             // Base elements left. Must go up before going down.
-            let seps = base_bytes[b0..bl].iter().filter(|&&c| c == self.path_separator).count();
-            let mut buf = String::from("..");
+            let seps = base[b0..bl].iter().filter(|&&c| c == self.path_separator).count();
+            let mut buf = b"..".to_vec();
             for _ in 0..seps {
-                buf.push_str(self.separator());
-                buf.push_str("..");
+                buf.push(self.path_separator);
+                buf.extend_from_slice(b"..");
             }
             if t0 != tl {
-                buf.push_str(self.separator());
-                buf.push_str(&targ[t0..]);
+                buf.push(self.path_separator);
+                buf.extend_from_slice(&targ[t0..]);
             }
             return Ok(buf);
         }
-        Ok(targ[t0..].to_string())
+        Ok(targ[t0..].to_vec())
     }
 
-    fn same_word(&self, a: &str, b: &str) -> bool {
+    fn same_word(&self, a: &[u8], b: &[u8]) -> bool {
         if !self.is_windows {
             return a == b;
         }
-        equal_fold(a, b)
+        equal_fold(&to_string_like_go(a), &to_string_like_go(b))
     }
 }

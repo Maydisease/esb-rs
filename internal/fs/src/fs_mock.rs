@@ -4,16 +4,16 @@
 //! not actually read from the file system. Instead, it reads from a pre-specified
 //! map of file paths to files.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use go_std::strings::{to_lower, to_upper};
 use go_std::SharedBytes;
 
 use crate::filepath::GoFilepath;
 use crate::{
-    DirEntries, DirEntry, Entry, EntryKind, Error, FileEntry, InMemoryOpenedFile, ModKey, OpenedFile, ReadError,
-    WatchData, ENOENT, FS,
+    lower_key, DirEntries, DirEntry, Entry, EntryKind, Error, FileEntry, InMemoryOpenedFile, ModKey, OpenedFile,
+    ReadError, WatchData, ENOENT, FS,
 };
 
 #[repr(u8)]
@@ -27,17 +27,17 @@ pub enum MockKind {
 use MockKind::*;
 
 struct MockFS {
-    dirs: HashMap<String, DirEntries>,
-    files: HashMap<String, SharedBytes>,
-    abs_working_dir: String,
-    default_volume: String,
+    dirs: HashMap<Vec<u8>, DirEntries>,
+    files: HashMap<Vec<u8>, SharedBytes>,
+    abs_working_dir: Vec<u8>,
+    default_volume: Vec<u8>,
     kind: MockKind,
 }
 
 // The Go code uses the "path" package from the standard library here, which
 // always uses forward slashes. That's the same as the Unix flavor of "filepath".
 fn path() -> GoFilepath {
-    GoFilepath { cwd: String::new(), is_windows: false, path_separator: b'/' }
+    GoFilepath { cwd: Vec::new(), is_windows: false, path_separator: b'/' }
 }
 
 /// The input is the contents of every file in the mock file system, by path.
@@ -45,24 +45,24 @@ fn path() -> GoFilepath {
 /// Note: If two paths only differ by case, the Go version keeps whichever
 /// one it happens to see last (its input is a map, which has a random order).
 /// This keeps the one that comes last in the input.
-pub fn mock_fs<K, V>(input: impl IntoIterator<Item = (K, V)>, kind: MockKind, abs_working_dir: &str) -> Arc<dyn FS>
+pub fn mock_fs<K, V>(input: impl IntoIterator<Item = (K, V)>, kind: MockKind, abs_working_dir: &[u8]) -> Arc<dyn FS>
 where
-    K: Into<String>,
+    K: Into<Vec<u8>>,
     V: Into<SharedBytes>,
 {
     let path = path();
-    let mut dirs: HashMap<String, HashMap<String, Arc<Entry>>> = HashMap::new();
+    let mut dirs: HashMap<Vec<u8>, HashMap<Vec<u8>, Arc<Entry>>> = HashMap::new();
     let mut files = HashMap::new();
-    let no_dir: Arc<str> = Arc::from("");
+    let no_dir: Arc<[u8]> = Arc::default();
 
-    let mut default_volume = String::new();
+    let mut default_volume = Vec::new();
     if kind == MockWindows {
         (_, default_volume) = win2unix(abs_working_dir);
     }
 
     for (k, v) in input {
-        let mut k: String = k.into();
-        let mut volume = String::new();
+        let mut k: Vec<u8> = k.into();
+        let mut volume = Vec::new();
         files.insert(k.clone(), v.into());
         if kind == MockWindows {
             (k, volume) = win2unix(&k);
@@ -82,7 +82,7 @@ where
             }
             let base = path.base(&k);
             let entry_kind = if k == original { FileEntry } else { DirEntry };
-            dir.insert(to_lower(&base), Arc::new(Entry::new(no_dir.clone(), base, entry_kind)));
+            dir.insert(lower_key(&base), Arc::new(Entry::new(no_dir.clone(), base, entry_kind)));
             k = k_dir;
         }
     }
@@ -95,54 +95,58 @@ where
         })
         .collect();
 
-    Arc::new(MockFS { dirs, files, abs_working_dir: abs_working_dir.to_string(), default_volume, kind })
+    Arc::new(MockFS { dirs, files, abs_working_dir: abs_working_dir.to_vec(), default_volume, kind })
 }
 
-fn win2unix(p: &str) -> (String, String) {
+fn replace_byte(path: &[u8], from: u8, to: u8) -> Vec<u8> {
+    path.iter().map(|&c| if c == from { to } else { c }).collect()
+}
+
+fn win2unix(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut p = p;
-    let mut volume = "";
-    if !p.is_empty() && p.is_char_boundary(1) && p[1..].starts_with(":\\") && p.as_bytes()[0].is_ascii_alphabetic() {
+    let mut volume: &[u8] = b"";
+    if !p.is_empty() && p[1..].starts_with(b":\\") && p[0].is_ascii_alphabetic() {
         volume = &p[..1];
         p = &p[2..];
     }
-    (p.replace('\\', "/"), volume.to_string())
+    (replace_byte(p, b'\\', b'/'), volume.to_vec())
 }
 
-fn unix2win(p: &str, volume: &str, default_volume: &str) -> String {
-    let p = p.replace('/', "\\");
-    if p.starts_with('\\') {
+fn unix2win(p: &[u8], volume: &[u8], default_volume: &[u8]) -> Vec<u8> {
+    let p = replace_byte(p, b'/', b'\\');
+    if p.starts_with(b"\\") {
         let volume = if volume.is_empty() { default_volume } else { volume };
-        return format!("{volume}:{p}");
+        return [volume, b":", &p].concat();
     }
     p
 }
 
-fn split_on_slash(path: &str) -> (&str, &str) {
-    if let Some(slash) = path.find('/') {
+fn split_on_slash(path: &[u8]) -> (&[u8], &[u8]) {
+    if let Some(slash) = path.iter().position(|&c| c == b'/') {
         return (&path[..slash], &path[slash + 1..]);
     }
-    (path, "")
+    (path, b"")
 }
 
 impl MockFS {
-    fn to_native(&self, path: &str) -> String {
-        if self.kind == MockWindows {
-            return path.replace('/', "\\");
+    fn to_native<'a>(&self, path: &'a [u8]) -> Cow<'a, [u8]> {
+        if self.kind == MockWindows && path.contains(&b'/') {
+            return Cow::Owned(replace_byte(path, b'/', b'\\'));
         }
-        path.to_string()
+        Cow::Borrowed(path)
     }
 }
 
 impl FS for MockFS {
-    fn read_directory(&self, path: &str) -> Result<DirEntries, ReadError> {
+    fn read_directory(&self, path: &[u8]) -> Result<DirEntries, ReadError> {
         let path = self.to_native(path);
         let mut path = &path[..];
 
-        let slash = if self.kind == MockWindows { '\\' } else { '/' };
+        let slash = if self.kind == MockWindows { b'\\' } else { b'/' };
 
         // Trim trailing slashes before lookup
-        let first_slash = path.find(slash);
-        while let Some(i) = path.rfind(slash) {
+        let first_slash = path.iter().position(|&c| c == slash);
+        while let Some(i) = path.iter().rposition(|&c| c == slash) {
             if i != path.len() - 1 || Some(i) <= first_slash {
                 break;
             }
@@ -155,40 +159,40 @@ impl FS for MockFS {
         Err(ReadError::both(ENOENT))
     }
 
-    fn read_file(&self, path: &str) -> Result<SharedBytes, ReadError> {
-        if let Some(contents) = self.files.get(&self.to_native(path)) {
+    fn read_file(&self, path: &[u8]) -> Result<SharedBytes, ReadError> {
+        if let Some(contents) = self.files.get(self.to_native(path).as_ref()) {
             return Ok(contents.clone());
         }
         Err(ReadError::both(ENOENT))
     }
 
-    fn open_file(&self, path: &str) -> Result<Box<dyn OpenedFile>, ReadError> {
-        if let Some(contents) = self.files.get(&self.to_native(path)) {
+    fn open_file(&self, path: &[u8]) -> Result<Box<dyn OpenedFile>, ReadError> {
+        if let Some(contents) = self.files.get(self.to_native(path).as_ref()) {
             return Ok(Box::new(InMemoryOpenedFile { contents: contents.clone() }));
         }
         Err(ReadError::both(ENOENT))
     }
 
-    fn mod_key(&self, _path: &str) -> Result<ModKey, Error> {
-        Err(Error::Other("This is not available during tests".to_string()))
+    fn mod_key(&self, _path: &[u8]) -> Result<ModKey, Error> {
+        Err(Error::Other(b"This is not available during tests".to_vec()))
     }
 
-    fn is_abs(&self, p: &str) -> bool {
+    fn is_abs(&self, p: &[u8]) -> bool {
         if self.kind == MockWindows {
             return path().is_abs(&win2unix(p).0);
         }
         path().is_abs(p)
     }
 
-    fn abs(&self, p: &str) -> Option<String> {
-        let mut p = p.to_string();
-        let mut volume = String::new();
+    fn abs(&self, p: &[u8]) -> Option<Vec<u8>> {
+        let mut p = p.to_vec();
+        let mut volume = Vec::new();
         if self.kind == MockWindows {
             (p, volume) = win2unix(&p);
         }
 
         let path = path();
-        p = path.clean(&path.join(&["/", &p]));
+        p = path.clean(&path.join(&[b"/", &p]));
 
         if self.kind == MockWindows {
             p = unix2win(&p, &volume, &self.default_volume);
@@ -197,9 +201,9 @@ impl FS for MockFS {
         Some(p)
     }
 
-    fn dir(&self, p: &str) -> String {
-        let mut p = p.to_string();
-        let mut volume = String::new();
+    fn dir(&self, p: &[u8]) -> Vec<u8> {
+        let mut p = p.to_vec();
+        let mut volume = Vec::new();
         if self.kind == MockWindows {
             (p, volume) = win2unix(&p);
         }
@@ -213,33 +217,33 @@ impl FS for MockFS {
         p
     }
 
-    fn base(&self, p: &str) -> String {
-        let mut p = p.to_string();
-        let mut volume = String::new();
+    fn base(&self, p: &[u8]) -> Vec<u8> {
+        let mut p = p.to_vec();
+        let mut volume = Vec::new();
         if self.kind == MockWindows {
             (p, volume) = win2unix(&p);
         }
 
         p = path().base(&p);
 
-        if self.kind == MockWindows && p == "/" {
-            p = format!("{volume}:\\");
+        if self.kind == MockWindows && p == b"/" {
+            p = [volume.as_slice(), b":\\"].concat();
         }
 
         p
     }
 
-    fn ext(&self, p: &str) -> String {
+    fn ext(&self, p: &[u8]) -> Vec<u8> {
         if self.kind == MockWindows {
-            return path().ext(&win2unix(p).0).to_string();
+            return path().ext(&win2unix(p).0).to_vec();
         }
 
-        path().ext(p).to_string()
+        path().ext(p).to_vec()
     }
 
-    fn join(&self, parts: &[&str]) -> String {
-        let mut volume = String::new();
-        let mut converted: Vec<String> = Vec::new();
+    fn join(&self, parts: &[&[u8]]) -> Vec<u8> {
+        let mut volume = Vec::new();
+        let mut converted: Vec<Vec<u8>> = Vec::new();
         if self.kind == MockWindows {
             for (i, part) in parts.iter().enumerate() {
                 let (part, v) = win2unix(part);
@@ -249,7 +253,7 @@ impl FS for MockFS {
                 }
             }
         }
-        let parts: Vec<&str> =
+        let parts: Vec<&[u8]> =
             if self.kind == MockWindows { converted.iter().map(|part| &part[..]).collect() } else { parts.to_vec() };
 
         let path = path();
@@ -262,14 +266,14 @@ impl FS for MockFS {
         p
     }
 
-    fn cwd(&self) -> &str {
+    fn cwd(&self) -> &[u8] {
         &self.abs_working_dir
     }
 
-    fn rel(&self, base: &str, target: &str) -> Option<String> {
-        let mut base = base.to_string();
-        let mut target = target.to_string();
-        let mut volume = String::new();
+    fn rel(&self, base: &[u8], target: &[u8]) -> Option<Vec<u8>> {
+        let mut base = base.to_vec();
+        let mut target = target.to_vec();
+        let mut volume = Vec::new();
         if self.kind == MockWindows {
             let mut v;
             (base, volume) = win2unix(&base);
@@ -280,7 +284,8 @@ impl FS for MockFS {
             if v.is_empty() {
                 v = self.default_volume.clone();
             }
-            if to_upper(&v) != to_upper(&volume) {
+            // win2unix only recognizes ASCII drive letters.
+            if !v.eq_ignore_ascii_case(&volume) {
                 return None;
             }
         }
@@ -293,17 +298,17 @@ impl FS for MockFS {
 
         // Go's implementation does these checks
         if base == target {
-            return Some(".".to_string());
+            return Some(b".".to_vec());
         }
-        if base == "." {
-            base = "";
+        if base == b"." {
+            base = b"";
         }
 
         // Go's implementation fails when this condition is false. I believe this is
         // because of this part of the contract, from Go's documentation: "An error
         // is returned if targpath can't be made relative to basepath or if knowing
         // the current working directory would be necessary to compute it."
-        if base.starts_with('/') != target.starts_with('/') {
+        if base.starts_with(b"/") != target.starts_with(b"/") {
             return None;
         }
 
@@ -318,11 +323,11 @@ impl FS for MockFS {
             target = t_tail;
         }
 
-        let finish = |target: &str| {
+        let finish = |target: &[u8]| {
             if self.kind == MockWindows {
                 return unix2win(target, &volume, &self.default_volume);
             }
-            target.to_string()
+            target.to_vec()
         };
 
         // Stop now if base is a subpath of target
@@ -331,7 +336,7 @@ impl FS for MockFS {
         }
 
         // Traverse up to the common parent
-        let common_parent = "../".repeat(base.matches('/').count() + 1);
+        let mut common_parent = b"../".repeat(base.iter().filter(|&&c| c == b'/').count() + 1);
 
         // Stop now if target is a subpath of base
         if target.is_empty() {
@@ -339,14 +344,15 @@ impl FS for MockFS {
         }
 
         // Otherwise, down to the parent
-        Some(finish(&format!("{common_parent}{target}")))
+        common_parent.extend_from_slice(target);
+        Some(finish(&common_parent))
     }
 
-    fn eval_symlinks(&self, _path: &str) -> Option<String> {
+    fn eval_symlinks(&self, _path: &[u8]) -> Option<Vec<u8>> {
         None
     }
 
-    fn kind(&self, _dir: &str, _base: &str) -> (String, EntryKind) {
+    fn kind(&self, _dir: &[u8], _base: &[u8]) -> (Vec<u8>, EntryKind) {
         panic!("This should never be called");
     }
 

@@ -4,8 +4,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{Error, ModKey, MOD_KEY_SAFETY_GAP};
 
-pub(crate) fn mod_key(path: &str) -> Result<ModKey, Error> {
-    let info = std::fs::metadata(path).map_err(|err| Error::path_error("stat", path, &err))?;
+pub(crate) fn mod_key(path: &[u8]) -> Result<ModKey, Error> {
+    let info = std::fs::metadata(crate::os_path(path)).map_err(|err| Error::path_error("stat", path, &err))?;
 
     // We can't detect changes if the file system zeros out the modification time
     let mtime = info.modified().map_err(|_| Error::ModKeyUnusable)?;

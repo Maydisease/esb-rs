@@ -4,10 +4,12 @@
 //! using native file system APIs. This lets us easily mock the file system
 //! for tests and also implement Yarn's virtual ".zip" file system overlay.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
-use go_std::strings::to_lower;
 pub use go_std::SharedBytes;
 
 mod error;
@@ -39,6 +41,43 @@ pub use MockKind::*;
 #[doc(hidden)]
 pub use filepath::GoFilepath;
 
+// Only directory lookup keys are folded. Go's strings.ToLower decodes each
+// malformed byte as its own RuneError. Keep the original name on the entry.
+fn lower_key(name: &[u8]) -> Vec<u8> {
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    go_std::strings::to_lower(&go_std::utf8::to_string_like_go(name)).into_bytes()
+}
+
+/// Convert a Go path at the OS boundary. Unix paths are arbitrary bytes.
+#[cfg(unix)]
+pub fn os_path(path: &[u8]) -> Cow<'_, Path> {
+    use std::os::unix::ffi::OsStrExt;
+    Cow::Borrowed(Path::new(std::ffi::OsStr::from_bytes(path)))
+}
+
+#[cfg(unix)]
+pub fn os_bytes(path: OsString) -> Vec<u8> {
+    use std::os::unix::ffi::OsStringExt;
+    path.into_vec()
+}
+
+// Note: Non-Unix platforms have no general raw byte path API. Decode only
+// here, using Go's one replacement character per malformed byte.
+#[cfg(not(unix))]
+pub fn os_path(path: &[u8]) -> Cow<'_, Path> {
+    match go_std::utf8::to_string_like_go(path) {
+        Cow::Borrowed(text) => Cow::Borrowed(Path::new(text)),
+        Cow::Owned(text) => Cow::Owned(text.into()),
+    }
+}
+
+#[cfg(not(unix))]
+pub fn os_bytes(path: OsString) -> Vec<u8> {
+    path.into_string().unwrap_or_else(|s| s.to_string_lossy().into_owned()).into_bytes()
+}
+
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -56,25 +95,25 @@ pub enum EntryKind {
 
 #[derive(Debug)]
 pub struct Entry {
-    dir: Arc<str>,
-    base: String,
+    dir: Arc<[u8]>,
+    base: Vec<u8>,
 
     // This is the "symlink" and "kind" from the Go struct. They are filled
     // in the first time they are needed (the Go code has a "needStat" flag
     // and a mutex for that).
-    stat: OnceLock<(String, EntryKind)>,
+    stat: OnceLock<(Vec<u8>, EntryKind)>,
 }
 
 impl Entry {
-    pub(crate) fn new_lazy(dir: Arc<str>, base: String) -> Entry {
+    pub(crate) fn new_lazy(dir: Arc<[u8]>, base: Vec<u8>) -> Entry {
         Entry { dir, base, stat: OnceLock::new() }
     }
 
-    pub(crate) fn new(dir: Arc<str>, base: String, kind: EntryKind) -> Entry {
-        Entry { dir, base, stat: OnceLock::from((String::new(), kind)) }
+    pub(crate) fn new(dir: Arc<[u8]>, base: Vec<u8>, kind: EntryKind) -> Entry {
+        Entry { dir, base, stat: OnceLock::from((Vec::new(), kind)) }
     }
 
-    fn stat(&self, fs: &dyn FS) -> &(String, EntryKind) {
+    fn stat(&self, fs: &dyn FS) -> &(Vec<u8>, EntryKind) {
         self.stat.get_or_init(|| fs.kind(&self.dir, &self.base))
     }
 
@@ -82,12 +121,12 @@ impl Entry {
         self.stat(fs).1
     }
 
-    pub fn symlink(&self, fs: &dyn FS) -> &str {
+    pub fn symlink(&self, fs: &dyn FS) -> &[u8] {
         &self.stat(fs).0
     }
 
     /// The name of this entry with its original case
-    pub fn base(&self) -> &str {
+    pub fn base(&self) -> &[u8] {
         &self.base
     }
 }
@@ -99,7 +138,7 @@ pub(crate) struct AccessedEntries {
 
 #[derive(Default, Debug)]
 pub(crate) struct AccessedEntriesState {
-    pub(crate) was_present: HashMap<String, bool>,
+    pub(crate) was_present: HashMap<Vec<u8>, bool>,
 
     // If this is nil, "sorted_keys()" was not accessed. This means we should
     // check for whether this directory has changed or not by seeing if any of
@@ -117,33 +156,33 @@ pub(crate) struct AccessedEntriesState {
     // then we won't invalidate the build if random unrelated entries are added
     // or removed. But if "sorted_keys()" is called, we need to invalidate the
     // build if anything about the set of entries in this directory is changed.
-    pub(crate) all_entries: Option<Vec<String>>,
+    pub(crate) all_entries: Option<Vec<Vec<u8>>>,
 }
 
 /// Like the Go version, this is cheap to copy and all copies share the same
 /// immutable map of entries
 #[derive(Clone, Default, Debug)]
 pub struct DirEntries {
-    pub(crate) data: Option<Arc<HashMap<String, Arc<Entry>>>>,
+    pub(crate) data: Option<Arc<HashMap<Vec<u8>, Arc<Entry>>>>,
     pub(crate) accessed_entries: Option<Arc<AccessedEntries>>,
-    pub(crate) dir: Arc<str>,
+    pub(crate) dir: Arc<[u8]>,
 }
 
-pub fn make_empty_dir_entries(dir: &str) -> DirEntries {
+pub fn make_empty_dir_entries(dir: &[u8]) -> DirEntries {
     DirEntries { dir: Arc::from(dir), data: Some(Arc::new(HashMap::new())), accessed_entries: None }
 }
 
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct DifferentCase {
-    pub dir: String,
-    pub query: String,
-    pub actual: String,
+    pub dir: Vec<u8>,
+    pub query: Vec<u8>,
+    pub actual: Vec<u8>,
 }
 
 impl DirEntries {
-    pub fn get(&self, query: &str) -> (Option<&Arc<Entry>>, Option<DifferentCase>) {
+    pub fn get(&self, query: &[u8]) -> (Option<&Arc<Entry>>, Option<DifferentCase>) {
         if let Some(data) = &self.data {
-            let key = to_lower(query);
+            let key = lower_key(query);
             let entry = data.get(&key);
 
             // Track whether this specific entry was present or absent for watch mode
@@ -156,8 +195,8 @@ impl DirEntries {
                     return (
                         Some(entry),
                         Some(DifferentCase {
-                            dir: self.dir.to_string(),
-                            query: query.to_string(),
+                            dir: self.dir.to_vec(),
+                            query: query.to_vec(),
                             actual: entry.base.clone(),
                         }),
                     );
@@ -180,11 +219,11 @@ impl DirEntries {
         }
     }
 
-    pub fn sorted_keys(&self) -> Vec<String> {
+    pub fn sorted_keys(&self) -> Vec<Vec<u8>> {
         let Some(data) = &self.data else {
             return Vec::new();
         };
-        let mut keys: Vec<String> = data.values().map(|entry| entry.base.clone()).collect();
+        let mut keys: Vec<Vec<u8>> = data.values().map(|entry| entry.base.clone()).collect();
         keys.sort();
 
         // Track the exact set of all entries for watch mode
@@ -229,15 +268,16 @@ impl OpenedFile for InMemoryOpenedFile {
 /// Where the Go methods return a canonical error and an original error,
 /// these return a "ReadError" that has both. Where they return a string and
 /// a boolean for success, these return an "Option".
+/// Paths, like Go strings, can contain arbitrary bytes.
 pub trait FS: Send + Sync {
     /// The returned map is immutable and is cached across invocations. Do not
     /// mutate it.
-    fn read_directory(&self, path: &str) -> Result<DirEntries, ReadError>;
+    fn read_directory(&self, path: &[u8]) -> Result<DirEntries, ReadError>;
 
     /// Like a Go string, the contents are a sequence of bytes that isn't
     /// necessarily valid UTF-8
-    fn read_file(&self, path: &str) -> Result<SharedBytes, ReadError>;
-    fn open_file(&self, path: &str) -> Result<Box<dyn OpenedFile>, ReadError>;
+    fn read_file(&self, path: &[u8]) -> Result<SharedBytes, ReadError>;
+    fn open_file(&self, path: &[u8]) -> Result<Box<dyn OpenedFile>, ReadError>;
 
     /// This is a key made from the information returned by "stat". It is intended
     /// to be different if the file has been edited, and to otherwise be equal if
@@ -250,25 +290,25 @@ pub trait FS: Send + Sync {
     /// Additional reading:
     /// - https://github.com/npm/npm/pull/20027
     /// - https://github.com/golang/go/commit/7dea509703eb5ad66a35628b12a678110fbb1f72
-    fn mod_key(&self, path: &str) -> Result<ModKey, Error>;
+    fn mod_key(&self, path: &[u8]) -> Result<ModKey, Error>;
 
     // This is part of the interface because the mock interface used for tests
     // should not depend on file system behavior (i.e. different slashes for
     // Windows) while the real interface should.
-    fn is_abs(&self, path: &str) -> bool;
-    fn abs(&self, path: &str) -> Option<String>;
-    fn dir(&self, path: &str) -> String;
-    fn base(&self, path: &str) -> String;
-    fn ext(&self, path: &str) -> String;
-    fn join(&self, parts: &[&str]) -> String;
-    fn cwd(&self) -> &str;
-    fn rel(&self, base: &str, target: &str) -> Option<String>;
-    fn eval_symlinks(&self, path: &str) -> Option<String>;
+    fn is_abs(&self, path: &[u8]) -> bool;
+    fn abs(&self, path: &[u8]) -> Option<Vec<u8>>;
+    fn dir(&self, path: &[u8]) -> Vec<u8>;
+    fn base(&self, path: &[u8]) -> Vec<u8>;
+    fn ext(&self, path: &[u8]) -> Vec<u8>;
+    fn join(&self, parts: &[&[u8]]) -> Vec<u8>;
+    fn cwd(&self) -> &[u8];
+    fn rel(&self, base: &[u8], target: &[u8]) -> Option<Vec<u8>>;
+    fn eval_symlinks(&self, path: &[u8]) -> Option<Vec<u8>>;
 
     /// This is used in the implementation of "Entry". It returns the target
     /// of the symbolic link (if it is one) and the kind of the entry.
     #[doc(hidden)]
-    fn kind(&self, dir: &str, base: &str) -> (String, EntryKind);
+    fn kind(&self, dir: &[u8], base: &[u8]) -> (Vec<u8>, EntryKind);
 
     /// This is a set of all files used and all directories checked. The build
     /// must be invalidated if any of these watched files change.
@@ -277,11 +317,11 @@ pub trait FS: Send + Sync {
 
 #[derive(Default)]
 pub struct WatchData {
-    /// These functions return a non-empty path as a string if the file system
+    /// These functions return a non-empty path if the file system
     /// entry has been modified. For files, the returned path is the same as the
     /// file path. For directories, the returned path is either the directory
     /// itself or a file in the directory that was changed.
-    pub paths: HashMap<String, Box<dyn Fn() -> String + Send + Sync>>,
+    pub paths: HashMap<Vec<u8>, Box<dyn Fn() -> Vec<u8> + Send + Sync>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
@@ -348,22 +388,19 @@ pub fn check_if_windows() -> bool {
 /// This is a fork of Go's "os.MkdirAll". The Go version exists to work around
 /// bugs with the WebAssembly build target, and it's kept because it goes
 /// through the "FS" abstraction to find the parent directory.
-pub fn mkdir_all(fs: &dyn FS, path: &str, perm: u32) -> Result<(), Error> {
+pub fn mkdir_all(fs: &dyn FS, path: &[u8], perm: u32) -> Result<(), Error> {
     // Run "join" once to run "clean" on the path, which removes trailing slashes
     mkdir_all_impl(fs, &fs.join(&[path]), perm)
 }
 
-fn mkdir_all_impl(fs: &dyn FS, path: &str, perm: u32) -> Result<(), Error> {
+fn mkdir_all_impl(fs: &dyn FS, path: &[u8], perm: u32) -> Result<(), Error> {
+    let native = os_path(path);
     // Fast path: if we can tell whether path is a directory or file, stop with success or error.
-    if let Ok(dir) = std::fs::metadata(path) {
+    if let Ok(dir) = std::fs::metadata(&native) {
         if dir.is_dir() {
             return Ok(());
         }
-        return Err(Error::PathError {
-            op: "mkdir",
-            path: path.to_string(),
-            err: Box::new(Error::Errno(Errno::ENOTDIR)),
-        });
+        return Err(Error::PathError { op: "mkdir", path: path.to_vec(), err: Box::new(Error::Errno(Errno::ENOTDIR)) });
     }
 
     // Slow path: make sure parent exists and then call Mkdir for path.
@@ -377,18 +414,18 @@ fn mkdir_all_impl(fs: &dyn FS, path: &str, perm: u32) -> Result<(), Error> {
     #[cfg(unix)]
     let result = {
         use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new().mode(perm).create(path)
+        std::fs::DirBuilder::new().mode(perm).create(&native)
     };
     #[cfg(not(unix))]
     let result = {
         // Permission bits don't mean anything here
         let _ = perm;
-        std::fs::create_dir(path)
+        std::fs::create_dir(&native)
     };
     if let Err(err) = result {
         // Handle arguments like "foo/." by
         // double-checking that directory doesn't exist.
-        if let Ok(dir) = std::fs::symlink_metadata(path) {
+        if let Ok(dir) = std::fs::symlink_metadata(&native) {
             if dir.is_dir() {
                 return Ok(());
             }

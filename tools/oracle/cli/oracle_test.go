@@ -1220,6 +1220,13 @@ func TestZZOracle(t *testing.T) {
 		{[]string{"--color=false"}, fs.MockUnix, "/work", "/work/sub/read-error.json", "", false},
 		{[]string{"--color=false"}, fs.MockUnix, "/work", "/other/read-error.json", "", false},
 		{[]string{"--color=false"}, fs.MockWindows, `C:\work`, `C:\work\sub\read-error.json`, "", false},
+		// The path must be resolved and quoted as bytes, even on Windows.
+		{[]string{"--color=false"}, fs.MockUnix, "/work", "/work/\xff/read-error.json", "", false},
+		{[]string{"--color=false"}, fs.MockWindows, "C:\\work", "C:\\work\\\xed\xa0\x80\\read-error.json", "", false},
+		// A successful read with a warning also checks that the non-UTF-8 prefix
+		// shared with the working directory is removed before formatting.
+		{[]string{"--color=false"}, fs.MockUnix, "/work/\xff", "/work/\xff/cache.json", "{\"k\":false,\"k\":\"v\"}", true},
+		{[]string{"--color=false"}, fs.MockWindows, "C:\\work\\\xfe", "C:\\work\\\xfe\\sub\\cache.json", "{\"k\":\"v\",\"k\":false}", true},
 		// Valid JSON files
 		{[]string{"--color=false"}, fs.MockUnix, "/work", "/work/cache.json", `{}`, true},
 		{[]string{"--color=false"}, fs.MockUnix, "/work", "/work/cache.json", `{"foo": "a"}`, true},

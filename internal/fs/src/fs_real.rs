@@ -6,22 +6,22 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex};
 
 use go_std::strconv;
-use go_std::strings::to_lower;
 use go_std::SharedBytes;
 
 use crate::filepath::GoFilepath;
 use crate::fs_zip::ZipFS;
 use crate::{
-    check_if_windows, lock, modkey, AccessedEntries, DirEntries, DirEntry, Entry, EntryKind, Error, FileEntry,
-    FileOpenGuard, ModKey, NoEntry, OpenedFile, ReadError, WatchData, EINVAL, ENOENT, ENOTDIR, FS,
+    check_if_windows, lock, lower_key, modkey, os_bytes, os_path, AccessedEntries, DirEntries, DirEntry, Entry,
+    EntryKind, Error, FileEntry, FileOpenGuard, ModKey, NoEntry, OpenedFile, ReadError, WatchData, EINVAL, ENOENT,
+    ENOTDIR, FS,
 };
 
 struct RealFS {
     // Stores the file entries for directories we've listed before
-    entries: Mutex<HashMap<String, Result<DirEntries, ReadError>>>,
+    entries: Mutex<HashMap<Vec<u8>, Result<DirEntries, ReadError>>>,
 
     // This stores data that will end up being returned by "watch_data()"
-    watch_data: Option<Mutex<HashMap<String, PrivateWatchData>>>,
+    watch_data: Option<Mutex<HashMap<Vec<u8>, PrivateWatchData>>>,
 
     // The Go code compiles support for both Unix and Windows paths into all
     // executables and switches between them at run-time (to work around bugs
@@ -58,7 +58,7 @@ struct PrivateWatchData {
 
 #[derive(Clone, Default, Debug)]
 pub struct RealFSOptions {
-    pub abs_working_dir: String,
+    pub abs_working_dir: Vec<u8>,
     pub want_watch_data: bool,
     pub do_not_cache: bool,
 }
@@ -81,17 +81,16 @@ pub fn real_fs(options: RealFSOptions) -> Result<Arc<dyn FS>, Error> {
         // returns the path without the link. Symbolic links are resolved just
         // below, so the result is the same either way.
         if let Ok(cwd) = std::env::current_dir() {
-            fp.cwd = cwd.to_string_lossy().into_owned();
+            fp.cwd = os_bytes(cwd.into_os_string());
         } else if fp.is_windows {
-            fp.cwd = "C:\\".to_string();
+            fp.cwd = b"C:\\".to_vec();
         } else {
-            fp.cwd = "/".to_string();
+            fp.cwd = b"/".to_vec();
         }
     } else if !fp.is_abs(&fp.cwd) {
-        return Err(Error::Other(format!(
-            "The working directory {} is not an absolute path",
-            strconv::quote_str(&fp.cwd)
-        )));
+        return Err(Error::Other(
+            format!("The working directory {} is not an absolute path", strconv::quote(&fp.cwd)).into_bytes(),
+        ));
     }
 
     // Resolve symlinks in the current working directory. Symlinks are resolved
@@ -161,14 +160,15 @@ fn canonicalize_error(fp: &GoFilepath, err: Error) -> Error {
 // are two steps that fail in different ways. The standard library here only
 // has one function that does both, so the first step is done separately to
 // be able to tell which one failed.
-fn readdir(fp: &GoFilepath, dirname: &str) -> Result<Vec<String>, ReadError> {
+fn readdir(fp: &GoFilepath, dirname: &[u8]) -> Result<Vec<Vec<u8>>, ReadError> {
     let _guard = FileOpenGuard::new();
 
+    let native = os_path(dirname);
     // Stop now if there was an error
     #[cfg(unix)]
-    let opened = File::open(dirname).map(|_| ());
+    let opened = File::open(&native).map(|_| ());
     #[cfg(not(unix))]
-    let opened = std::fs::metadata(dirname).map(|_| ());
+    let opened = std::fs::metadata(&native).map(|_| ());
     if let Err(err) = opened {
         let original_error = Error::path_error("open", dirname, &err);
         return Err(ReadError { canonical_error: canonicalize_error(fp, original_error.clone()), original_error });
@@ -194,7 +194,7 @@ fn readdir(fp: &GoFilepath, dirname: &str) -> Result<Vec<String>, ReadError> {
 
         // On Windows, the error for trying to list something that isn't a
         // directory isn't the one that Go reports as ENOTDIR
-        if cfg!(windows) && std::fs::metadata(dirname).is_ok_and(|info| !info.is_dir()) {
+        if cfg!(windows) && std::fs::metadata(&native).is_ok_and(|info| !info.is_dir()) {
             canonical_error = ENOTDIR;
         }
 
@@ -202,15 +202,15 @@ fn readdir(fp: &GoFilepath, dirname: &str) -> Result<Vec<String>, ReadError> {
     };
 
     let mut entries = Vec::new();
-    for entry in std::fs::read_dir(dirname).map_err(|err| read_error(&err))? {
+    for entry in std::fs::read_dir(&native).map_err(|err| read_error(&err))? {
         let entry = entry.map_err(|err| read_error(&err))?;
-        entries.push(entry.file_name().to_string_lossy().into_owned());
+        entries.push(os_bytes(entry.file_name()));
     }
     Ok(entries)
 }
 
-fn read_whole_file(path: &str) -> Result<Vec<u8>, Error> {
-    let mut file = File::open(path).map_err(|err| Error::path_error("open", path, &err))?;
+fn read_whole_file(path: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut file = File::open(os_path(path)).map_err(|err| Error::path_error("open", path, &err))?;
     let mut buffer = Vec::new();
     if let Ok(info) = file.metadata() {
         buffer.reserve_exact(info.len() as usize + 1);
@@ -231,7 +231,7 @@ impl OpenedFile for RealOpenedFile {
 
     fn read(&mut self, start: usize, end: usize) -> Result<Vec<u8>, Error> {
         let Some(handle) = &mut self.handle else {
-            return Err(Error::Other("file already closed".to_string()));
+            return Err(Error::Other(b"file already closed".to_vec()));
         };
         let mut bytes = vec![0u8; end - start];
         let mut remaining = &mut bytes[..];
@@ -241,7 +241,7 @@ impl OpenedFile for RealOpenedFile {
         while !remaining.is_empty() {
             match handle.read(remaining) {
                 // This is what Go's "io.EOF" error looks like
-                Ok(0) => return Err(Error::Other("EOF".to_string())),
+                Ok(0) => return Err(Error::Other(b"EOF".to_vec())),
                 Ok(n) => remaining = &mut remaining[n..],
                 Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(err) => return Err(Error::from_io(&err)),
@@ -258,7 +258,7 @@ impl OpenedFile for RealOpenedFile {
 }
 
 impl FS for RealFS {
-    fn read_directory(&self, dir: &str) -> Result<DirEntries, ReadError> {
+    fn read_directory(&self, dir: &[u8]) -> Result<DirEntries, ReadError> {
         if !self.do_not_cache_entries {
             // First, check the cache
             if let Some(cached) = lock(&self.entries).get(dir) {
@@ -268,7 +268,7 @@ impl FS for RealFS {
         }
 
         // Cache miss: read the directory entries
-        let dir_name: Arc<str> = Arc::from(dir);
+        let dir_name: Arc<[u8]> = Arc::from(dir);
         let mut accessed_entries = None;
         let names = readdir(&self.fp, dir).map_err(|mut err| {
             // Unwrap to get the underlying error
@@ -283,7 +283,7 @@ impl FS for RealFS {
             let accessed = Arc::new(AccessedEntries::default());
             accessed_entries = Some(accessed.clone());
             watch_data.insert(
-                dir.to_string(),
+                dir.to_vec(),
                 PrivateWatchData { accessed_entries: Some(accessed), state, ..Default::default() },
             );
         }
@@ -294,7 +294,7 @@ impl FS for RealFS {
                 // Call "stat" lazily for performance. The "@material-ui/icons" package
                 // contains a directory with over 11,000 entries in it and running "stat"
                 // for each entry was a big performance issue for that package.
-                data.insert(to_lower(&name), Arc::new(Entry::new_lazy(dir_name.clone(), name)));
+                data.insert(lower_key(&name), Arc::new(Entry::new_lazy(dir_name.clone(), name)));
             }
             DirEntries { dir: dir_name, data: Some(Arc::new(data)), accessed_entries }
         });
@@ -302,12 +302,12 @@ impl FS for RealFS {
         // Update the cache unconditionally. Even if the read failed, we don't want to
         // retry again later. The directory is inaccessible so trying again is wasted.
         if !self.do_not_cache_entries {
-            lock(&self.entries).insert(dir.to_string(), result.clone());
+            lock(&self.entries).insert(dir.to_vec(), result.clone());
         }
         result
     }
 
-    fn read_file(&self, path: &str) -> Result<SharedBytes, ReadError> {
+    fn read_file(&self, path: &[u8]) -> Result<SharedBytes, ReadError> {
         let _guard = FileOpenGuard::new();
         let result = read_whole_file(path).map(SharedBytes::from).map_err(|original_error| ReadError {
             canonical_error: canonicalize_error(&self.fp, original_error.clone()),
@@ -329,26 +329,26 @@ impl FS for RealFS {
                 data.state = StateFileNeedModKey;
             }
             data.file_contents = result.clone().unwrap_or_default();
-            watch_data.insert(path.to_string(), data);
+            watch_data.insert(path.to_vec(), data);
         }
 
         result
     }
 
-    fn open_file(&self, path: &str) -> Result<Box<dyn OpenedFile>, ReadError> {
+    fn open_file(&self, path: &[u8]) -> Result<Box<dyn OpenedFile>, ReadError> {
         let _guard = FileOpenGuard::new();
         let to_read_error = |original_error: Error| ReadError {
             canonical_error: canonicalize_error(&self.fp, original_error.clone()),
             original_error,
         };
 
-        let f = File::open(path).map_err(|err| to_read_error(Error::path_error("open", path, &err)))?;
+        let f = File::open(os_path(path)).map_err(|err| to_read_error(Error::path_error("open", path, &err)))?;
         let info = f.metadata().map_err(|err| to_read_error(Error::path_error("stat", path, &err)))?;
 
         Ok(Box::new(RealOpenedFile { handle: Some(f), len: info.len() as usize }))
     }
 
-    fn mod_key(&self, path: &str) -> Result<ModKey, Error> {
+    fn mod_key(&self, path: &[u8]) -> Result<ModKey, Error> {
         let _guard = FileOpenGuard::new();
         let result = modkey::mod_key(path);
 
@@ -368,55 +368,55 @@ impl FS for RealFS {
                 data.state = StateFileHasModKey;
             }
             data.mod_key = result.clone().unwrap_or_default();
-            watch_data.insert(path.to_string(), data);
+            watch_data.insert(path.to_vec(), data);
         }
 
         result
     }
 
-    fn is_abs(&self, p: &str) -> bool {
+    fn is_abs(&self, p: &[u8]) -> bool {
         self.fp.is_abs(p)
     }
 
-    fn abs(&self, p: &str) -> Option<String> {
+    fn abs(&self, p: &[u8]) -> Option<Vec<u8>> {
         Some(self.fp.abs(p))
     }
 
-    fn dir(&self, p: &str) -> String {
+    fn dir(&self, p: &[u8]) -> Vec<u8> {
         self.fp.dir(p)
     }
 
-    fn base(&self, p: &str) -> String {
+    fn base(&self, p: &[u8]) -> Vec<u8> {
         self.fp.base(p)
     }
 
-    fn ext(&self, p: &str) -> String {
-        self.fp.ext(p).to_string()
+    fn ext(&self, p: &[u8]) -> Vec<u8> {
+        self.fp.ext(p).to_vec()
     }
 
-    fn join(&self, parts: &[&str]) -> String {
+    fn join(&self, parts: &[&[u8]]) -> Vec<u8> {
         self.fp.clean(&self.fp.join(parts))
     }
 
-    fn cwd(&self) -> &str {
+    fn cwd(&self) -> &[u8] {
         &self.fp.cwd
     }
 
-    fn rel(&self, base: &str, target: &str) -> Option<String> {
+    fn rel(&self, base: &[u8], target: &[u8]) -> Option<Vec<u8>> {
         self.fp.rel(base, target).ok()
     }
 
-    fn eval_symlinks(&self, path: &str) -> Option<String> {
+    fn eval_symlinks(&self, path: &[u8]) -> Option<Vec<u8>> {
         self.fp.eval_symlinks(path).ok()
     }
 
-    fn kind(&self, dir: &str, base: &str) -> (String, EntryKind) {
+    fn kind(&self, dir: &[u8], base: &[u8]) -> (Vec<u8>, EntryKind) {
         let entry_path = self.fp.join(&[dir, base]);
-        let mut symlink = String::new();
+        let mut symlink = Vec::new();
 
         // Use "lstat" since we want information about symbolic links
         let _guard = FileOpenGuard::new();
-        let Ok(stat) = std::fs::symlink_metadata(&entry_path) else {
+        let Ok(stat) = std::fs::symlink_metadata(os_path(&entry_path)) else {
             return (symlink, NoEntry);
         };
         let mut file_type = stat.file_type();
@@ -428,7 +428,7 @@ impl FS for RealFS {
             };
 
             // Re-run "lstat" on the symlink target to see if it's a file or not
-            let Ok(stat2) = std::fs::symlink_metadata(&link) else {
+            let Ok(stat2) = std::fs::symlink_metadata(os_path(&link)) else {
                 return (symlink, NoEntry); // Skip over this entry
             };
             file_type = stat2.file_type();
@@ -447,7 +447,7 @@ impl FS for RealFS {
     }
 
     fn watch_data(&self) -> WatchData {
-        let mut paths: HashMap<String, Box<dyn Fn() -> String + Send + Sync>> = HashMap::new();
+        let WatchData { mut paths } = WatchData::default();
         let Some(watch_data) = &self.watch_data else {
             return WatchData { paths };
         };
@@ -479,7 +479,7 @@ impl FS for RealFS {
                             if readdir(&fp, &path).is_ok() {
                                 return path.clone();
                             }
-                            String::new()
+                            Vec::new()
                         }),
                     );
                 }
@@ -492,7 +492,7 @@ impl FS for RealFS {
                                 return path.clone();
                             };
                             let Some(accessed_entries) = &data.accessed_entries else {
-                                return String::new();
+                                return Vec::new();
                             };
                             let accessed_entries = lock(&accessed_entries.state);
                             if let Some(all_entries) = &accessed_entries.all_entries {
@@ -506,18 +506,18 @@ impl FS for RealFS {
                                 }
                             } else {
                                 // Check individual entries
-                                let mut lookup: HashMap<String, &str> = HashMap::with_capacity(names.len());
+                                let mut lookup: HashMap<Vec<u8>, &[u8]> = HashMap::with_capacity(names.len());
                                 for name in &names {
-                                    lookup.insert(to_lower(name), name);
+                                    lookup.insert(lower_key(name), name);
                                 }
                                 for (name, &was_present) in &accessed_entries.was_present {
                                     let original_name = lookup.get(name).copied();
                                     if was_present != original_name.is_some() {
-                                        return fp.clean(&fp.join(&[&path, original_name.unwrap_or("")]));
+                                        return fp.clean(&fp.join(&[&path, original_name.unwrap_or(b"")]));
                                     }
                                 }
                             }
-                            String::new()
+                            Vec::new()
                         }),
                     );
                 }
@@ -526,10 +526,10 @@ impl FS for RealFS {
                     paths.insert(
                         key,
                         Box::new(move || {
-                            if std::fs::metadata(&path).is_ok_and(|info| !info.is_dir()) {
+                            if std::fs::metadata(os_path(&path)).is_ok_and(|info| !info.is_dir()) {
                                 return path.clone();
                             }
-                            String::new()
+                            Vec::new()
                         }),
                     );
                 }
@@ -541,7 +541,7 @@ impl FS for RealFS {
                             if modkey::mod_key(&path) != Ok(data.mod_key) {
                                 return path.clone();
                             }
-                            String::new()
+                            Vec::new()
                         }),
                     );
                 }
@@ -550,10 +550,10 @@ impl FS for RealFS {
                     paths.insert(
                         key,
                         Box::new(move || {
-                            if !std::fs::read(&path).is_ok_and(|buffer| buffer == data.file_contents[..]) {
+                            if !std::fs::read(os_path(&path)).is_ok_and(|buffer| buffer == data.file_contents[..]) {
                                 return path.clone();
                             }
-                            String::new()
+                            Vec::new()
                         }),
                     );
                 }

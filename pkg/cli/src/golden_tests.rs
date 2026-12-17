@@ -495,58 +495,58 @@ struct ErrorMockFS {
 }
 
 impl fs::FS for ErrorMockFS {
-    fn read_directory(&self, path: &str) -> Result<fs::DirEntries, fs::ReadError> {
+    fn read_directory(&self, path: &[u8]) -> Result<fs::DirEntries, fs::ReadError> {
         self.inner.read_directory(path)
     }
 
-    fn read_file(&self, path: &str) -> Result<SharedBytes, fs::ReadError> {
-        if path.ends_with("/read-error.json") || path.ends_with("\\read-error.json") {
-            return Err(fs::ReadError::both(fs::Error::Other("permission denied".to_string())));
+    fn read_file(&self, path: &[u8]) -> Result<SharedBytes, fs::ReadError> {
+        if path.ends_with(b"/read-error.json") || path.ends_with(b"\\read-error.json") {
+            return Err(fs::ReadError::both(fs::Error::Other(b"permission denied".to_vec())));
         }
         self.inner.read_file(path)
     }
 
-    fn open_file(&self, path: &str) -> Result<Box<dyn fs::OpenedFile>, fs::ReadError> {
+    fn open_file(&self, path: &[u8]) -> Result<Box<dyn fs::OpenedFile>, fs::ReadError> {
         self.inner.open_file(path)
     }
 
-    fn mod_key(&self, path: &str) -> Result<fs::ModKey, fs::Error> {
+    fn mod_key(&self, path: &[u8]) -> Result<fs::ModKey, fs::Error> {
         self.inner.mod_key(path)
     }
 
-    fn is_abs(&self, path: &str) -> bool {
+    fn is_abs(&self, path: &[u8]) -> bool {
         self.inner.is_abs(path)
     }
 
-    fn abs(&self, path: &str) -> Option<String> {
+    fn abs(&self, path: &[u8]) -> Option<Vec<u8>> {
         self.inner.abs(path)
     }
 
-    fn dir(&self, path: &str) -> String {
+    fn dir(&self, path: &[u8]) -> Vec<u8> {
         self.inner.dir(path)
     }
 
-    fn base(&self, path: &str) -> String {
+    fn base(&self, path: &[u8]) -> Vec<u8> {
         self.inner.base(path)
     }
 
-    fn ext(&self, path: &str) -> String {
+    fn ext(&self, path: &[u8]) -> Vec<u8> {
         self.inner.ext(path)
     }
 
-    fn join(&self, parts: &[&str]) -> String {
+    fn join(&self, parts: &[&[u8]]) -> Vec<u8> {
         self.inner.join(parts)
     }
 
-    fn rel(&self, base: &str, target: &str) -> Option<String> {
+    fn rel(&self, base: &[u8], target: &[u8]) -> Option<Vec<u8>> {
         self.inner.rel(base, target)
     }
 
-    fn cwd(&self) -> &str {
+    fn cwd(&self) -> &[u8] {
         self.inner.cwd()
     }
 
-    fn eval_symlinks(&self, path: &str) -> Option<String> {
+    fn eval_symlinks(&self, path: &[u8]) -> Option<Vec<u8>> {
         self.inner.eval_symlinks(path)
     }
 
@@ -554,7 +554,7 @@ impl fs::FS for ErrorMockFS {
         self.inner.watch_data()
     }
 
-    fn kind(&self, dir: &str, base: &str) -> (String, fs::EntryKind) {
+    fn kind(&self, dir: &[u8], base: &[u8]) -> (Vec<u8>, fs::EntryKind) {
         self.inner.kind(dir, base)
     }
 }
@@ -563,8 +563,8 @@ fn run_mc_parse_case(line: &str) -> String {
     let f: Vec<&str> = line.split('\t').collect();
     let os_args = decode_args(f[1]);
     let mock_kind = if f[2] == "1" { fs::MockWindows } else { fs::MockUnix };
-    let cwd = unhex_str(f[3]);
-    let path = unhex_str(f[4]);
+    let cwd = unhex(f[3]);
+    let path = unhex(f[4]);
     let present = f[5] == "1";
     let contents = unhex(f[6]);
 

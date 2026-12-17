@@ -106,10 +106,18 @@ func TestZZOracle(t *testing.T) {
 
 	// 2. FSCache on MockFS (Unix and Windows): reading twice, missing files, directories, binary contents.
 	mockFiles := map[string]string{
-		"/a.js":         "console.log(1)\n",
-		"/dir/b.txt":    "hello\x00\xff\xfe\xed\xa0\x80world",
-		"/dir/sub/c.js": "",
-		"/café/d.ts":    "export const x = 42;",
+		"/a.js":             "console.log(1)\n",
+		"/dir/b.txt":        "hello\x00\xff\xfe\xed\xa0\x80world",
+		"/dir/sub/c.js":     "",
+		"/café/d.ts":        "export const x = 42;",
+		"/dir/\xff.js":      "unix ff",
+		"/dir/\xfe.js":      "unix fe",
+		"/dir/\ufffd.js":    "unix replacement",
+		"/\xed\xa0\x80/a":   "unix lone surrogate",
+		"\\dir\\\xff.js":    "windows ff",
+		"\\dir\\\xfe.js":    "windows fe",
+		"\\dir\\\ufffd.js":  "windows replacement",
+		"\\\xed\xa0\x80\\a": "windows lone surrogate",
 	}
 	mockQueries := []string{"/a.js", "/dir/b.txt", "/dir/sub/c.js", "/café/d.ts", "/missing.js", "/dir", "/dir/sub", "/"}
 	for _, kind := range []fs.MockKind{fs.MockUnix, fs.MockWindows} {
@@ -118,6 +126,11 @@ func TestZZOracle(t *testing.T) {
 		fmt.Fprintf(out, "mock-reset\t%d\n", int(kind))
 		for i := 0; i < 200; i++ {
 			q := mockQueries[r.intn(len(mockQueries))]
+			contents, cerr, oerr := cs.FSCache.ReadFile(mfs, q)
+			fmt.Fprintf(out, "mock-read\t%s\t%s\n", oh(q), oracleReadResult(contents, cerr, oerr, ""))
+		}
+		// Several different byte strings have the same lossy UTF-8 representation.
+		for _, q := range []string{"/dir/\xff.js", "/dir/\xfe.js", "/dir/\ufffd.js", "/dir/\xff.js", "/\xed\xa0\x80/a", "/dir/\x80.js"} {
 			contents, cerr, oerr := cs.FSCache.ReadFile(mfs, q)
 			fmt.Fprintf(out, "mock-read\t%s\t%s\n", oh(q), oracleReadResult(contents, cerr, oerr, ""))
 		}

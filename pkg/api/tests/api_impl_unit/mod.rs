@@ -451,49 +451,49 @@ fn golden_validate_regex() {
 struct FailingAbsFS(Arc<dyn fs::FS>);
 
 impl fs::FS for FailingAbsFS {
-    fn read_directory(&self, path: &str) -> Result<fs::DirEntries, fs::ReadError> {
+    fn read_directory(&self, path: &[u8]) -> Result<fs::DirEntries, fs::ReadError> {
         self.0.read_directory(path)
     }
-    fn read_file(&self, path: &str) -> Result<SharedBytes, fs::ReadError> {
+    fn read_file(&self, path: &[u8]) -> Result<SharedBytes, fs::ReadError> {
         self.0.read_file(path)
     }
-    fn open_file(&self, path: &str) -> Result<Box<dyn fs::OpenedFile>, fs::ReadError> {
+    fn open_file(&self, path: &[u8]) -> Result<Box<dyn fs::OpenedFile>, fs::ReadError> {
         self.0.open_file(path)
     }
-    fn mod_key(&self, path: &str) -> Result<fs::ModKey, fs::Error> {
+    fn mod_key(&self, path: &[u8]) -> Result<fs::ModKey, fs::Error> {
         self.0.mod_key(path)
     }
-    fn is_abs(&self, path: &str) -> bool {
+    fn is_abs(&self, path: &[u8]) -> bool {
         self.0.is_abs(path)
     }
-    fn abs(&self, path: &str) -> Option<String> {
-        if path.contains("FAIL_ABS") {
+    fn abs(&self, path: &[u8]) -> Option<Vec<u8>> {
+        if path.windows(b"FAIL_ABS".len()).any(|part| part == b"FAIL_ABS") {
             return None;
         }
         self.0.abs(path)
     }
-    fn dir(&self, path: &str) -> String {
+    fn dir(&self, path: &[u8]) -> Vec<u8> {
         self.0.dir(path)
     }
-    fn base(&self, path: &str) -> String {
+    fn base(&self, path: &[u8]) -> Vec<u8> {
         self.0.base(path)
     }
-    fn ext(&self, path: &str) -> String {
+    fn ext(&self, path: &[u8]) -> Vec<u8> {
         self.0.ext(path)
     }
-    fn join(&self, parts: &[&str]) -> String {
+    fn join(&self, parts: &[&[u8]]) -> Vec<u8> {
         self.0.join(parts)
     }
-    fn cwd(&self) -> &str {
+    fn cwd(&self) -> &[u8] {
         self.0.cwd()
     }
-    fn rel(&self, base: &str, target: &str) -> Option<String> {
+    fn rel(&self, base: &[u8], target: &[u8]) -> Option<Vec<u8>> {
         self.0.rel(base, target)
     }
-    fn eval_symlinks(&self, path: &str) -> Option<String> {
+    fn eval_symlinks(&self, path: &[u8]) -> Option<Vec<u8>> {
         self.0.eval_symlinks(path)
     }
-    fn kind(&self, dir: &str, base: &str) -> (String, fs::EntryKind) {
+    fn kind(&self, dir: &[u8], base: &[u8]) -> (Vec<u8>, fs::EntryKind) {
         self.0.kind(dir, base)
     }
     fn watch_data(&self) -> fs::WatchData {
@@ -502,11 +502,11 @@ impl fs::FS for FailingAbsFS {
 }
 
 fn make_test_fs(kind: &str) -> FailingAbsFS {
-    let empty: [(String, SharedBytes); 0] = [];
+    let empty: [(Vec<u8>, SharedBytes); 0] = [];
     let inner = match kind {
-        "unix" => fs::mock_fs(empty, fs::MockUnix, "/project"),
-        "win" => fs::mock_fs(empty, fs::MockWindows, r"C:\project"),
-        "star_cwd" => fs::mock_fs(empty, fs::MockUnix, "/proj*dir"),
+        "unix" => fs::mock_fs(empty, fs::MockUnix, b"/project"),
+        "win" => fs::mock_fs(empty, fs::MockWindows, br"C:\project"),
+        "star_cwd" => fs::mock_fs(empty, fs::MockUnix, b"/proj*dir"),
         other => panic!("unknown fs kind: {other}"),
     };
     FailingAbsFS(inner)

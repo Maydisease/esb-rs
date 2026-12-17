@@ -42,21 +42,16 @@ pub fn file_url_from_file_path(file_path: impl AsRef<[u8]>) -> URL {
     URL { scheme: "file".into(), path, ..Default::default() }
 }
 
-pub fn file_path_from_file_url(fs: &dyn fs::FS, file_url: &URL) -> String {
-    // Note: fs paths in this port are UTF-8 strings. Keep the original bytes
-    // available separately for URLs that decode to an invalid UTF-8 path.
-    let path = file_path_from_file_url_bytes(fs, file_url);
-    String::from_utf8(path).unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned())
-}
+pub use file_path_from_file_url as file_path_from_file_url_bytes;
 
-pub fn file_path_from_file_url_bytes(fs: &dyn fs::FS, file_url: &URL) -> Vec<u8> {
+pub fn file_path_from_file_url(fs: &dyn fs::FS, file_url: &URL) -> Vec<u8> {
     let path = &file_url.path;
 
     // Convert URL-style paths back into Windows-style paths if needed:
     //
     //   "/C:/Users/User/foo.js.map" => "C:\\Users\\User\\foo.js.map"
     //
-    if !fs.cwd().starts_with('/') {
+    if !fs.cwd().starts_with(b"/") {
         let path = path.strip_prefix(b"/").unwrap_or(path);
         // This is needed for "filepath.Rel()" to work
         return path.iter().map(|&c| if c == b'/' { b'\\' } else { c }).collect();

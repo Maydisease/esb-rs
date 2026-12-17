@@ -5,13 +5,13 @@
 /// TODO: Replace with `resolver::make_pretty_paths` once
 /// `internal/resolver/resolver.go` (`MakePrettyPaths`, lines 1093–1122) is ported.
 pub(crate) fn resolver_make_pretty_paths(fs: &dyn fs::FS, path: &logger::Path) -> logger::PrettyPaths {
-    let mut abs_path = String::from_utf8_lossy(&path.text).into_owned();
-    let mut rel_path = abs_path.clone();
+    // Note: PrettyPaths is display text. Resolve the original bytes before conversion.
+    let mut abs_path = go_std::utf8::to_string_like_go(&path.text).into_owned();
+    let mut rel_path;
 
     if path.namespace == "file" {
-        if let Some(rel) = fs.rel(fs.cwd(), &rel_path) {
-            rel_path = rel;
-        }
+        let rel = fs.rel(fs.cwd(), &path.text);
+        rel_path = go_std::utf8::to_string_like_go(rel.as_deref().unwrap_or(&path.text)).into_owned();
 
         // These human-readable paths are used in error messages, comments in output
         // files, source names in source maps, and paths in the metadata JSON file.
@@ -19,9 +19,11 @@ pub(crate) fn resolver_make_pretty_paths(fs: &dyn fs::FS, path: &logger::Path) -
         // operating system it was run. Replace Windows backward slashes with standard
         // forward slashes.
         rel_path = rel_path.replace('\\', "/");
-    } else if !path.namespace.is_empty() {
-        abs_path = format!("{}:{}", path.namespace, abs_path);
-        rel_path = format!("{}:{}", path.namespace, rel_path);
+    } else {
+        if !path.namespace.is_empty() {
+            abs_path = format!("{}:{}", path.namespace, abs_path);
+        }
+        rel_path = abs_path.clone();
     }
 
     if path.is_disabled() {
