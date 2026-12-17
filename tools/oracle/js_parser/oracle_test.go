@@ -80,6 +80,11 @@ func oracleEmit(out *bufio.Writer, kind, options string, source logger.Source, r
 		}
 		locations.WriteByte(';')
 	}
+	// Keep the existing standalone parser rows unchanged. In the new
+	// parser rows, spell out an empty final column to avoid trailing tabs.
+	if locations.Len() == 0 && kind != "json" && kind != "map" && kind != "global" {
+		locations.WriteByte('-')
+	}
 	fmt.Fprintf(out, "%s\t%s\t%s\t%x\t%x\t%s\t%x\t%s\n", kind, options, source.KeyPath.Namespace, source.KeyPath.Text, source.Contents, result, messages.String(), locations.String())
 }
 
@@ -148,6 +153,13 @@ func TestZZOracle(t *testing.T) {
 	oracleJSON(out)
 	oracleSourceMaps(out)
 	oracleGlobalNames(out)
+	oracleCases(out)
+	oracleScopes(out)
+	oracleDefine(out)
+	oracleParser(out)
+	oracleDeferred(out)
+	oracleLiterals(out)
+	oracleUsage(out)
 	if err := out.Flush(); err != nil {
 		t.Fatal(err)
 	}

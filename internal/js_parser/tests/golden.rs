@@ -74,6 +74,9 @@ fn golden() {
         source.key_path.namespace = namespace.into();
         let log = logger::new_defer_log(logger::DeferLogNoVerboseOrDebug, None);
         let result = match kind {
+            // The in-crate tests exercise private parser state.
+            "cases" | "scopes" | "define" | "options" | "init" | "esm" | "deferred" | "literals" | "usage"
+            | "feature" => continue,
             "json" => json(log.clone(), &source, options),
             "map" => source_map(log.clone(), &source),
             "global" => global_name(log.clone(), &source),

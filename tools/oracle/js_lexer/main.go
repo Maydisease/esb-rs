@@ -166,7 +166,7 @@ func isTemplate(t js_lexer.T) bool {
 }
 
 // Returns false if the Go code crashed in a way that isn't a syntax error
-func run(r *rng, mode int, contents string) bool {
+func run(r *rng, mode int, contents, script, compact string) bool {
 	log := logger.NewDeferLog(logger.DeferLogAll, nil)
 	source := logger.Source{Contents: contents, PrettyPaths: logger.PrettyPaths{Abs: "/a.js", Rel: "a.js"}}
 	var lexer js_lexer.Lexer
@@ -204,11 +204,14 @@ func run(r *rng, mode int, contents string) bool {
 		transcript.WriteString(state('0', &lexer) + "\n")
 
 		lastOp := byte('N')
-		for step := 0; step < 250 && lexer.Token != js_lexer.TEndOfFile; step++ {
+		var saved []js_lexer.Lexer
+		for step := 0; step < len(script) || (script == "" && step < 250 && lexer.Token != js_lexer.TEndOfFile); step++ {
 			op := byte('N')
 			t := lexer.Token
 			isString := t == js_lexer.TStringLiteral || isTemplate(t)
 			switch {
+			case script != "":
+				op = script[step]
 			case mode <= 1 && r.intn(60) == 0:
 				op = "eUYab;x"[r.intn(7)]
 			case (t == js_lexer.TSlash || t == js_lexer.TSlashEquals) && r.intn(3) == 0:
@@ -236,6 +239,42 @@ func run(r *rng, mode int, contents string) bool {
 			extra := ""
 
 			switch op {
+			case '[':
+				saved = append(saved, lexer)
+				lexer.IsLogDisabled = true
+			case ']', '!', 'A', 'B':
+				index := len(saved) - 1
+				if op == 'A' || op == 'B' {
+					index = 0
+				}
+				if op == ']' || op == 'A' {
+					lexer = saved[index]
+				} else {
+					lexer.IsLogDisabled = saved[index].IsLogDisabled
+				}
+				saved = saved[:index]
+				extra = fmt.Sprintf(" disabled=%t", lexer.IsLogDisabled)
+			case 'p', 'q':
+				failed := false
+				func() {
+					old := lexer
+					lexer.IsLogDisabled = true
+					defer func() {
+						lexer = old
+						if r := recover(); r != nil {
+							if _, ok := r.(js_lexer.LexerPanic); !ok {
+								panic(r)
+							}
+							failed = true
+						}
+					}()
+					if op == 'p' {
+						lexer.Next()
+					} else {
+						lexer.StringLiteral()
+					}
+				}()
+				extra = fmt.Sprintf(" failed=%t", failed)
 			case 'N':
 				lexer.Next()
 			case 'J':
@@ -314,7 +353,10 @@ func run(r *rng, mode int, contents string) bool {
 	}
 	hash := fnv.New64a()
 	hash.Write([]byte(transcript.String()))
-	emit("lex", fmt.Sprint(mode), h(contents), string(ops), fmt.Sprintf("%016x", hash.Sum64()))
+	if compact == "" {
+		compact = h(contents)
+	}
+	emit("lex", fmt.Sprint(mode), compact, string(ops), fmt.Sprintf("%016x", hash.Sum64()))
 	return true
 }
 
@@ -334,10 +376,12 @@ func main() {
 				pieces = jsPieces
 			}
 		}
-		if run(r, mode, randomSource(r, pieces, 1+r.intn(24))) {
+		if run(r, mode, randomSource(r, pieces, 1+r.intn(24)), "", "") {
 			count++
 		}
 	}
+
+	snapshotCases()
 
 	for i := 0; i < 3000; i++ {
 		contents := randomSource(r, jsPieces, 5)
