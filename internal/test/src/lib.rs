@@ -32,7 +32,7 @@ pub fn source_for_test(contents: &str) -> logger::Source {
 pub fn source_for_test_bytes(contents: &[u8]) -> logger::Source {
     logger::Source {
         index: 0,
-        key_path: logger::Path { text: "<stdin>".to_string(), ..Default::default() },
+        key_path: logger::Path { text: b"<stdin>".to_vec(), ..Default::default() },
         pretty_paths: logger::PrettyPaths { abs: "<stdin>".to_string(), rel: "<stdin>".to_string() },
         contents: logger::SharedBytes::from(contents),
         identifier_name: "stdin".to_string(),

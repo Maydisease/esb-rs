@@ -579,7 +579,7 @@ func globWildcardName(w helpers.GlobWildcard) string {
 func (d *dumper) writePath(indent int, field string, p logger.Path) {
 	d.indent(indent)
 	fmt.Fprintf(&d.sb, "%s: text=", field)
-	d.writeStr("Path.Text", p.Text)
+	d.writeBytes(p.Text)
 	if p.Namespace != "" {
 		d.sb.WriteString(" namespace=")
 		d.writeStr("Path.Namespace", p.Namespace)

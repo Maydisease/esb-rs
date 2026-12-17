@@ -51,7 +51,7 @@ pub(super) fn check_golden(want: &str, run: impl Fn(&str, &Source, Log) -> Strin
         }
         count += 1;
         let mut source = test_util::source_for_test_bytes(&unhex(input));
-        source.key_path.text = String::from_utf8(unhex(path)).unwrap();
+        source.key_path.text = unhex(path);
         source.key_path.namespace = namespace.into();
         let log = logger::new_defer_log(logger::DeferLogAll, None);
         let result = run(options, &source, log.clone());

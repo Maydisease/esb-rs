@@ -141,7 +141,7 @@ fn fs_cache_hits_and_invalidates_by_mod_key() {
 fn source_index_cache_basics() {
     let cs = make_cache_set();
     assert_eq!(cs.source_index_cache.len_hint(), 17);
-    let p = Path { text: "/a.js".into(), namespace: "file".into(), ..Default::default() };
+    let p = Path { text: b"/a.js".to_vec(), namespace: "file".into(), ..Default::default() };
     let i1 = cs.source_index_cache.get(p.clone(), SourceIndexNormal);
     let i2 = cs.source_index_cache.get(p.clone(), SourceIndexNormal);
     let i3 = cs.source_index_cache.get(p, SourceIndexJSStubForCSS);

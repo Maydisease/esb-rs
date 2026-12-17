@@ -20,3 +20,5 @@ sourcemap.workspace = true
 
 [dev-dependencies]
 arena.workspace = true
+css_parser.workspace = true
+test_util.workspace = true

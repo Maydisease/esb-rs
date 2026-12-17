@@ -820,7 +820,7 @@ pub fn compile_filter_for_plugin(plugin_name: &str, kind: &str, filter: impl AsR
 }
 
 pub fn plugin_applies_to_path(path: &logger::Path, filter: &Regexp, namespace: &str) -> bool {
-    (namespace.is_empty() || path.namespace == namespace) && filter.match_string(&path.text)
+    (namespace.is_empty() || path.namespace == namespace) && filter.match_bytes(&path.text)
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -418,7 +418,7 @@ pub(crate) fn validate_global_name(log: &Log, text: impl AsRef<[u8]>, path: &str
     let text = text.as_ref();
     if !text.is_empty() {
         let source = logger::Source {
-            key_path: logger::Path { text: path.to_owned(), ..Default::default() },
+            key_path: logger::Path { text: path.as_bytes().to_vec(), ..Default::default() },
             pretty_paths: logger::PrettyPaths { abs: path.to_owned(), rel: path.to_owned() },
             contents: SharedBytes::from(text),
             ..Default::default()

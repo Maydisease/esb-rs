@@ -8719,7 +8719,7 @@ fn mutate_importrecord_path() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast.import_records[0];
-        target.path.text.push('x');
+        target.path.text.push(b'x');
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating ImportRecord.path did not change dump");
@@ -9508,7 +9508,7 @@ fn mutate_path_text() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast.import_records[0].path;
-        target.text.push('x');
+        target.text.push(b'x');
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating Path.text did not change dump");
@@ -9690,7 +9690,7 @@ fn mutate_source_key_path() {
     assert_eq!(dump(&ast), base);
     {
         let target = Arc::make_mut(ast.module_type_data.source.as_mut().unwrap());
-        target.key_path.text.push('x');
+        target.key_path.text.push(b'x');
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating Source.key_path did not change dump");

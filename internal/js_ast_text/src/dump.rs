@@ -224,7 +224,7 @@ impl Dumper {
     fn write_path(&mut self, indent: usize, field: &str, p: &Path) {
         self.indent(indent);
         let _ = write!(self.out, "{field}: text=");
-        self.write_str(&p.text);
+        self.write_bytes(&p.text);
         if !p.namespace.is_empty() {
             self.out.push_str(" namespace=");
             self.write_str(&p.namespace);

@@ -276,7 +276,7 @@ pub fn sort_msgs_stable(msgs: &mut [Msg]) {
 /// to represent an external module.
 #[derive(Clone, PartialEq, Eq, Hash, Default, Debug)]
 pub struct Path {
-    pub text: String,
+    pub text: Vec<u8>,
     pub namespace: String,
 
     /// This feature was added to support ancient CSS libraries that append things

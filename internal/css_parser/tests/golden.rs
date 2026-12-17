@@ -495,7 +495,7 @@ fn serialize_ast(tree: &css_ast::AST<'_>) -> String {
     s.num(tree.import_records.len() as i64);
     for rec in &tree.import_records {
         s.unum(rec.kind as u64);
-        s.str(&rec.path.text);
+        s.bytes(&rec.path.text);
         s.rng(rec.range);
         s.unum(u64::from(rec.flags.0));
     }

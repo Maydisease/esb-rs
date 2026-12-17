@@ -860,7 +860,7 @@ impl<'s, 'a> Loader<'s, 'a> {
         while !sc.is_eol() {
             let w = sc.read_word_or_kv_key()?;
             match w {
-                "text=" => path.text = sc.read_quoted_str()?,
+                "text=" => path.text = sc.read_bytes_lit()?,
                 "namespace=" => path.namespace = sc.read_quoted_str()?,
                 "ignored_suffix=" => path.ignored_suffix = sc.read_quoted_str()?,
                 "flags=" => {

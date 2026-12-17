@@ -87,12 +87,13 @@ fn escaped(s: &[u8], mode: Component) -> Option<Cow<'_, [u8]>> {
 
 // FileURLFromFilePath in internal/helpers/path.go. Only EscapedPath is
 // needed because the base always has the scheme "file" and no authority.
-pub(super) fn file_url_from_file_path(path: &str) -> Vec<u8> {
-    let mut path = path.replace('\\', "/");
-    if !path.starts_with('/') {
-        path.insert(0, '/');
+pub(super) fn file_url_from_file_path(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(path.len() + 1);
+    if !matches!(path.first(), Some(b'/' | b'\\')) {
+        out.push(b'/');
     }
-    escape(path.as_bytes(), Path)
+    out.extend(path.iter().map(|&c| if c == b'\\' { b'/' } else { c }));
+    escape(&out, Path)
 }
 
 fn resolve_path(base: &[u8], reference: &[u8]) -> Vec<u8> {

@@ -86,7 +86,7 @@ fn golden_cache() {
             }
             "sic-get" => {
                 let path = Path {
-                    text: unhex_str(f[1]),
+                    text: unhex(f[1]),
                     namespace: unhex_str(f[2]),
                     ignored_suffix: unhex_str(f[3]),
                     ..Default::default()

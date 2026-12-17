@@ -121,7 +121,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
         if self.options.needs_metafile {
             let record = &self.import_records[import_record_index as usize];
             let external = !record.flags.has(ast::SHOULD_NOT_BE_EXTERNAL_IN_METAFILE);
-            let path = helpers::quote_for_json(record.path.text.as_bytes(), self.options.ascii_only);
+            let path = helpers::quote_for_json(&record.path.text, self.options.ascii_only);
             let kind = helpers::quote_for_json(record.kind.string_for_metafile().as_bytes(), self.options.ascii_only);
             // Note: Format the two fixed templates directly. The JSON-quoted
             // path and kind are always UTF-8, even with ASCIIOnly disabled.
@@ -192,7 +192,7 @@ impl<'a, 'tree> Printer<'a, 'tree> {
                 if record.flags.has(ast::CONTAINS_UNIQUE_KEY) {
                     flags |= PRINT_QUOTED_NO_WRAP;
                 }
-                self.print_quoted(record.path.text.as_bytes(), flags);
+                self.print_quoted(&record.path.text, flags);
                 self.record_import_path_for_metafile(r.import_record_index);
                 if let Some(conditions) = &r.import_conditions {
                     let mut space = !minify;
@@ -1116,7 +1116,7 @@ impl Printer<'_, '_> {
                 TString => self.print_quoted(t.text, PrintQuotedFlags(0)),
                 TURL => {
                     let record = &self.import_records[t.payload_index as usize];
-                    let text = record.path.text.as_bytes();
+                    let text = &record.path.text;
                     let mut try_to_avoid_quote = true;
                     let mut flags = PrintQuotedFlags(0);
                     if record.flags.has(ast::CONTAINS_UNIQUE_KEY) {

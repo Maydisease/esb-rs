@@ -5,8 +5,8 @@
 /// TODO: Replace with `resolver::make_pretty_paths` once
 /// `internal/resolver/resolver.go` (`MakePrettyPaths`, lines 1093–1122) is ported.
 pub(crate) fn resolver_make_pretty_paths(fs: &dyn fs::FS, path: &logger::Path) -> logger::PrettyPaths {
-    let mut abs_path = path.text.clone();
-    let mut rel_path = path.text.clone();
+    let mut abs_path = String::from_utf8_lossy(&path.text).into_owned();
+    let mut rel_path = abs_path.clone();
 
     if path.namespace == "file" {
         if let Some(rel) = fs.rel(fs.cwd(), &rel_path) {

@@ -236,7 +236,7 @@ fn plugins() {
     for f in rows("filter") {
         let re = compile_filter_for_plugin(&text(f[0]), &text(f[1]), unhex(f[2])).unwrap();
         let path = logger::Path {
-            text: text(f[5]),
+            text: unhex(f[5]),
             namespace: f[4].into(),
             ignored_suffix: ".js".into(),
             ..Default::default()

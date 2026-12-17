@@ -38,10 +38,7 @@ impl<'a> Parser<'a, '_> {
                             let idx = self.import_records.len() as u32;
                             self.import_records.push(ImportRecord {
                                 kind: ImportComposesFrom,
-                                path: Path {
-                                    text: String::from_utf8_lossy(last.text).into_owned(),
-                                    ..Default::default()
-                                },
+                                path: Path { text: last.text.to_vec(), ..Default::default() },
                                 range: self.source.range_of_string(last.loc),
                                 ..Default::default()
                             });

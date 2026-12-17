@@ -70,7 +70,7 @@ fn golden() {
             panic!("bad row {}", i + 1)
         };
         let mut source = test_util::source_for_test_bytes(&unhex(input));
-        source.key_path.text = String::from_utf8(unhex(path)).unwrap();
+        source.key_path.text = unhex(path);
         source.key_path.namespace = namespace.into();
         let log = logger::new_defer_log(logger::DeferLogNoVerboseOrDebug, None);
         let result = match kind {

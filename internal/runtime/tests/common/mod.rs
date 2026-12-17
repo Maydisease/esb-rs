@@ -15,7 +15,7 @@ pub fn sources() -> Vec<Source> {
             (0..f[7].len()).step_by(2).map(|i| u8::from_str_radix(&f[7][i..i + 2], 16).unwrap()).collect();
         sources.push(Source {
             index: f[2].parse().unwrap(),
-            key_path: Path { text: f[3].into(), ..Default::default() },
+            key_path: Path { text: f[3].as_bytes().to_vec(), ..Default::default() },
             pretty_paths: PrettyPaths { abs: f[4].into(), rel: f[5].into() },
             identifier_name: f[6].into(),
             contents: contents.into(),

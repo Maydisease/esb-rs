@@ -1,18 +1,18 @@
 use go_url::URL;
 
-pub fn is_inside_node_modules(path: &str) -> bool {
-    let mut path = path;
+pub fn is_inside_node_modules(path: impl AsRef<[u8]>) -> bool {
+    let mut path = path.as_ref();
     loop {
         // This is written in a platform-independent manner because it's run on
         // user-specified paths which can be arbitrary non-file-system things. So
         // for example Windows paths may end up being used on Unix or URLs may end
         // up being used on Windows. Be consistently agnostic to which kind of
         // slash is used on all platforms.
-        let Some(slash) = path.rfind(['/', '\\']) else {
+        let Some(slash) = path.iter().rposition(|&b| b == b'/' || b == b'\\') else {
             return false;
         };
         let (dir, base) = (&path[..slash], &path[slash + 1..]);
-        if base == "node_modules" {
+        if base == b"node_modules" {
             return true;
         }
         path = dir;

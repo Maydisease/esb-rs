@@ -19,4 +19,5 @@ helpers.workspace = true
 logger.workspace = true
 
 [dev-dependencies]
+css_printer.workspace = true
 test_util.workspace = true

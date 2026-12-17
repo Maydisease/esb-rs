@@ -18,7 +18,7 @@ fn records(paths: &[&str]) -> Vec<ImportRecord> {
         .enumerate()
         .map(|(i, path)| {
             let mut record = ImportRecord::default();
-            record.path.text = path.to_string();
+            record.path.text = path.as_bytes().to_vec();
             record.range.len = i as i32 + 1;
             record
         })
@@ -169,7 +169,8 @@ impl<'a> Parser<'a> {
 }
 
 fn check_imports(alloc: Alloc, records: &[ImportRecord], expected: &'static str) {
-    let ids: Vec<String> = records.iter().map(|r| format!("{}:{}", r.path.text, r.range.len)).collect();
+    let ids: Vec<String> =
+        records.iter().map(|r| format!("{}:{}", String::from_utf8_lossy(&r.path.text), r.range.len)).collect();
     assert_eq!(ids.as_slice(), &*Parser::read(alloc, expected, |p| p.list(Parser::name)));
 }
 

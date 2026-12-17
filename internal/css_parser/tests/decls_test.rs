@@ -85,7 +85,7 @@ fn composes_ast_fields_and_symbol_modes() {
     assert!(comp.properties.contains_key("display"));
     assert_eq!(ast.import_records.len(), 1);
     assert_eq!(ast.import_records[0].kind, ast::ImportComposesFrom);
-    assert_eq!(ast.import_records[0].path.text, "other.css");
+    assert_eq!(ast.import_records[0].path.text, b"other.css");
     // "b" and "c" are local, "g" is global
     assert!(ast.local_scope.contains_key("b"));
     assert!(ast.local_scope.contains_key("c"));

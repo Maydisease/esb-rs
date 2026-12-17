@@ -814,11 +814,11 @@ impl<'a> Parser<'a, '_> {
         mangled_rules
     }
 
-    fn parse_url_or_string(&mut self) -> Option<(String, Range)> {
+    fn parse_url_or_string(&mut self) -> Option<(StdVec<u8>, Range)> {
         let t = self.current();
         match t.kind {
             TString | TURL => {
-                let text = String::from_utf8_lossy(self.decoded_bytes()).into_owned();
+                let text = self.decoded_bytes().to_vec();
                 self.advance();
                 Some((text, t.range))
             }
@@ -847,7 +847,7 @@ impl<'a> Parser<'a, '_> {
                         let close = self.at(i).kind;
                         if close == TCloseParen || close == TEndOfFile {
                             let t = self.at(string_index);
-                            let text = String::from_utf8_lossy(&t.decoded_text(self.contents)).into_owned();
+                            let text = t.decoded_text(self.contents).into_owned();
                             self.index = i;
                             self.expect_with_matching_loc(TCloseParen, matching_loc);
                             return Some((text, t.range));
@@ -861,7 +861,7 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
-    fn expect_url_or_string(&mut self) -> Option<(String, Range)> {
+    fn expect_url_or_string(&mut self) -> Option<(StdVec<u8>, Range)> {
         let res = self.parse_url_or_string();
         if res.is_none() {
             self.expect(TURL);
@@ -1841,7 +1841,7 @@ impl<'a> Parser<'a, '_> {
                     }
                     self.import_records.push(ImportRecord {
                         kind: ImportURL,
-                        path: Path { text: String::from_utf8_lossy(token.text).into_owned(), ..Default::default() },
+                        path: Path { text: token.text.to_vec(), ..Default::default() },
                         range: t.range,
                         flags,
                         ..Default::default()
@@ -1884,7 +1884,7 @@ impl<'a> Parser<'a, '_> {
                         }
                         self.import_records.push(ImportRecord {
                             kind: ImportURL,
-                            path: Path { text: String::from_utf8_lossy(url_text).into_owned(), ..Default::default() },
+                            path: Path { text: url_text.to_vec(), ..Default::default() },
                             range: self.tokens[original_start].range,
                             flags,
                             ..Default::default()

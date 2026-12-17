@@ -60,7 +60,8 @@ pub(crate) fn parse_mangle_cache_with_log(
     };
 
     // Use our JSON parser so we get pretty-printed error messages
-    let key_path = logger::Path { text: abs_path.to_string(), namespace: "file".to_string(), ..Default::default() };
+    let key_path =
+        logger::Path { text: abs_path.as_bytes().to_vec(), namespace: "file".to_string(), ..Default::default() };
     let pretty_paths = seam::resolver_make_pretty_paths(fs, &key_path);
     let source = logger::Source { key_path, pretty_paths, contents: bytes, ..Default::default() };
     let arena = arena::Arena::new();

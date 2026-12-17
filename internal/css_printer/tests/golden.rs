@@ -366,7 +366,7 @@ fn records() -> Vec<ImportRecord> {
     .map(|(kind, text, flags)| ImportRecord {
         kind,
         flags,
-        path: logger::Path { text: text.into(), ..Default::default() },
+        path: logger::Path { text: text.as_bytes().to_vec(), ..Default::default() },
         ..Default::default()
     })
     .collect()

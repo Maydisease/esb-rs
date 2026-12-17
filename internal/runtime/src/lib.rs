@@ -595,7 +595,7 @@ pub fn source(unsupported_js_features: JSFeature) -> Source {
 
     Source {
         index: SOURCE_INDEX,
-        key_path: Path { text: "<runtime>".into(), ..Default::default() },
+        key_path: Path { text: b"<runtime>".to_vec(), ..Default::default() },
         pretty_paths: PrettyPaths { abs: "<runtime>".into(), rel: "<runtime>".into() },
         identifier_name: "runtime".into(),
         contents: text.into(),

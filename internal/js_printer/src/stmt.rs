@@ -225,7 +225,7 @@ impl<'a> Printer<'a> {
 
         if self.options.needs_metafile {
             let external = !record.flags.has(ast::SHOULD_NOT_BE_EXTERNAL_IN_METAFILE);
-            let path = helpers::quote_for_json(record.path.text.as_bytes(), self.options.ascii_only);
+            let path = helpers::quote_for_json(&record.path.text, self.options.ascii_only);
             let kind = helpers::quote_for_json(import_kind.string_for_metafile().as_bytes(), self.options.ascii_only);
             // Note: Rust's format string must be a literal. Select the two templates
             // directly, preserving whitespace within the quoted path.
