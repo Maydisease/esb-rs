@@ -31,11 +31,11 @@ mod js_parser_lower_class;
 #[path = "js_parser_visit_expr.rs"]
 mod js_parser_visit_expr;
 #[cfg(test)]
-#[path = "parse_full_tests.rs"]
-mod parse_full_tests;
-#[cfg(test)]
 #[path = "lower_class_tests.rs"]
 mod lower_class_tests;
+#[cfg(test)]
+#[path = "parse_full_tests.rs"]
+mod parse_full_tests;
 #[path = "seam.rs"]
 mod seam;
 #[path = "seam_visit_expr.rs"]
@@ -542,7 +542,7 @@ pub struct Options<'a> {
     // this to make the equality comparison easier and safer (and hopefully faster).
     structural: OptionsThatSupportStructuralEquality,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct OptionsThatSupportStructuralEquality {
     original_target_env: String,
     module_type_data: js_ast::ModuleTypeData,
@@ -699,8 +699,104 @@ fn same_source(a: &Source, b: &Source) -> bool {
         && a.contents == b.contents
 }
 
+/// Type marker for a frozen [`Options`] stored in [`cache::JSCache`].
+pub struct CachedOptions;
+
+// SAFETY: `Options<'a>` has uniform layout across lifetimes and contains no
+// interior mutability.
+unsafe impl arena::ArenaValue for CachedOptions {
+    type Value<'a> = Options<'a>;
+}
+
+fn clone_define_expr_in<'a>(e: &config::DefineExpr<'_>, alloc: Alloc<'a>) -> config::DefineExpr<'a> {
+    use config::DefineConstant::*;
+    config::DefineExpr {
+        constant: e.constant.as_ref().map(|c| match c {
+            EUndefined(x) => EUndefined(*x),
+            ENull(x) => ENull(*x),
+            EBoolean(x) => EBoolean(*x),
+            ENumber(x) => ENumber(*x),
+            EBigInt(x) => EBigInt(js_ast::EBigInt { value: alloc.str(x.value) }),
+            EString(x) => EString(js_ast::EString { value: alloc.slice(x.value), ..*x }),
+        }),
+        parts: e.parts.clone(),
+        injected_define_index: e.injected_define_index,
+    }
+}
+
+fn clone_define_data_in<'a>(d: &config::DefineData<'_>, alloc: Alloc<'a>) -> config::DefineData<'a> {
+    config::DefineData {
+        key_parts: d.key_parts.clone(),
+        define_expr: d.define_expr.as_ref().map(|e| Arc::new(clone_define_expr_in(e, alloc))),
+        flags: d.flags,
+    }
+}
+
+fn clone_processed_defines_in<'a>(
+    defines: &config::ProcessedDefines<'_>,
+    alloc: Alloc<'a>,
+) -> Arc<config::ProcessedDefines<'a>> {
+    Arc::new(config::ProcessedDefines {
+        identifier_defines: defines
+            .identifier_defines
+            .iter()
+            .map(|(k, v)| (k.clone(), clone_define_data_in(v, alloc)))
+            .collect(),
+        dot_defines: defines
+            .dot_defines
+            .iter()
+            .map(|(k, v)| (k.clone(), v.iter().map(|d| clone_define_data_in(d, alloc)).collect()))
+            .collect(),
+    })
+}
+
 impl Options<'_> {
-    pub fn equal(&self, b: &Self) -> bool {
+    pub fn injected_files(&self) -> &[config::InjectedFile] {
+        self.injected_files
+    }
+
+    pub fn drop_labels(&self) -> &[String] {
+        self.drop_labels
+    }
+
+    /// Clones these options into `alloc` using caller-owned `injected_files`
+    /// and `drop_labels` slices tied to `'a`.
+    pub fn clone_in_with<'a>(
+        &self,
+        alloc: Alloc<'a>,
+        injected_files: &'a [config::InjectedFile],
+        drop_labels: &'a [String],
+    ) -> Options<'a> {
+        Options {
+            injected_files,
+            jsx: config::JSXOptions {
+                factory: clone_define_expr_in(&self.jsx.factory, alloc),
+                fragment: clone_define_expr_in(&self.jsx.fragment, alloc),
+                import_source: self.jsx.import_source.clone(),
+                parse: self.jsx.parse,
+                preserve: self.jsx.preserve,
+                automatic_runtime: self.jsx.automatic_runtime,
+                development: self.jsx.development,
+                side_effects: self.jsx.side_effects,
+            },
+            ts_always_strict: self.ts_always_strict.clone(),
+            mangle_props: self.mangle_props.clone(),
+            reserve_props: self.reserve_props.clone(),
+            drop_labels,
+            defines: self.defines.as_ref().map(|d| clone_processed_defines_in(d, alloc)),
+            structural: self.structural.clone(),
+        }
+    }
+
+    /// Freezes a self-contained copy of these options for use as a cache key.
+    pub fn to_frozen(&self) -> arena::Frozen<CachedOptions> {
+        arena::Frozen::<CachedOptions>::new_with(
+            (self.injected_files.to_vec(), self.drop_labels.to_vec()),
+            |alloc, (injected_files, drop_labels)| self.clone_in_with(alloc, injected_files, drop_labels),
+        )
+    }
+
+    pub fn equal(&self, b: &Options<'_>) -> bool {
         // Compare "optionsThatSupportStructuralEquality"
         if self.structural != b.structural {
             return false;

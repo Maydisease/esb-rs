@@ -257,3 +257,44 @@ fn frozen_can_be_shared_across_threads() {
     });
     assert_eq!(err.unwrap_err(), "boom");
 }
+
+struct OwnedBorrowValue;
+
+// SAFETY: `(&'a str, Node<'a>)` has uniform layout across lifetimes and no interior mutability.
+unsafe impl ArenaValue for OwnedBorrowValue {
+    type Value<'a> = (&'a str, Node<'a>);
+}
+
+#[test]
+fn frozen_new_with_borrows_owner_and_shares_across_threads() {
+    let source = String::from("hello zero-copy owner");
+    let frozen = Frozen::<OwnedBorrowValue>::new_with(source, |alloc, owner| {
+        let slice = &owner[6..15];
+        (slice, build(alloc, 3))
+    });
+    // Move `frozen` into an Arc after construction to verify moving does not invalidate borrows.
+    let frozen = Arc::new(frozen);
+    let results: std::vec::Vec<(&'static str, usize)> = std::thread::scope(|scope| {
+        let handles: std::vec::Vec<_> = (0..4)
+            .map(|_| {
+                let f = Arc::clone(&frozen);
+                scope.spawn(move || {
+                    let (s, node) = f.get();
+                    assert_eq!(*s, "zero-copy");
+                    ("ok", count(node))
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(results, vec![("ok", expected_count(3)); 4]);
+
+    // Verify unwind cleans up both owner and arena without leaking.
+    let caught = std::panic::catch_unwind(|| {
+        let _ = Frozen::<OwnedBorrowValue>::new_with(String::from("dropped on unwind"), |alloc, _| {
+            let _ = build(alloc, 2);
+            panic!("unwind");
+        });
+    });
+    assert!(caught.is_err());
+}

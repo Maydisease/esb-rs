@@ -262,27 +262,39 @@ pub unsafe trait ArenaValue {
 /// share immutable references (`&Value<'_>`) across threads via `Arc<Frozen<_>>`.
 /// Once constructed, the arena is never allocated from again.
 pub struct Frozen<T: ArenaValue> {
-    // Dropped first (in Drop) while `arena` is still alive.
+    // Dropped first (in Drop) while `owner` and `arena` are still alive.
     value: ManuallyDrop<T::Value<'static>>,
+    // Optional heap-allocated owner (e.g., `Source`) kept as a raw pointer so
+    // moving `Frozen` never retags or invalidates borrows into it.
+    owner: Option<*mut (dyn std::any::Any + Send + Sync)>,
     // Heap-allocated `Arena` kept as a raw pointer so moving `Frozen` never
     // retags or invalidates pointers into the arena.
     arena: *mut Arena,
 }
 
-// SAFETY: `Arena` is `Send`, and once frozen no further allocations happen, so
-// moving `Frozen<T>` across threads is sound whenever `Value<'static>: Send`.
+// SAFETY: `Arena` is `Send`, `owner` (when present) is `Send + Sync`, and once
+// frozen no further allocations happen, so moving `Frozen<T>` across threads is
+// sound whenever `Value<'static>: Send`.
 unsafe impl<T: ArenaValue> Send for Frozen<T> where T::Value<'static>: Send {}
 
-// SAFETY: Once frozen, `arena` is never mutated or allocated from again, so
-// sharing `&Frozen<T>` across threads is sound whenever `Value<'static>: Sync`.
+// SAFETY: Once frozen, `arena` and `owner` are never mutated or allocated from
+// again, so sharing `&Frozen<T>` across threads is sound whenever `Value<'static>: Sync`.
 unsafe impl<T: ArenaValue> Sync for Frozen<T> where T::Value<'static>: Sync {}
 
-struct RawArenaGuard(*mut Arena);
+struct RawArenaGuard {
+    owner: Option<*mut (dyn std::any::Any + Send + Sync)>,
+    arena: *mut Arena,
+}
 
 impl Drop for RawArenaGuard {
     fn drop(&mut self) {
-        // SAFETY: Only runs if `build` unwinds before ownership transfers to `Frozen`.
-        unsafe { drop(std::boxed::Box::from_raw(self.0)) };
+        // SAFETY: Only runs if `build` unwinds or returns Err before ownership transfers to `Frozen`.
+        unsafe {
+            if let Some(owner) = self.owner {
+                drop(std::boxed::Box::from_raw(owner));
+            }
+            drop(std::boxed::Box::from_raw(self.arena));
+        }
     }
 }
 
@@ -294,7 +306,7 @@ impl<T: ArenaValue> Frozen<T> {
         F: for<'a> FnOnce(Alloc<'a>) -> T::Value<'a>,
     {
         let arena = std::boxed::Box::into_raw(std::boxed::Box::new(Arena::new()));
-        let guard = RawArenaGuard(arena);
+        let guard = RawArenaGuard { owner: None, arena };
         // SAFETY: `arena` points to a live heap-allocated `Arena` that will not
         // move and will only be dropped after `value` is dropped. The higher-
         // ranked closure cannot observe `'static`, and `get` shortens the
@@ -304,7 +316,34 @@ impl<T: ArenaValue> Frozen<T> {
             build(alloc)
         };
         std::mem::forget(guard);
-        Self { value: ManuallyDrop::new(value), arena }
+        Self { value: ManuallyDrop::new(value), owner: None, arena }
+    }
+
+    /// Allocates a new [`Arena`] alongside a pinned `owner` (for example a
+    /// `Source` whose bytes the frozen AST borrows zero-copy), runs `build`,
+    /// and freezes all three together.
+    pub fn new_with<O, F>(owner: O, build: F) -> Self
+    where
+        O: Send + Sync + 'static,
+        F: for<'a> FnOnce(Alloc<'a>, &'a O) -> T::Value<'a>,
+    {
+        let arena = std::boxed::Box::into_raw(std::boxed::Box::new(Arena::new()));
+        let owner_typed: *mut O = std::boxed::Box::into_raw(std::boxed::Box::new(owner));
+        let owner_any: *mut (dyn std::any::Any + Send + Sync) = owner_typed;
+        let guard = RawArenaGuard { owner: Some(owner_any), arena };
+        // SAFETY: Both `arena` and `owner_typed` point to live heap allocations
+        // that will not move and will only be dropped after `value` is dropped.
+        // We derive `&'static O` from `owner_typed` (the same allocation stored
+        // as `owner_any` without creating a conflicting mutable alias). The
+        // higher-ranked closure cannot observe `'static`, and `get` shortens
+        // the lifetime back to `&self`.
+        let value = unsafe {
+            let alloc: Alloc<'static> = (*arena).alloc();
+            let owner_ref: &'static O = &*owner_typed;
+            build(alloc, owner_ref)
+        };
+        std::mem::forget(guard);
+        Self { value: ManuallyDrop::new(value), owner: Some(owner_any), arena }
     }
 
     /// Fallible version of [`Frozen::new`].
@@ -313,7 +352,7 @@ impl<T: ArenaValue> Frozen<T> {
         F: for<'a> FnOnce(Alloc<'a>) -> Result<T::Value<'a>, E>,
     {
         let arena = std::boxed::Box::into_raw(std::boxed::Box::new(Arena::new()));
-        let guard = RawArenaGuard(arena);
+        let guard = RawArenaGuard { owner: None, arena };
         // SAFETY: Same as `Frozen::new`; if `build` returns `Err` or unwinds,
         // `guard` frees `arena`.
         let value = unsafe {
@@ -321,7 +360,7 @@ impl<T: ArenaValue> Frozen<T> {
             build(alloc)?
         };
         std::mem::forget(guard);
-        Ok(Self { value: ManuallyDrop::new(value), arena })
+        Ok(Self { value: ManuallyDrop::new(value), owner: None, arena })
     }
 
     /// Returns a shared reference to the frozen value, tied to the borrow of `self`.
@@ -339,9 +378,13 @@ impl<T: ArenaValue> Frozen<T> {
 
 impl<T: ArenaValue> Drop for Frozen<T> {
     fn drop(&mut self) {
-        // SAFETY: Drop `value` first while `arena` is still alive, then free `arena`.
+        // SAFETY: Drop `value` first while `owner` and `arena` are still alive,
+        // then free `owner` and `arena`.
         unsafe {
             ManuallyDrop::drop(&mut self.value);
+            if let Some(owner) = self.owner {
+                drop(std::boxed::Box::from_raw(owner));
+            }
             drop(std::boxed::Box::from_raw(self.arena));
         }
     }

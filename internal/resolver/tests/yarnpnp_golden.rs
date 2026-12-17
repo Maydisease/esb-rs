@@ -292,3 +292,35 @@ fn yarn_read_error() {
     }
     assert_eq!(count, 2);
 }
+
+#[test]
+fn yarn_pnp_extract_from_js() {
+    let manifest_json = r#"{"packageRegistryData":[[null,[[null,{"packageLocation":"./","packageDependencies":[["foo","1.0.0"]]}]]],["foo",[["1.0.0",{"packageLocation":"./pkgs/foo/","packageDependencies":[["foo","1.0.0"]]}]]]]}"#;
+    let pnp_cjs = format!(
+        "const RAW_RUNTIME_STATE = {};\nfunction $$SETUP_STATE(hydrateRuntimeState) {{ return hydrateRuntimeState(JSON.parse(RAW_RUNTIME_STATE), {{}}); }}\n",
+        go_std::strconv::quote(manifest_json.as_bytes()),
+    );
+    let mock = fs::mock_fs(
+        [
+            (&b"/app/.pnp.cjs"[..], pnp_cjs.as_bytes()),
+            (&b"/app/src/index.js"[..], &b"import 'foo';"[..]),
+            (&b"/app/pkgs/foo/index.js"[..], &b"export const x = 1;"[..]),
+        ],
+        fs::MockUnix,
+        b"/app",
+    );
+    let mut log = logger::new_defer_log(logger::DeferLogAll, None);
+    log.level = logger::LevelVerbose;
+    let caches = std::sync::Arc::new(cache::make_cache_set());
+    let mut opts = config::Options { extension_order: vec![".js".into()], ..Default::default() };
+    let r = new_resolver(config::BuildCall, mock, log.clone(), caches, &mut opts);
+    let (res, _meta) = r.resolve(b"/app/src", b"foo", ast::ImportStmt);
+    let res = res.expect("resolved via .pnp.cjs");
+    assert_eq!(res.path_pair.primary.text, b"/app/pkgs/foo/index.js");
+    let msgs = log.done();
+    let notes_text: Vec<String> = msgs.iter().flat_map(|m| m.notes.iter().map(|n| n.text.clone())).collect();
+    assert!(
+        notes_text.iter().any(|n| n.contains("Extracted JSON data from \"/app/.pnp.cjs\"")),
+        "expected extraction debug note, got: {notes_text:?}"
+    );
+}

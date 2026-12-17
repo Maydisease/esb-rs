@@ -133,16 +133,13 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-1. Finish `internal/js_parser`: the lowering files (`js_parser_lower.go`, `js_parser_lower_class.go`),
-   the visit-pass tail & entry points (`js_parser.go:16598–18846`), and `ts_parser.go:1822–2086`.
-   Once those land, wire `cache_ast.rs::JSCache` and `yarnpnp.rs::try_to_extract_yarn_pnp_data_from_js`,
-   compare whole trees with Go through `js_ast_text`, and port `js_parser_test.go`,
-   `js_parser_lower_test.go`, `ts_parser_test.go`, and `js_printer_test.go`.
-2. Finish `internal/resolver` (`resolver.go`, replacing `seam_resolver.rs`). (`internal/graph` is now done.)
-3. `internal/bundler`, `internal/linker`, the rest of `pkg/api` and `pkg/cli`, serve and watch,
-   `cmd/esbuild`.
-4. Measure the parser against Go once `js_parser` can run both passes (`tools/run_bench.sh`
-   now covers both `js_lexer` and `js_printer`).
+1. `internal/bundler` and `internal/linker` (all prerequisites — `js_parser`, `resolver`, `cache`,
+   `graph`, and `go_std` HTTP/base32 helpers — are now 100% ported).
+2. Port the upstream JS/TS parser & printer test suites (`js_parser_test.go`,
+   `js_parser_lower_test.go`, `ts_parser_test.go`, `js_printer_test.go`) and measure `js_parser`
+   against Go via `tools/run_bench.sh js_parser`.
+3. Finish the rest of `pkg/api`, `pkg/cli`, serve and watch, and `cmd/esbuild`, then run
+   end-to-end `bundler_tests`.
 
 ## Decisions that are implemented
 
@@ -210,7 +207,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/ast` | Done. |
 | `internal/compat` | Done. |
 | `internal/css_ast` | Done. |
-| `internal/arena` | Not a Go package: where AST memory comes from. Includes Miri-verified `Frozen<T>` for thread-safe cached ASTs. Done. |
+| `internal/arena` | Not a Go package: where AST memory comes from. Includes Miri-verified `Frozen<T>` (with `new_with` owner pinning) for thread-safe cached ASTs. Done. |
 | `internal/css_lexer` | Done. |
 | `internal/js_lexer` | Done. |
 | `internal/js_ast` | Done. |
@@ -225,9 +222,9 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/css_parser` | Done, including all declaration/color/gradient/`calc()` files, raw-byte names/scopes, and all 2,791 cases of `css_parser_test.go` ported and passing. |
 | `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
 | `internal/go_regexp` | Not an esbuild package: Go 1.26.1 `regexp/syntax` parser lowered to `regex-syntax` HIR + `regex-automata::meta::Regex`. Done. |
-| `internal/cache` | `cache_fs.go`, `cache.go`, and `cache_ast.go` (`CSSCache`, `JSONCache`). `JSCache::parse` awaits `js_parser::parse`. |
-| `internal/js_parser` | `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`, the entire parse pass (`js_parser.go:1–8656`, `ts_parser.go:1–1821`), the statement/class/expression visit passes (`js_parser.go:8657–16597`, cross-wired and verified with 91k+ oracle cases), `newParser`, `ParseDefineExpr`, and `whyESModule`. Next: `js_parser_lower.go`, `js_parser_lower_class.go`, `js_parser.go:16598–18846`, and `ts_parser.go:1822–2086`. |
-| `internal/resolver` | `dataurl.go`, `tsconfig_json.go`, `package_json.go`, and `yarnpnp.go` (except `tryToExtractYarnPnPDataFromJS`, awaiting `JSCache::parse`). Next: `resolver.go` (replacing `seam_resolver.rs`). |
+| `internal/cache` | Done (`cache_fs.go`, `cache.go`, `cache_ast.go` with `CSSCache`, `JSONCache`, and `JSCache`). |
+| `internal/js_parser` | Done (`js_parser.go`, `ts_parser.go`, `js_parser_lower.go`, `js_parser_lower_class.go`, `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`; 123k+ Go oracle cases + runtime parse verified). Next: port upstream `*_test.go` suites and benchmark vs Go. |
+| `internal/resolver` | Done (`dataurl.go`, `tsconfig_json.go`, `package_json.go`, `yarnpnp.go` incl. `.pnp.cjs`/`.pnp.js` extraction, `resolver.go`, `yarnpnp_test.go`, 10,344-case Go oracle). |
 | `internal/graph` | Done (`input.go`, `meta.go`, `graph.go`, 1,678-case Go oracle, zero-copy `LinkerGraph<'g>` over `Arc<Frozen<CachedJS/CSS>>`, 0 `unsafe`). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |

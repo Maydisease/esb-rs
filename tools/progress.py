@@ -35,24 +35,9 @@ PORTED = {
     'internal/js_printer': 'all',
     'internal/css_parser': 'all',
     'internal/api_helpers': 'all',
-    # js_parser.go: lines 1-16597, newParser, ParseDefineExpr and whyESModule (16,770 of 18,846 lines)
-    # ts_parser.go: lines 1-1821 (1,821 of 2,086 lines)
-    'internal/js_parser': {
-        'json_parser.go': 1.0,
-        'sourcemap_parser.go': 1.0,
-        'global_name_parser.go': 1.0,
-        'js_parser.go': 0.89,
-        'ts_parser.go': 0.873,
-    },
-    # cache_fs.go (52/52), cache.go (115/115), cache_ast.go CSSCache+JSONCache (137/190); JSCache awaits js_parser::parse
-    'internal/cache': {'cache_fs.go': 1.0, 'cache.go': 1.0, 'cache_ast.go': 0.72},
-    # dataurl.go, tsconfig_json.go, package_json.go complete; yarnpnp.go without tryToExtractYarnPnPDataFromJS (654/684)
-    'internal/resolver': {
-        'dataurl.go': 1.0,
-        'tsconfig_json.go': 1.0,
-        'package_json.go': 1.0,
-        'yarnpnp.go': 0.956,
-    },
+    'internal/js_parser': 'all',
+    'internal/cache': 'all',
+    'internal/resolver': 'all',
     'cmd/esbuild': {'stdio_protocol.go': 1.0, 'version.go': 1.0},
     # api.go: the types; the functions at the end need api_impl.go
     # api_impl.go: lines 1-900, 1201-1253 and 2216-2591 (1,329 of 2,591 lines)

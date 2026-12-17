@@ -177,11 +177,78 @@ unsafe impl ArenaValue for CachedJS {
 
 #[derive(Default, Debug)]
 pub struct JSCache {
-    // TODO: Wire JSCache::parse once js_parser::parse (visit + lowering pass) is ported.
+    entries: Mutex<HashMap<Path, Arc<JsCacheEntry>>>,
+}
+
+struct JsCacheEntry {
+    source: Source,
+    msgs: Vec<Msg>,
+    options: Frozen<js_parser::CachedOptions>,
+    ast: Arc<Frozen<CachedJS>>,
+    ok: bool,
+}
+
+impl std::fmt::Debug for JsCacheEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JsCacheEntry")
+            .field("source", &self.source)
+            .field("msgs", &self.msgs)
+            .field("ok", &self.ok)
+            .finish_non_exhaustive()
+    }
 }
 
 impl JSCache {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn parse(&self, log: &Log, source: &Source, options: &js_parser::Options<'_>) -> (Arc<Frozen<CachedJS>>, bool) {
+        // Check the cache
+        let entry = {
+            let entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+            entries.get(&source.key_path).cloned()
+        };
+
+        // Cache hit
+        if let Some(entry) = entry {
+            if entry.source == *source && entry.options.get().equal(options) {
+                for msg in &entry.msgs {
+                    log.add_msg(msg.clone());
+                }
+                return (Arc::clone(&entry.ast), entry.ok);
+            }
+        }
+
+        // Cache miss
+        let temp_log = new_defer_log(DeferLogAll, log.overrides.clone());
+        let mut ok = false;
+        let ast = Arc::new(Frozen::<CachedJS>::new_with(
+            (source.clone(), options.injected_files().to_vec(), options.drop_labels().to_vec()),
+            |alloc, (src, injected_files, drop_labels)| {
+                let opts = options.clone_in_with(alloc, injected_files, drop_labels);
+                let (tree, parsed_ok) = js_parser::parse(alloc, temp_log.clone(), src, opts);
+                ok = parsed_ok;
+                tree
+            },
+        ));
+        let msgs = temp_log.done();
+        for msg in &msgs {
+            log.add_msg(msg.clone());
+        }
+
+        // Create the cache entry
+        let entry = Arc::new(JsCacheEntry {
+            source: source.clone(),
+            options: options.to_frozen(),
+            ast: Arc::clone(&ast),
+            ok,
+            msgs,
+        });
+
+        // Save for next time
+        let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        entries.insert(source.key_path.clone(), entry);
+        (ast, ok)
     }
 }

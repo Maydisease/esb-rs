@@ -225,3 +225,43 @@ fn css_cache_and_json_cache_hits_and_msg_replay() {
     let _ = log_c3.done();
     assert!(!Arc::ptr_eq(&css1, &css3));
 }
+
+#[test]
+fn js_cache_hits_misses_and_msg_replay() {
+    let cs = make_cache_set();
+
+    // Cache hit reuses exact Arc and replays syntax errors
+    let bad_js = test_util::source_for_test("export const = ;");
+    let opts = js_parser::Options::default();
+    let log1 = logger::new_defer_log(logger::DeferLogAll, None);
+    let (ast1, ok1) = cs.js_cache.parse(&log1, &bad_js, &opts);
+    let msgs1 = log1.done();
+    assert!(!ok1);
+    assert!(!msgs1.is_empty());
+
+    let log2 = logger::new_defer_log(logger::DeferLogAll, None);
+    let (ast2, ok2) = cs.js_cache.parse(&log2, &bad_js, &opts);
+    let msgs2 = log2.done();
+    assert!(!ok2);
+    assert!(Arc::ptr_eq(&ast1, &ast2));
+    assert_eq!(msgs1.len(), msgs2.len());
+    assert_eq!(msgs1[0].data.text, msgs2[0].data.text);
+
+    // Changing contents invalidates cache and parses cleanly
+    let good_js = test_util::source_for_test("export const answer = 42;");
+    let log3 = logger::new_defer_log(logger::DeferLogAll, None);
+    let (ast3, ok3) = cs.js_cache.parse(&log3, &good_js, &opts);
+    assert!(ok3);
+    assert!(log3.done().is_empty());
+    assert!(!Arc::ptr_eq(&ast1, &ast3));
+    assert!(ast3.get().named_exports.contains_key("answer"));
+
+    // Changing options invalidates cache
+    let min_cfg = config::Options { minify_syntax: true, ..Default::default() };
+    let min_opts = js_parser::options_from_config(&min_cfg);
+    let log4 = logger::new_defer_log(logger::DeferLogAll, None);
+    let (ast4, ok4) = cs.js_cache.parse(&log4, &good_js, &min_opts);
+    assert!(ok4);
+    assert!(log4.done().is_empty());
+    assert!(!Arc::ptr_eq(&ast3, &ast4));
+}

@@ -707,16 +707,23 @@ impl ResolverQuery<'_, '_> {
 }
 
 impl ResolverQuery<'_, '_> {
-    // TODO: tryToExtractYarnPnPDataFromJS in yarnpnp.go:655-684. After the
-    // js_parser visit pass, call JSCache.Parse with OptionsForYarnPnP and
-    // return ManifestForYarnPnP, logging a successful extraction. Until then,
-    // preserve the real read errors and source, with no extracted expression.
     pub fn try_to_extract_yarn_pnp_data_from_js(
         &self,
         pnp_data_path: &[u8],
         mode: crate::PnpDataMode,
     ) -> Option<(Arc<arena::Frozen<cache::CachedJSON>>, Source)> {
+        use arena::CloneIn;
         let source = self.read_yarn_pnp_source(pnp_data_path, mode)?;
-        Some((Arc::new(arena::Frozen::new(|_| Expr::default())), source))
+        let (ast, _) = self.caches.js_cache.parse(self.log, &source, &js_parser::options_for_yarn_pnp());
+
+        if let Some(logs) = self.debug_logs {
+            if ast.get().manifest_for_yarn_pnp.is_some() {
+                logs.add_note(format!("  Extracted JSON data from {}", go_std::strconv::quote(pnp_data_path)));
+            }
+        }
+        let expr = Arc::new(arena::Frozen::<cache::CachedJSON>::new_with(ast, |alloc, ast| {
+            ast.get().manifest_for_yarn_pnp.as_ref().map(|e| e.clone_in(alloc)).unwrap_or_default()
+        }));
+        Some((expr, source))
     }
 }
