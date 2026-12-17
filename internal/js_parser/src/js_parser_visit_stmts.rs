@@ -522,7 +522,7 @@ impl<'a> Parser<'a> {
         // Lower using declarations
         if self.should_lower_using_declarations(&visited) {
             let mut ctx = self.lower_using_declaration_context();
-            ctx.scan_stmts(self, &visited);
+            ctx.scan_stmts(self, &mut visited);
             visited = ctx.finalize(self, visited, self.scopes[self.current_scope].parent.is_none());
         }
         // Stop now if we're not mangling

@@ -535,6 +535,16 @@ impl<'a> Parser<'a> {
 impl<'a> CapturedValue<'a> {
     // Generates reference expressions "_a"
     pub(super) fn value(&mut self, p: &mut Parser<'a>) -> Expr<'a> {
+        self.value_impl(p, true)
+    }
+
+    // Note: Lowering always calls wrap(Some(...)). Move the first use into
+    // its assignment to avoid recursively cloning a growing chain of nodes.
+    pub(super) fn value_for_wrap(&mut self, p: &mut Parser<'a>) -> Expr<'a> {
+        self.value_impl(p, false)
+    }
+
+    fn value_impl(&mut self, p: &mut Parser<'a>, keep_original: bool) -> Expr<'a> {
         use arena::CloneIn;
         let alloc = p.alloc;
         let loc = self.loc;
@@ -565,7 +575,7 @@ impl<'a> CapturedValue<'a> {
                 // reference.
                 if self.count < 2 {
                     // Note: The original is also available to wrap(None).
-                    return self.value.clone_in(alloc);
+                    return if keep_original { self.value.clone_in(alloc) } else { self.value.take() };
                 }
 
                 // Otherwise, fall back to generating a temporary reference
@@ -593,7 +603,11 @@ impl<'a> CapturedValue<'a> {
                 if first {
                     // Assign inline so the order of side effects remains the same
                     // Note: Go also retains the original for wrap(None).
-                    return assign(alloc, id, self.value.clone_in(alloc));
+                    return assign(
+                        alloc,
+                        id,
+                        if keep_original { self.value.clone_in(alloc) } else { self.value.take() },
+                    );
                 }
                 return id;
             }

@@ -29,6 +29,14 @@ mod js_parser_control;
 mod js_parser_exports;
 #[path = "js_parser_imports.rs"]
 mod js_parser_imports;
+#[path = "js_parser_lower.rs"]
+mod js_parser_lower;
+#[path = "js_parser_lower_loops.rs"]
+mod js_parser_lower_loops;
+#[path = "js_parser_lower_optional.rs"]
+mod js_parser_lower_optional;
+#[path = "js_parser_lower_rest.rs"]
+mod js_parser_lower_rest;
 #[path = "js_parser_stmts.rs"]
 mod js_parser_stmts;
 #[path = "js_parser_visit_class.rs"]
@@ -39,8 +47,13 @@ mod js_parser_visit_dispatch;
 mod js_parser_visit_mangle;
 #[path = "js_parser_visit_stmts.rs"]
 mod js_parser_visit_stmts;
+#[cfg(test)]
+#[path = "lower_tests.rs"]
+mod lower_tests;
 #[path = "parse_pass_for_test.rs"]
 mod parse_pass_for_test;
+#[path = "seam_lower_class.rs"]
+mod seam_lower_class;
 #[path = "seam_visit_stmts.rs"]
 mod seam_visit_stmts;
 #[cfg(test)]
