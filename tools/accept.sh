@@ -26,12 +26,15 @@ check "the Go reference is unmodified" test -z "$(git -C reference/esbuild statu
 
 for crate in "$@"; do
   dir="internal/$crate"
+  # A crate outside of "internal" is given as its path (e.g. "pkg/api"); its oracle is named after
+  # the last part of the path
+  case "$crate" in */*) dir="$crate"; crate="$(basename "$crate")";; esac
   check "$crate: no unfinished code" bash -c "! grep -rnE 'todo!\(|unimplemented!\(|#\[ignore' $dir/src $dir/tests"
   if [ -d "tools/oracle/$crate" ]; then
     golden="$dir/tests/golden/$crate.tsv"
     # The data has to be what the Go code really produces: regenerate it and compare
     cp "$golden" "$golden.before" 2>/dev/null
-    check "$crate: the oracle runs" tools/run_oracle.sh "$crate"
+    check "$crate: the oracle runs" tools/run_oracle.sh "$crate" "$dir"
     check "$crate: the golden data is reproducible" cmp "$golden" "$golden.before"
     mv "$golden.before" "$golden" 2>/dev/null
     check "$crate: the golden data has at least 1000 cases" test "$(wc -l < "$golden")" -ge 1000

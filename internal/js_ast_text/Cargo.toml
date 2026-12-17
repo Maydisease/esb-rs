@@ -1,0 +1,10 @@
+[package]
+name = "esbuild_js_ast_text"
+description = "A text form of the JavaScript AST for tests (not an esbuild package)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

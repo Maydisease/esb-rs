@@ -10,7 +10,9 @@ set -euo pipefail
 name="$1"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 src="$root/tools/oracle/$name"
-out="$root/internal/$name/tests/golden"
+# The crate is "internal/<name>" unless its path is given (e.g. "pkg/api")
+dir="${2:-internal/$name}"
+out="$root/$dir/tests/golden"
 tmp="$root/reference/esbuild/cmd/zz_oracle_$name"
 mkdir -p "$out"
 
@@ -18,12 +20,12 @@ mkdir -p "$out"
 # as a test inside that package instead of as a program of its own. It writes
 # to the file named by the "ORACLE_OUT" environment variable.
 if [ -f "$src/oracle_test.go" ]; then
-  copy="$root/reference/esbuild/internal/$name/zz_oracle_test.go"
+  copy="$root/reference/esbuild/$dir/zz_oracle_test.go"
   trap 'rm -f "$copy"' EXIT
   cp "$src/oracle_test.go" "$copy"
-  (cd "$root/reference/esbuild" && ORACLE_OUT="$out/$name.tsv.tmp" go test "./internal/$name" -run '^TestZZOracle$' -count=1 -timeout "${ORACLE_TIMEOUT:-120}s" > /dev/null) || {
+  (cd "$root/reference/esbuild" && ORACLE_OUT="$out/$name.tsv.tmp" go test "./$dir" -run '^TestZZOracle$' -count=1 -timeout "${ORACLE_TIMEOUT:-120}s" > /dev/null) || {
     echo "error: the oracle for \"$name\" failed" >&2
-    (cd "$root/reference/esbuild" && ORACLE_OUT=/dev/null go test "./internal/$name" -run '^TestZZOracle$' -count=1 -timeout "${ORACLE_TIMEOUT:-120}s" 2>&1 | tail -20 >&2) || true
+    (cd "$root/reference/esbuild" && ORACLE_OUT=/dev/null go test "./$dir" -run '^TestZZOracle$' -count=1 -timeout "${ORACLE_TIMEOUT:-120}s" 2>&1 | tail -20 >&2) || true
     exit 1
   }
   mv "$out/$name.tsv.tmp" "$out/$name.tsv"
