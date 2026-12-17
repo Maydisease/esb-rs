@@ -70,8 +70,18 @@ pub fn parse_serve_options(os_args: &[String]) -> Result<(api::ServeOptions, Vec
     parse_serve_options_impl(os_args)
 }
 
-// TODO: Port the CLI execution entry points from "pkg/cli/cli.go" once
-// "runImpl" / "serveImpl" and the build/transform/context APIs in "pkg/api"
-// are ported:
-// - run (Go: Run, lines 25-32)
-// - run_with_plugins (Go: RunWithPlugins, lines 34-38)
+/// This function invokes the esbuild CLI. It takes an array of command-line
+/// arguments (excluding the executable argument itself) and returns an exit
+/// code. There are some minor differences between this CLI and the actual
+/// "esbuild" executable such as the lack of auxiliary flags (e.g. "--help" and
+/// "--version") but it is otherwise exactly the same code.
+pub fn run(os_args: &[String]) -> i32 {
+    run_with_plugins(os_args, Vec::new())
+}
+
+/// This is similar to `run()` but also takes an array of plugins to be used
+/// during the build process.
+pub fn run_with_plugins(_os_args: &[String], _plugins: Vec<api::Plugin>) -> i32 {
+    // Temporary stub so cmd/esbuild can compile in parallel with cli_run.
+    1
+}

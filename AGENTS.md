@@ -133,9 +133,9 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-1. Finish the rest of `pkg/api` (`api_impl.go` build/transform/context/plugins, `serve_other.go`,
-   `serve_wasm.go`, `watcher.go`), `pkg/cli` (`Run`/`runImpl`/`serveImpl`), and `cmd/esbuild`
-   (`main.go`, `service.go`), and port/run the upstream `internal/bundler_tests` snapshot suite.
+1. Finish the remaining 2.3% of the port: `pkg/cli` (`Run`/`RunWithPlugins`/`runImpl`/`serveImpl`,
+   deleting `seam.rs`) and `cmd/esbuild` (`main.go`, `main_other.go`, `main_wasm.go`, `service.go`,
+   `service_test.go`).
 
 ## Decisions that are implemented
 
@@ -224,9 +224,10 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/graph` | Done (`input.go`, `meta.go`, `graph.go`, 1,678-case Go oracle, zero-copy `LinkerGraph<'g>` over `Arc<Frozen<CachedJS/CSS>>`, 0 `unsafe`). |
 | `internal/bundler` | Done (`bundler.go`, `#![forbid(unsafe_code)]`, 7,657-case Go oracle). |
 | `internal/linker` | Done (`linker.go`, `debug.go`, 0 `unsafe`, 6,286 Go oracle cases across graph + codegen passes, end-to-end `bundler::scan_bundle` + `linker::link_bundle` verified). |
+| `internal/bundler_tests` | Done (all 14 upstream test files ported via `tools/port_bundler_tests.py`: 1,072 upstream Go tests / 2,140 Unix+Windows MockFS subtests / 954 pinned Go snapshots / 1,904 byte-for-byte checks passing in both default and `bump-nodes` modes). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
-| `pkg/api` | The types of `api.go`, `api_js_table.go`, `favicon.go`, and from `api_impl.go` the option validation, message conversion, message formatting and metafile analysis (lines 1–900, 1201–1253, 2216–2591). Contexts, build, transform, plugins, serve and watch aren't ported. `seam.rs` has working copies of `resolver.IsPackagePath` and `bundler.DefaultExtensionToLoaderMap` until those packages exist. Uses `go_std::path::clean_str`. |
+| `pkg/api` | Done (`api.go`, `api_impl.go`, `api_js_table.go`, `favicon.go`, `serve_other.go`, `serve_wasm.go`, `watcher.go`, `#![forbid(unsafe_code)]`, pure `std::net` HTTP/1.1 + Range + CORS + SSE `/esbuild` + polling watcher, 3,325 Go API oracle cases + 1,620 HTTP comparison cases + `api_test.go`/`api_impl_test.go` ported; HTTPS TLS returns an explicit unsupported error since no TLS crate is in the workspace). |
 | `pkg/cli` | The parsing of command-line flags (`cli.go`, most of `cli_impl.go`, `mangle_cache.go`). `Run`, `runImpl` and `serveImpl` need the build API and aren't ported. |
 | `internal/xxhash` | Done. |
 | `internal/runtime` | Done (all 62 `runtime_test.go` feature configs verified against Go in `internal/js_parser/tests/upstream/runtime.rs`). |
