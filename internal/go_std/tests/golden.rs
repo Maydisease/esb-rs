@@ -3,7 +3,7 @@
 //!
 //!   tools/run_oracle.sh go_std
 
-use esbuild_go_std::{base64, strconv, strings, utf8};
+use esbuild_go_std::{base32, base64, http, strconv, strings, utf8};
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
@@ -19,8 +19,8 @@ fn matches_go() {
     let mut invalid_bases = 0;
     for line in golden.lines() {
         let fields: Vec<&str> = line.split('\t').collect();
-        if matches!(fields[0], "math" | "path" | "pathj") {
-            // Replayed by math_golden.rs and path_golden.rs.
+        if matches!(fields[0], "math" | "path" | "pathj" | "sniff" | "base32") {
+            // Replayed by math_golden.rs, path_golden.rs and bundler_helpers_match_go.
             continue;
         }
         if matches!(fields[0], "fmti" | "fmti-panic") {
@@ -36,9 +36,14 @@ fn matches_go() {
             }
             continue;
         }
-        if fields[0] == "fmtg" {
-            let value = f64::from_bits(u64::from_str_radix(fields[1], 16).unwrap());
-            assert_eq!(strconv::format_float_g(value), fields[2], "format_float_g({value:e})");
+        if matches!(fields[0], "fmtg" | "fmtgr") {
+            // For the finite round-trip cases the decimal recovers the original input exactly.
+            let (value, expected) = if fields[0] == "fmtgr" {
+                (fields[1].parse::<f64>().unwrap(), fields[1])
+            } else {
+                (f64::from_bits(u64::from_str_radix(fields[1], 16).unwrap()), fields[2])
+            };
+            assert_eq!(strconv::format_float_g(value), expected, "format_float_g({value:e})");
             floats += 1;
             continue;
         }
@@ -71,4 +76,31 @@ fn matches_go() {
     assert!(floats >= 43000);
     assert!(integers >= 2800);
     assert!(invalid_bases >= 6);
+}
+
+#[test]
+fn bundler_helpers_match_go() {
+    let mut sniffs = 0;
+    let mut encodings = 0;
+    let mut digests = 0;
+    for line in include_str!("golden/go_std.tsv").lines() {
+        if let Some(row) = line.strip_prefix("sniff\t") {
+            let (hex, expected) = row.split_once('\t').unwrap();
+            assert_eq!(http::detect_content_type(&unhex(hex)), expected, "DetectContentType({hex})");
+            sniffs += 1;
+        } else if let Some(row) = line.strip_prefix("base32\t") {
+            let (hex, rest) = row.split_once('\t').unwrap();
+            let (expected, kind) = rest.split_once('\t').unwrap();
+            let input = unhex(hex);
+            assert_eq!(base32::std_encode_to_string(&input), expected, "base32 of {kind} {hex}");
+            encodings += 1;
+            if kind == "xxhash" {
+                assert_eq!(input.len(), 8);
+                digests += 1;
+            }
+        }
+    }
+    assert!(sniffs >= 1000);
+    assert!(encodings >= 640);
+    assert!(digests >= 256);
 }

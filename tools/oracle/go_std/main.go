@@ -8,6 +8,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -16,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/evanw/esbuild/internal/xxhash"
 )
 
 type rng struct{ state uint64 }
@@ -34,6 +37,43 @@ func formatIntCase(out *bufio.Writer, value int64, base int) {
 		}
 	}()
 	fmt.Fprintf(out, "fmti\t%d\t%d\t%s\n", value, base, strconv.FormatInt(value, base))
+}
+
+func base32Cases(out *bufio.Writer, r *rng) {
+	emit := func(kind string, src []byte) {
+		fmt.Fprintf(out, "base32\t%x\t%s\t%s\n", src, base32.StdEncoding.EncodeToString(src), kind)
+	}
+	all := make([]byte, 256)
+	for i := range all {
+		all[i] = byte(i)
+		emit("byte", all[i:i+1])
+	}
+	emit("all", all)
+	for n := 0; n <= 64; n++ {
+		buf := make([]byte, n)
+		for i := range buf {
+			buf[i] = byte(r.next())
+		}
+		emit("random", buf)
+		if n > 1 {
+			emit("sequence", all[:n])
+		}
+	}
+
+	// Use the same eight-byte digest as bundler.HashForFileName.
+	for n := 0; n < 256; n++ {
+		h := xxhash.New()
+		h.Write(all[:n])
+		emit("xxhash", h.Sum(nil))
+	}
+
+	// The large input from encoding/base32's TestBig.
+	const alpha = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	raw := make([]byte, 3*1000+1)
+	for i := range raw {
+		raw[i] = alpha[i%len(alpha)]
+	}
+	emit("big", raw)
 }
 
 func main() {
@@ -91,14 +131,20 @@ func main() {
 			floats = append(floats, float64(bits%1000)*math.Pow(10, float64(int(bits>>20%60)-30)))
 		}
 	}
-	// Numbers that are exactly halfway between two shorter decimals
-	for i := 0; i < 20000; i++ {
-		bits := r.next()
-		floats = append(floats, float64(bits%(1<<53))/float64(uint64(1)<<(bits>>53%64)))
-		floats = append(floats, (float64(bits%100000000000)+0.5)/float64(uint64(1)<<(bits>>40%30)))
-	}
 	for _, f := range floats {
 		fmt.Fprintf(out, "fmtg\t%016x\t%s\n", math.Float64bits(f), strconv.FormatFloat(f, 'g', -1, 64))
+	}
+
+	// Numbers that are exactly halfway between two shorter decimals.
+	// These are all finite. Their shortest decimal round-trips to the exact
+	// input bits, so store it only once to keep the golden file under 3 MB.
+	for i := 0; i < 20000; i++ {
+		bits := r.next()
+		a := float64(bits%(1<<53)) / float64(uint64(1)<<(bits>>53%64))
+		b := (float64(bits%100000000000) + 0.5) / float64(uint64(1)<<(bits>>40%30))
+		for _, f := range [...]float64{a, b} {
+			fmt.Fprintf(out, "fmtgr\t%s\n", strconv.FormatFloat(f, 'g', -1, 64))
+		}
 	}
 
 	// Case folding and case conversion. These lines start with a letter so
@@ -151,4 +197,6 @@ func main() {
 
 	mathCases(out, &r)
 	pathCases(out, &r)
+	sniffCases(out, &r)
+	base32Cases(out, &r)
 }
