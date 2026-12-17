@@ -11,9 +11,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 #[path = "seam.rs"]
 mod seam;
+#[path = "seam_types.rs"]
+mod seam_types;
+#[path = "ts_parser.rs"]
+mod ts_parser;
+#[path = "ts_types_for_test.rs"]
+mod ts_types_for_test;
 #[cfg(test)]
 use seam::stmt_cares_about_scope;
 use seam::{stmts_care_about_scope, BinaryExprVisitor};
+pub use ts_types_for_test::skip_ts_for_test;
 
 // This parser does two passes:
 //
@@ -87,7 +94,9 @@ struct Parser<'a> {
     ts_namespace_member_data: Option<js_ast::TSNamespaceMemberData<'a>>,
     emitted_namespace_vars: HashMap<Ref, bool>,
     is_exported_inside_namespace: HashMap<Ref, Ref>,
-    local_type_names: HashMap<&'a str, bool>,
+    local_type_names: HashMap<&'a [u8], bool>,
+    // Note: Reuse the explicit stack for TypeScript type skipping across annotations.
+    ts_type_stack: Vec<ts_parser::TypeStep>,
     ts_enums: HashMap<Ref, HashMap<&'a str, js_ast::TSEnumValue<'a>>>,
     const_values: HashMap<Ref, js_ast::ConstValue<'a>>,
     prop_derived_ctor_value: Option<E<'a>>,
@@ -2505,6 +2514,7 @@ fn new_parser<'a>(
         emitted_namespace_vars: Default::default(),
         is_exported_inside_namespace: Default::default(),
         local_type_names: Default::default(),
+        ts_type_stack: Vec::new(),
         ts_enums: Default::default(),
         const_values: Default::default(),
         prop_derived_ctor_value: Default::default(),
