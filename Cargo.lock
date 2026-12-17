@@ -79,7 +79,12 @@ dependencies = [
 name = "esbuild_css_ast"
 version = "0.0.0"
 dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_css_lexer",
+ "esbuild_go_std",
  "esbuild_helpers",
+ "esbuild_logger",
 ]
 
 [[package]]

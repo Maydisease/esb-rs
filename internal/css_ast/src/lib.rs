@@ -1,11 +1,24 @@
 //! Port of esbuild's Go package "internal/css_ast".
 //!
-//! TODO: Only "css_decl_table.go" has been ported so far (the "compat"
-//! package depends on it). "css_ast.go" itself is still to come.
+//! Use the `equal` methods for CSS equivalence. Where available, `PartialEq`
+//! checks the full structure, including source locations and payload indices.
+//! Note: Go's interface methods are dispatched on `R`, `MQ` and `SS`. The
+//! zero value of each represents a nil interface. Go's Clone methods become
+//! `arena::CloneIn` so the caller chooses the storage for the copy.
 
+mod css_ast;
 mod css_decl_table;
+mod media;
+mod numeric;
+mod rules;
+mod selectors;
 
+pub use css_ast::*;
 pub use css_decl_table::*;
+pub use media::*;
+pub use numeric::*;
+pub use rules::*;
+pub use selectors::*;
 
 // Go constants are package-level names (e.g. "css_ast.DColor"). Enum variants
 // keep their Go names and are re-exported here so that they can be referred
