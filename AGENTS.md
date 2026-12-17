@@ -109,6 +109,7 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
   may touch. Tasks that run at the same time must not share files. `tools/agents/RULES.md` is given
   to every agent. Start one with `tools/agents/launch.sh <task>`; its log and its report are in
   `target/agents/<task>/`. Agents run in the `workspace-write` sandbox and don't commit.
+- A worktree gets its own copy of the Go reference, so oracles of different agents can't collide.
 - A task that depends on a crate that another agent is changing is started with
   `tools/agents/launch.sh <task> --worktree`. It then works in `target/worktrees/<task>` on the branch
   `agent/<task>`, against the last commit. To accept it: run `tools/accept.sh` inside the worktree,
@@ -149,6 +150,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/sourcemap` | Done. |
 | `internal/renamer` | Done. |
 | `internal/css_printer` | Done, tested on trees built from text. The Go tests that parse CSS first come with `css_parser`. |
+| `internal/js_ast_text` | Not an esbuild package: a text form of a whole `js_ast::AST` that Go writes (`tools/oracle/js_ast_text/dump.go`) and Rust reads and writes. It lets the parser and the printer be compared with Go separately. Done. |
 | `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
 | `internal/js_parser` | Only `json_parser.go`, `sourcemap_parser.go` and `global_name_parser.go`. |
 | `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
@@ -325,6 +327,12 @@ which needs a look at how often the Go parser asks for the same token's string t
 - `js_ast::expr_to_const_value`: Go converts a number to an integer in a way that depends on the
   processor when it doesn't fit. This does what Go does on arm64. It only matters for exactly 2^63,
   which Go inlines as a constant on arm64 and not on x86.
+- **Open question for the user: lone surrogates.** Go strings made from string literals can hold
+  lone surrogates (`import "\uD800"`, `({ "\uD800": 1 })`, `enum E { "\uD800" = 1 }`). Several
+  places that hold such strings are `&str` / `String` here (import record paths, symbol names,
+  mangled and reserved property names, scope members, TypeScript enum members), so the surrogate
+  becomes U+FFFD and the output differs from Go for such input. Places are marked with
+  `// Note: lone surrogates are lost here`. Fixing it means changing those fields to bytes.
 - `sourcemap`: encoding the most negative value as a VLQ never ends in Go (a signed shift); here it
   uses an unsigned shift and ends. `Finalize` on data that can't be advanced through loops forever in
   Go and returns an error here.
