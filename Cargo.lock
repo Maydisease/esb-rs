@@ -200,6 +200,18 @@ dependencies = [
 [[package]]
 name = "esbuild_js_parser"
 version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_compat",
+ "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_lexer",
+ "esbuild_logger",
+ "esbuild_sourcemap",
+ "esbuild_test",
+]
 
 [[package]]
 name = "esbuild_logger"
