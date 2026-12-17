@@ -9,3 +9,12 @@ publish.workspace = true
 
 [dependencies]
 go_std.workspace = true
+ast.workspace = true
+compat.workspace = true
+css_ast.workspace = true
+helpers.workspace = true
+js_ast.workspace = true
+logger.workspace = true
+
+[dev-dependencies]
+arena.workspace = true

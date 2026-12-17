@@ -72,7 +72,14 @@ dependencies = [
 name = "esbuild_config"
 version = "0.0.0"
 dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_compat",
+ "esbuild_css_ast",
  "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_logger",
 ]
 
 [[package]]
