@@ -188,6 +188,14 @@ dependencies = [
 [[package]]
 name = "esbuild_js_ast_text"
 version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_logger",
+]
 
 [[package]]
 name = "esbuild_js_lexer"
