@@ -133,12 +133,9 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-1. `internal/bundler` and `internal/linker` (all prerequisites — `js_parser`, `resolver`, `cache`,
-   `graph`, and `go_std` HTTP/base32 helpers — are now 100% ported).
-2. Port the upstream JS/TS parser & printer test suites (`js_parser_test.go`,
-   `js_parser_lower_test.go`, `ts_parser_test.go`, `js_printer_test.go`) and measure `js_parser`
-   against Go via `tools/run_bench.sh js_parser`.
-3. Finish the rest of `pkg/api`, `pkg/cli`, serve and watch, and `cmd/esbuild`, then run
+1. `internal/bundler` and `internal/linker` (in progress; all prerequisites — `js_parser`,
+   `resolver`, `cache`, `graph`, and `go_std` HTTP/base32 helpers — are 100% ported).
+2. Finish the rest of `pkg/api`, `pkg/cli`, serve and watch, and `cmd/esbuild`, then run
    end-to-end `bundler_tests`.
 
 ## Decisions that are implemented
@@ -223,7 +220,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
 | `internal/go_regexp` | Not an esbuild package: Go 1.26.1 `regexp/syntax` parser lowered to `regex-syntax` HIR + `regex-automata::meta::Regex`. Done. |
 | `internal/cache` | Done (`cache_fs.go`, `cache.go`, `cache_ast.go` with `CSSCache`, `JSONCache`, and `JSCache`). |
-| `internal/js_parser` | Done (`js_parser.go`, `ts_parser.go`, `js_parser_lower.go`, `js_parser_lower_class.go`, `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`; 123k+ Go oracle cases + runtime parse verified). Next: port upstream `*_test.go` suites and benchmark vs Go. |
+| `internal/js_parser` | Done (`js_parser.go`, `ts_parser.go`, `js_parser_lower.go`, `js_parser_lower_class.go`, `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`; 123k+ Go oracle cases, all 224 upstream tests / 9,363 assertions from `js_parser_test.go`, `js_parser_lower_test.go`, `ts_parser_test.go`, `js_printer_test.go`, and 62 `runtime_test.go` configs passing; benchmarked faster than Go `--no-gc` with `bump-nodes`). |
 | `internal/resolver` | Done (`dataurl.go`, `tsconfig_json.go`, `package_json.go`, `yarnpnp.go` incl. `.pnp.cjs`/`.pnp.js` extraction, `resolver.go`, `yarnpnp_test.go`, 10,344-case Go oracle). |
 | `internal/graph` | Done (`input.go`, `meta.go`, `graph.go`, 1,678-case Go oracle, zero-copy `LinkerGraph<'g>` over `Arc<Frozen<CachedJS/CSS>>`, 0 `unsafe`). |
 | `internal/api_helpers` | Done. |
@@ -231,7 +228,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `pkg/api` | The types of `api.go`, `api_js_table.go`, `favicon.go`, and from `api_impl.go` the option validation, message conversion, message formatting and metafile analysis (lines 1–900, 1201–1253, 2216–2591). Contexts, build, transform, plugins, serve and watch aren't ported. `seam.rs` has working copies of `resolver.IsPackagePath` and `bundler.DefaultExtensionToLoaderMap` until those packages exist. Uses `go_std::path::clean_str`. |
 | `pkg/cli` | The parsing of command-line flags (`cli.go`, most of `cli_impl.go`, `mangle_cache.go`). `Run`, `runImpl` and `serveImpl` need the build API and aren't ported. |
 | `internal/xxhash` | Done. |
-| `internal/runtime` | Done. The Rust parser doesn't exist yet, so the runtime source isn't parsed by it in a test like the Go test does. |
+| `internal/runtime` | Done (all 62 `runtime_test.go` feature configs verified against Go in `internal/js_parser/tests/upstream/runtime.rs`). |
 | `internal/cli_helpers` | Done. It has its own `Loader` enum until `pkg/api` is ported. |
 | everything else | Not started (see `tools/agents/` for the tasks that are running). |
 
@@ -251,6 +248,9 @@ the same token count and checksum.
 | JS printer minify whitespace, `typescript.js` (6.41 MB out), best / median of 30 | 28.3 / 30.8 ms | 25.3 / 25.9 ms |
 | JS printer minify + sourcemap, `typescript.js` (6.41 MB + 3.93 MB sm), best / median of 30 | 82.0 / 85.0 ms | 70.5 / 73.0 ms |
 | `go_regexp` (100k inputs, median of 31): plugin / sideEffects glob / mangle | 7.51 / 91.69 / 3.70 ms | 2.21 / 4.96 / 1.68 ms |
+| JS parser default, `typescript.js` (9.14 MB, 75,478 symbols), best / median of 30 | 160.7 / 168.1 ms (`--no-gc`) | 145.5 / 150.5 ms (`bump-nodes`) |
+| JS parser `minify_syntax`, `typescript.js`, best / median of 30 | 177.4 / 192.3 ms (`--no-gc`) | 159.6 / 170.3 ms (`bump-nodes`) |
+| JS parser `es2017` lowering, `typescript.js`, best / median of 30 | 162.2 / 169.0 ms (`--no-gc`) | 147.5 / 156.5 ms (`bump-nodes`) |
 
 Every string token allocates a `Vec<u16>` (Go does the same). Backtracking doesn't copy the lexer:
 `Lexer::snapshot` / `restore` / `commit` (`internal/js_lexer/src/snapshot.rs`) save a position.
