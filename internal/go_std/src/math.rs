@@ -4,11 +4,23 @@
 
 //! Go's math operations used in constant folding. These are ports of Go
 //! 1.26.1's bits.go, frexp.go, ldexp.go, mod.go, log.go, log10.go, exp_arm64.s
-//! and pow.go.
+//! and pow.go. The submodules contain atan.go, atan2.go, cbrt.go, sin.go,
+//! trig_reduce.go, hypot.go and the arm64 elementary operations.
 //!
-//! Note: Go's Log and Exp round differently on different processors. Use
+//! Note: Go's math functions can round differently on different processors. Use
 //! the fused operations from the arm64 reference on all targets, including
 //! the targets where mul_add is emulated in software.
+
+mod atan;
+mod basic;
+mod cbrt;
+mod sin;
+mod trig_reduce;
+
+pub use atan::{atan, atan2};
+pub use basic::{ceil, floor, hypot, max, min, round, sqrt, trunc};
+pub use cbrt::cbrt;
+pub use sin::{cos, sin};
 
 use std::f64::consts::{FRAC_1_SQRT_2, LOG10_E, LOG2_E};
 
@@ -104,8 +116,17 @@ pub fn modulo(x: f64, y: f64) -> f64 {
 const LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
 const LN2_LO: f64 = f64::from_bits(0x3dea_39ef_3579_3c76);
 
-// Both callers handle special cases first, so x is finite and positive.
-fn log(x: f64) -> f64 {
+/// Log returns the natural logarithm of x.
+///
+/// Special cases are:
+///
+/// ```text
+/// Log(+Inf) = +Inf
+/// Log(0) = -Inf
+/// Log(x < 0) = NaN
+/// Log(NaN) = NaN
+/// ```
+pub fn log(x: f64) -> f64 {
     const L1: f64 = f64::from_bits(0x3fe5_5555_5555_5593);
     const L2: f64 = f64::from_bits(0x3fd9_9999_9997_fa04);
     const L3: f64 = f64::from_bits(0x3fd2_4924_9422_9359);
@@ -113,6 +134,17 @@ fn log(x: f64) -> f64 {
     const L5: f64 = f64::from_bits(0x3fc7_4664_96cb_03de);
     const L6: f64 = f64::from_bits(0x3fc3_9a09_d078_c69f);
     const L7: f64 = f64::from_bits(0x3fc2_f112_df3e_5244);
+
+    // special cases
+    if x.is_nan() || x == f64::INFINITY {
+        return x;
+    }
+    if x < 0.0 {
+        return NAN;
+    }
+    if x == 0.0 {
+        return f64::NEG_INFINITY;
+    }
 
     // Reduce x = 2**k * (1+f), where sqrt(2)/2 < 1+f < sqrt(2).
     let (mut f1, mut ki) = frexp(x);
@@ -137,26 +169,45 @@ fn log(x: f64) -> f64 {
 
 /// Go's math.Log10 returns the decimal logarithm of x.
 pub fn log10(x: f64) -> f64 {
-    // Note: Make the arm64 quieting of signaling NaNs explicit. The
-    // sign and the rest of the payload survive multiplication by 1/Ln10.
     if x.is_nan() {
-        return f64::from_bits(x.to_bits() | (1_u64 << 51));
-    }
-    if x == f64::INFINITY {
-        return x;
+        return quiet_nan(x);
     }
     if x < 0.0 {
         return NAN;
     }
-    if x == 0.0 {
-        return f64::NEG_INFINITY;
-    }
     log(x) * LOG10_E
 }
 
-// Only called with yf * Log(x), where |yf| <= 0.5 and x is finite
-// and positive. This range cannot overflow or underflow.
-fn exp(x: f64) -> f64 {
+/// Log2 returns the binary logarithm of x.
+/// The special cases are the same as for [log].
+pub fn log2(x: f64) -> f64 {
+    let (frac, exp) = frexp(x);
+    // Make sure exact powers of two give an exact answer.
+    // Don't depend on Log(0.5)*(1/Ln2)+exp being exactly exp-1.
+    if frac == 0.5 {
+        return f64::from(exp - 1);
+    }
+    if frac.is_nan() {
+        return quiet_nan(frac);
+    }
+    if frac < 0.0 {
+        return NAN;
+    }
+    log(frac).mul_add(LOG2_E, f64::from(exp))
+}
+
+// Note: arm64 floating-point arithmetic quiets signaling NaNs while
+// preserving their sign and payload. Rust doesn't guarantee the latter.
+#[inline]
+fn quiet_nan(x: f64) -> f64 {
+    f64::from_bits(x.to_bits() | (1_u64 << 51))
+}
+
+/// Exp returns e**x, the base-e exponential of x.
+/// This is the arm64 assembly implementation of the method in exp.go.
+pub fn exp(x: f64) -> f64 {
+    const OVERFLOW: f64 = f64::from_bits(0x4086_2e42_fefa_39ef);
+    const UNDERFLOW: f64 = f64::from_bits(0xc087_4910_d52d_3051);
     const P1: f64 = f64::from_bits(0x3fc5_5555_5555_5555);
     const P2: f64 = f64::from_bits(0xbf66_c16c_16be_bd93);
     const P3: f64 = f64::from_bits(0x3f11_566a_af25_de2c);
@@ -164,6 +215,15 @@ fn exp(x: f64) -> f64 {
     const P5: f64 = f64::from_bits(0x3e66_3769_72be_a4d0);
     const NEAR_ZERO: f64 = 1.0 / (1 << 28) as f64;
 
+    if x.is_nan() {
+        return x;
+    }
+    if x > OVERFLOW {
+        return f64::INFINITY;
+    }
+    if x < UNDERFLOW {
+        return 0.0;
+    }
     if x.abs() < NEAR_ZERO {
         return 1.0 + x;
     }
@@ -180,7 +240,18 @@ fn exp(x: f64) -> f64 {
     let p = t.mul_add(t.mul_add(t.mul_add(t.mul_add(P5, P4), P3), P2), P1);
     let c = (-t).mul_add(p, r);
     let y = 1.0 - ((lo - (r * c) / (2.0 - c)) - hi);
-    ldexp(y, k)
+    // Inline Ldexp(y, k), skipping unnecessary checks for Inf/NaN/Zero.
+    // Note: exp_arm64.s scales denormals by 2**-52 instead of Ldexp's
+    // 2**-53. At the underflow boundary the intermediate can be subnormal.
+    let bits = y.to_bits();
+    let fraction = bits & ((1_u64 << SHIFT) - 1);
+    let mut exponent = (bits >> SHIFT) as i32 + k;
+    let mut m = 1.0;
+    if exponent < 1 {
+        exponent += 52;
+        m = f64::EPSILON;
+    }
+    f64::from_bits(((exponent as u64) << SHIFT) | fraction) * m
 }
 
 fn is_odd_int(x: f64) -> bool {
@@ -249,12 +320,9 @@ pub fn pow(x: f64, y: f64) -> f64 {
         return if y < 0.0 { 0.0 } else { f64::INFINITY };
     }
     if y.abs() == 0.5 {
-        if x < 0.0 {
-            // Note: sqrt of a negative number yields the arm64 hardware NaN,
-            // which is different from the math.NaN() used for other powers.
-            return f64::from_bits(0x7ff8_0000_0000_0000);
-        }
-        return if y > 0.0 { x.sqrt() } else { 1.0 / x.sqrt() };
+        let root = sqrt(x);
+        // Note: preserve the arm64 hardware NaN rather than dividing by it.
+        return if y > 0.0 || x < 0.0 { root } else { 1.0 / root };
     }
 
     let mut yi = y.abs().trunc();
@@ -321,3 +389,6 @@ pub fn pow(x: f64, y: f64) -> f64 {
     }
     ldexp(a1, ae)
 }
+
+#[cfg(test)]
+mod tests;
