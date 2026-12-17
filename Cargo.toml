@@ -14,6 +14,10 @@ members = [
     "internal/js_ast",
     "internal/js_lexer",
     "internal/cli_helpers",
+    "internal/css_printer",
+    "internal/go_url",
+    "internal/js_parser",
+    "internal/renamer",
     "internal/runtime",
     "internal/sourcemap",
     "internal/test",
@@ -41,6 +45,10 @@ css_lexer = { package = "esbuild_css_lexer", path = "internal/css_lexer" }
 config = { package = "esbuild_config", path = "internal/config" }
 fs = { package = "esbuild_fs", path = "internal/fs" }
 cli_helpers = { package = "esbuild_cli_helpers", path = "internal/cli_helpers" }
+css_printer = { package = "esbuild_css_printer", path = "internal/css_printer" }
+go_url = { package = "esbuild_go_url", path = "internal/go_url" }
+js_parser = { package = "esbuild_js_parser", path = "internal/js_parser" }
+renamer = { package = "esbuild_renamer", path = "internal/renamer" }
 runtime = { package = "esbuild_runtime", path = "internal/runtime" }
 sourcemap = { package = "esbuild_sourcemap", path = "internal/sourcemap" }
 xxhash = { package = "esbuild_xxhash", path = "internal/xxhash" }

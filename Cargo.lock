@@ -104,6 +104,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbuild_css_printer"
+version = "0.0.0"
+
+[[package]]
 name = "esbuild_fs"
 version = "0.0.0"
 dependencies = [
@@ -117,6 +121,10 @@ version = "0.0.0"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "esbuild_go_url"
+version = "0.0.0"
 
 [[package]]
 name = "esbuild_helpers"
@@ -153,6 +161,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbuild_js_parser"
+version = "0.0.0"
+
+[[package]]
 name = "esbuild_logger"
 version = "0.0.0"
 dependencies = [
@@ -160,6 +172,10 @@ dependencies = [
  "libc",
  "memchr",
 ]
+
+[[package]]
+name = "esbuild_renamer"
+version = "0.0.0"
 
 [[package]]
 name = "esbuild_runtime"

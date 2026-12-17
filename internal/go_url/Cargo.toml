@@ -1,0 +1,10 @@
+[package]
+name = "esbuild_go_url"
+description = "Go's net/url package, as far as esbuild uses it (not an esbuild package)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

@@ -1,0 +1,10 @@
+[package]
+name = "esbuild_js_parser"
+description = "Port of esbuild's Go package internal/js_parser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
