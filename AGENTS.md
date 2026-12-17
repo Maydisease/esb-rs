@@ -133,14 +133,12 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-1. The visit pass (`js_parser.go:8657` on), `ts_parser.go:1822–2086`, and the lowering files
-   (`js_parser_lower.go`, `js_parser_lower_class.go`). The entire parse pass (`js_parser.go:1–8656`,
-   `ts_parser.go:1–1821`) is now ported with zero parse-pass seams. With both passes there, compare
-   whole trees with Go through `js_ast_text` and port `js_parser_test.go`, `ts_parser_test.go`, and
-   `js_printer_test.go`.
-2. `internal/resolver` (`package_json.go`, `tsconfig_json.go`, `yarnpnp.go`, `resolver.go`),
-   `internal/cache/cache_ast.go`, and `internal/graph` (all prerequisites — Step 2 of the bytes
-   decision and `go_regexp` wiring — are now done).
+1. Finish `internal/js_parser`: the lowering files (`js_parser_lower.go`, `js_parser_lower_class.go`),
+   the visit-pass tail & entry points (`js_parser.go:16598–18846`), and `ts_parser.go:1822–2086`.
+   Once those land, wire `cache_ast.rs::JSCache` and `yarnpnp.rs::try_to_extract_yarn_pnp_data_from_js`,
+   compare whole trees with Go through `js_ast_text`, and port `js_parser_test.go`,
+   `js_parser_lower_test.go`, `ts_parser_test.go`, and `js_printer_test.go`.
+2. Finish `internal/resolver` (`resolver.go`, replacing `seam_resolver.rs`) and port `internal/graph`.
 3. `internal/bundler`, `internal/linker`, the rest of `pkg/api` and `pkg/cli`, serve and watch,
    `cmd/esbuild`.
 4. Measure the parser against Go once `js_parser` can run both passes (`tools/run_bench.sh`
@@ -212,7 +210,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/ast` | Done. |
 | `internal/compat` | Done. |
 | `internal/css_ast` | Done. |
-| `internal/arena` | Not a Go package: where AST memory comes from. Done. |
+| `internal/arena` | Not a Go package: where AST memory comes from. Includes Miri-verified `Frozen<T>` for thread-safe cached ASTs. Done. |
 | `internal/css_lexer` | Done. |
 | `internal/js_lexer` | Done. |
 | `internal/js_ast` | Done. |
@@ -227,9 +225,9 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/css_parser` | Done, including all declaration/color/gradient/`calc()` files, raw-byte names/scopes, and all 2,791 cases of `css_parser_test.go` ported and passing. |
 | `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
 | `internal/go_regexp` | Not an esbuild package: Go 1.26.1 `regexp/syntax` parser lowered to `regex-syntax` HIR + `regex-automata::meta::Regex`. Done. |
-| `internal/cache` | `cache_fs.go` and the non-AST parts of `cache.go` (`FSCache`, `SourceIndexCache`, `CacheSet`). `cache_ast.go` awaits `js_parser`. |
-| `internal/js_parser` | `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`, the entire parse pass (`js_parser.go:1–8656`, `ts_parser.go:1–1821`, zero parse-pass seams, 68,490 whole-file parse-pass oracle cases), `newParser` and `ParseDefineExpr`. Next: visit pass (`js_parser.go:8657+`, `ts_parser.go:1822–2086`) and lowering files (`js_parser_lower.go`, `js_parser_lower_class.go`). |
-| `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
+| `internal/cache` | `cache_fs.go`, `cache.go`, and `cache_ast.go` (`CSSCache`, `JSONCache`). `JSCache::parse` awaits `js_parser::parse`. |
+| `internal/js_parser` | `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`, the entire parse pass (`js_parser.go:1–8656`, `ts_parser.go:1–1821`), the statement/class/expression visit passes (`js_parser.go:8657–16597`, cross-wired and verified with 91k+ oracle cases), `newParser`, `ParseDefineExpr`, and `whyESModule`. Next: `js_parser_lower.go`, `js_parser_lower_class.go`, `js_parser.go:16598–18846`, and `ts_parser.go:1822–2086`. |
+| `internal/resolver` | `dataurl.go`, `tsconfig_json.go`, `package_json.go`, and `yarnpnp.go` (except `tryToExtractYarnPnPDataFromJS`, awaiting `JSCache::parse`). Next: `resolver.go` (replacing `seam_resolver.rs`). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
 | `pkg/api` | The types of `api.go`, `api_js_table.go`, `favicon.go`, and from `api_impl.go` the option validation, message conversion, message formatting and metafile analysis (lines 1–900, 1201–1253, 2216–2591). Contexts, build, transform, plugins, serve and watch aren't ported. `seam.rs` has working copies of `resolver.IsPackagePath` and `bundler.DefaultExtensionToLoaderMap` until those packages exist. Uses `go_std::path::clean_str`. |
