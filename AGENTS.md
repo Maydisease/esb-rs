@@ -126,6 +126,50 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
   updates `tools/progress.py` and reports the percentage. Work that fails goes back to the agent
   (`codex exec resume`) or is reverted.
 
+## Decisions that are made but not implemented yet
+
+The user left both to the lead, to be decided for accuracy and performance. Do them in this order,
+each before the code that depends on it is written. Neither has been started.
+
+### Strings that can hold lone surrogates or invalid UTF-8 become bytes
+
+A Go string is bytes, and a few of esbuild's strings really aren't UTF-8: `helpers.UTF16ToString`
+writes a lone surrogate from a string literal as three bytes that aren't valid UTF-8 (35 calls in
+`js_parser`), and the CSS lexer copies bytes of the source as they are. A `&str` can't hold either,
+so today they turn into U+FFFD and the output differs from Go. Bytes are exact and cost nothing at
+run time (no validation). An encoding inside valid UTF-8 was considered and rejected: it changes
+lengths and sort order, which the minifier and the linker depend on.
+
+1. Before the visit pass of `js_parser` is ported, change to `&'a [u8]` (keys of maps included):
+   `ast::Symbol.original_name` (mangled properties and generated storage names of class fields get
+   there; names from identifiers are always UTF-8), `js_ast::TSNamespaceMembers` keys,
+   `AST.ts_enums` inner keys, `AST.mangled_props` and `reserved_props` keys,
+   `Part.import_symbol_property_uses` inner keys and `EInlinedEnum.comment`. Then fix every place
+   marked `// Note: lone surrogates are lost here` (the parse pass marks them), `renamer`,
+   `js_printer`, `js_ast_text` (its Go side skips such cases today: stop skipping them), and add
+   oracle cases with lone surrogates for each field. `Scope.members` keys, `EDot.name` and the
+   import and export aliases stay `&str`: Go only puts identifiers there, or reports an error first.
+2. Before `resolver` is ported, change `logger::Path.text` (import paths: `import "\uD800"`, and
+   `url()` in CSS with invalid bytes) and with it the paths in `fs` to bytes. This also removes the
+   known difference that a file whose name isn't UTF-8 can be listed but not opened on Unix.
+
+### Regular expressions: the `regex` crate behind a port of Go's syntax
+
+esbuild only asks if a regular expression matches (plugin filters, `sideEffects` globs in
+`package.json`, glob imports, mangling of properties, Yarn PnP ignore patterns), and three of those
+run for every path or property name. Both Go's `regexp` and Rust's `regex` run in linear time and
+Rust's is much faster, but they don't accept the same syntax (`\d`, `\w`, `\s` and `\b` are
+ASCII-only in Go, `\Q...\E` exists only in Go) and Go's error text is part of esbuild's messages. So:
+
+- Port the parser of Go's `regexp/syntax` (as a crate next to `go_url`) for the same acceptance and
+  the same error messages, and translate its result for the `regex` crate (through `regex-syntax`),
+  which does the matching. Compare against Go: which patterns are accepted, the error text, and
+  match results for generated pattern and input pairs.
+- `config::Regexp` already wraps a matcher, so only the places that compile change
+  (`config.go:741`, `api_impl.go:439`, `resolver.go:684`, `package_json.go:445`, `yarnpnp.go:496`).
+  `versionRegex` in `api_impl.go` is a fixed pattern and is parsed by hand.
+- Add `regex` and `regex-syntax` at versions that are at least a week old when this is done.
+
 ## Status
 
 **After every completed task, report how much of the whole port is left as a percentage** (the user
@@ -327,12 +371,6 @@ which needs a look at how often the Go parser asks for the same token's string t
 - `js_ast::expr_to_const_value`: Go converts a number to an integer in a way that depends on the
   processor when it doesn't fit. This does what Go does on arm64. It only matters for exactly 2^63,
   which Go inlines as a constant on arm64 and not on x86.
-- **Open question for the user: lone surrogates.** Go strings made from string literals can hold
-  lone surrogates (`import "\uD800"`, `({ "\uD800": 1 })`, `enum E { "\uD800" = 1 }`). Several
-  places that hold such strings are `&str` / `String` here (import record paths, symbol names,
-  mangled and reserved property names, scope members, TypeScript enum members), so the surrogate
-  becomes U+FFFD and the output differs from Go for such input. Places are marked with
-  `// Note: lone surrogates are lost here`. Fixing it means changing those fields to bytes.
 - `sourcemap`: encoding the most negative value as a VLQ never ends in Go (a signed shift); here it
   uses an unsigned shift and ends. `Finalize` on data that can't be advanced through loops forever in
   Go and returns an error here.
