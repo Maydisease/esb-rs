@@ -499,6 +499,31 @@ pub struct OutputFile {
     pub hash: String,
 }
 
+/// Documentation: <https://esbuild.github.io/api/#build>
+pub fn build(options: BuildOptions) -> BuildResult {
+    // Note: wasm32-unknown-unknown has no system clock.
+    #[cfg(not(target_arch = "wasm32"))]
+    let start = Some(std::time::Instant::now());
+    #[cfg(target_arch = "wasm32")]
+    let start = None;
+    let arena = arena::Arena::new();
+    let (ctx, options) = match crate::context::context_impl(arena.alloc(), options) {
+        Ok(pair) => pair,
+        Err(errors) => return BuildResult { errors, ..Default::default() },
+    };
+    let state = ctx.rebuild_state(Some(options));
+    let result = Arc::try_unwrap(state).map_or_else(|s| s.result.clone(), |s| s.result);
+
+    // Print a summary of the generated files to stderr. Except don't do
+    // this if the terminal is already being used for something else.
+    if ctx.args.log_options.log_level <= logger::LevelInfo && !ctx.args.write_to_stdout {
+        crate::api_impl::print_summary(ctx.args.log_options.color, &result.output_files, start);
+    }
+
+    ctx.dispose();
+    result
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Transform API
 
@@ -615,6 +640,11 @@ pub struct TransformResult {
     pub mangle_cache: Option<MangleCache>,
 }
 
+/// Documentation: <https://esbuild.github.io/api/#transform>
+pub fn transform(code: impl Into<Vec<u8>>, options: TransformOptions) -> TransformResult {
+    crate::transform::transform_impl(SharedBytes::from(code.into()), options)
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Context API
 
@@ -713,6 +743,17 @@ impl fmt::Display for ContextError {
 
 impl std::error::Error for ContextError {}
 
+/// Documentation: <https://esbuild.github.io/api/#build>
+// Note: BuildContext is a Go interface. Return a shared trait object and
+// validation messages so callers can also cancel an in-flight build.
+pub fn context(options: BuildOptions) -> (Option<Arc<dyn BuildContext>>, Vec<Message>) {
+    let arena = arena::Arena::new();
+    match crate::context::context_impl(arena.alloc(), options) {
+        Ok((ctx, _)) => (Some(ctx), Vec::new()),
+        Err(errors) => (None, errors),
+    }
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Plugin API
 
@@ -760,6 +801,13 @@ pub struct PluginBuild<'a> {
 }
 
 impl PluginBuild<'_> {
+    /// The upstream esbuild version implemented by this API.
+    // Note: Go exposes the version in cmd/esbuild. A method keeps PluginBuild
+    // construction compatible with existing Rust plugins.
+    pub fn esbuild_version(&self) -> &'static str {
+        "0.28.2"
+    }
+
     #[inline]
     pub fn resolve(&self, path: &str, options: ResolveOptions) -> ResolveResult {
         (self.resolve)(path, options)
@@ -1051,6 +1099,10 @@ pub struct FormatMessagesOptions {
     pub log_style: LogStyle,
 }
 
+pub fn format_messages(messages: &[Message], options: FormatMessagesOptions) -> Vec<String> {
+    crate::api_impl::format_msgs_impl(messages, options)
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // AnalyzeMetafile API
 
@@ -1060,9 +1112,7 @@ pub struct AnalyzeMetafileOptions {
     pub verbose: bool,
 }
 
-// TODO: Port the entry-point functions from "pkg/api/api.go" once "api_impl.go" is ported:
-// - build (Go: Build)
-// - transform (Go: Transform)
-// - context (Go: Context)
-// - format_messages (Go: FormatMessages)
-// - analyze_metafile (Go: AnalyzeMetafile)
+/// Documentation: <https://esbuild.github.io/api/#analyze>
+pub fn analyze_metafile(metafile: &str, options: AnalyzeMetafileOptions) -> String {
+    crate::api_impl::analyze_metafile_impl(metafile, options)
+}

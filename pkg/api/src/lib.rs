@@ -79,12 +79,17 @@
 //! }
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod api;
 mod api_impl;
 mod api_js_table;
+mod build;
+mod context;
 mod favicon;
-mod seam;
+mod plugins;
 pub(crate) mod serve;
+mod transform;
 pub(crate) mod watcher;
 
 pub use api::*;

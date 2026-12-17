@@ -37,8 +37,7 @@ pub(crate) type Hashes = HashMap<Vec<u8>, String>;
 // Remove the serve API in the WebAssembly build. This removes 2.7mb of stuff.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn serve_impl(_: ServeContext<'_>, _: ServeOptions) -> Result<ServeResult, Error> {
-    // Note: Use the requested wording here. The pinned Go file says "when using WebAssembly".
-    Err(Arc::new(std::io::Error::other("The \"serve\" API is not supported in WebAssembly")))
+    Err(Arc::new(std::io::Error::other("The \"serve\" API is not supported when using WebAssembly")))
 }
 
 #[cfg(target_arch = "wasm32")]

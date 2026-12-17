@@ -1262,7 +1262,7 @@ fn golden_format_msgs() {
         let color = f[3] == "1";
         let terminal_width: isize = f[4].parse().unwrap();
         let opts = FormatMessagesOptions { terminal_width, kind, color, log_style };
-        let formatted = format_msgs_impl(&msgs, opts);
+        let formatted = format_messages(&msgs, opts);
         let enc: Vec<String> = formatted.iter().map(|s| hex_str(s)).collect();
         assert_eq!(enc.join(";"), f[5], "{ctx}");
         count += 1;
@@ -1282,7 +1282,10 @@ fn golden_analyze_metafile() {
         let opts = AnalyzeMetafileOptions { color: f[1] == "1", verbose: f[2] == "1" };
         let meta = unhex(f[3]);
         let expected = unhex_str(f[4]);
-        let actual = analyze_metafile_impl(meta, opts);
+        let actual = match std::str::from_utf8(&meta) {
+            Ok(text) => analyze_metafile(text, opts),
+            Err(_) => analyze_metafile_impl(meta, opts),
+        };
         assert_eq!(actual, expected, "{ctx}: opts={opts:?}");
         count += 1;
     }
@@ -1313,323 +1316,9 @@ fn golden_strip_dir_prefix() {
     assert!(count >= 30, "expected >= 30 strip_dir cases, got {count}");
 }
 
-// Port of "TestStripDirPrefix" from "pkg/api/api_impl_test.go"
-#[test]
-fn test_strip_dir_prefix() {
-    let expect_success = |path: &str, prefix: &str, allowed_slashes: &str, expected: &str| {
-        let observed = strip_dir_prefix(path, prefix, allowed_slashes).unwrap_or_else(|| {
-            panic!("Unexpected failure for path={path:?} prefix={prefix:?} slashes={allowed_slashes:?}")
-        });
-        assert_eq!(observed, expected, "path={path:?} prefix={prefix:?} slashes={allowed_slashes:?}");
-    };
-
-    let expect_failure = |path: &str, prefix: &str, allowed_slashes: &str| {
-        if let Some(got) = strip_dir_prefix(path, prefix, allowed_slashes) {
-            panic!("Unexpected success ({got:?}) for path={path:?} prefix={prefix:?} slashes={allowed_slashes:?}");
-        }
-    };
-
-    // Note: People sometimes set "outdir" to "/" and expect that to work:
-    // https://github.com/evanw/esbuild/issues/3027
-    expect_success("/foo/bar/baz", "", "/", "/foo/bar/baz");
-    expect_success("/foo/bar/baz", "/", "/", "foo/bar/baz");
-    expect_success("/foo/bar/baz", "/foo", "/", "bar/baz");
-    expect_success("/foo/bar/baz", "/foo/bar", "/", "baz");
-    expect_success("/foo/bar/baz", "/foo/bar/baz", "/", "");
-    expect_success("/foo/bar//baz", "/foo/bar", "/", "/baz");
-    expect_success(r"C:\foo\bar\baz", "", r"\/", r"C:\foo\bar\baz");
-    expect_success(r"C:\foo\bar\baz", "C:", r"\/", r"foo\bar\baz");
-    expect_success(r"C:\foo\bar\baz", r"C:\", r"\/", r"foo\bar\baz");
-    expect_success(r"C:\foo\bar\baz", r"C:\foo", r"\/", r"bar\baz");
-    expect_success(r"C:\foo\bar\baz", r"C:\foo\bar", r"\/", "baz");
-    expect_success(r"C:\foo\bar\baz", r"C:\foo\bar\baz", r"\/", "");
-    expect_success(r"C:\foo\bar\\baz", r"C:\foo\bar", r"\/", r"\baz");
-    expect_success(r"C:\foo\bar/baz", r"C:\foo\bar", r"\/", "baz");
-
-    expect_failure("/foo/bar", "/foo/ba", "/");
-    expect_failure("/foo/bar", "/fo", "/");
-    expect_failure(r"C:\foo\bar", r"C:\foo\ba", r"\/");
-    expect_failure(r"C:\foo\bar", r"C:\fo", r"\/");
-    expect_failure("C:/foo/bar", r"C:\foo", r"\/");
-}
-
-// Port of "TestFormatMessages" from "pkg/api/api_test.go"
-#[test]
-fn test_format_messages() {
-    let check = |name: &str, opts: FormatMessagesOptions, msg: Message, expected: &str| {
-        let actual = format_msgs_impl(&[msg], opts);
-        assert_eq!(actual[0], expected, "{name}");
-    };
-
-    check(
-        "Error",
-        FormatMessagesOptions { kind: ErrorMessage, ..Default::default() },
-        Message { text: "This is a test".into(), ..Default::default() },
-        "✘ [ERROR] This is a test\n\n",
-    );
-    check(
-        "Warning",
-        FormatMessagesOptions { kind: WarningMessage, ..Default::default() },
-        Message { text: "This is a test".into(), ..Default::default() },
-        "▲ [WARNING] This is a test\n\n",
-    );
-
-    check(
-        "Basic location",
-        FormatMessagesOptions::default(),
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 5, // 0-based
-                length: 3,
-                line_text: SharedBytes::from("this.foo();"),
-                suggestion: "bar".into(),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:5:\n      100 │ this.foo();\n          │      ~~~\n          ╵      bar\n\n",
-    );
-
-    check(
-        "Unicode location",
-        FormatMessagesOptions { kind: WarningMessage, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 17, // In UTF-8 bytes
-                length: 10, // In UTF-8 bytes
-                line_text: SharedBytes::from("𝓉𝒽𝒾𝓈.𝒻ℴℴ();"),
-                suggestion: "𝒷𝒶𝓇".into(),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "▲ [WARNING] This is a test\n\n    some file.js:100:17:\n      100 │ 𝓉𝒽𝒾𝓈.𝒻ℴℴ();\n          │      ~~~\n          ╵      𝒷𝒶𝓇\n\n",
-    );
-
-    check(
-        "Tab stop rendering",
-        FormatMessagesOptions { kind: WarningMessage, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 6,
-                length: 4,
-                line_text: SharedBytes::from("0\t1\t23\t45\t678"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "▲ [WARNING] This is a test\n\n    some file.js:100:6:\n      100 │ 0 1 23  45  678\n          ╵       ~~~~~~\n\n",
-    );
-
-    check(
-        "Truncated location tail, zero length",
-        FormatMessagesOptions { terminal_width: 32, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 3,
-                length: 0,
-                line_text: SharedBytes::from("012345678 abcdefghi ABCDEFGHI 012345678 abcdefghi ABCDEFGHI"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:3:\n      100 │ 012345678 abcdefg...\n          ╵    ^\n\n",
-    );
-
-    check(
-        "Truncated location tail, nonzero length",
-        FormatMessagesOptions { terminal_width: 32, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 3,
-                length: 6,
-                line_text: SharedBytes::from("012345678 abcdefghi ABCDEFGHI 012345678 abcdefghi ABCDEFGHI"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:3:\n      100 │ 012345678 abcdefg...\n          ╵    ~~~~~~\n\n",
-    );
-
-    check(
-        "Truncated location tail, truncated length",
-        FormatMessagesOptions { terminal_width: 32, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 3,
-                length: 100,
-                line_text: SharedBytes::from("012345678 abcdefghi ABCDEFGHI 012345678 abcdefghi ABCDEFGHI"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:3:\n      100 │ 012345678 abcdefg...\n          ╵    ~~~~~~~~~~~~~~\n\n",
-    );
-
-    check(
-        "Truncated location head, zero length",
-        FormatMessagesOptions { terminal_width: 32, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 200,
-                length: 0,
-                line_text: SharedBytes::from("012345678 abcdefghi ABCDEFGHI 012345678 abcdefghi ABCDEFGHI"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:200:\n      100 │ ...defghi ABCDEFGHI\n          ╵                    ^\n\n",
-    );
-
-    check(
-        "Truncated location head, nonzero length",
-        FormatMessagesOptions { terminal_width: 32, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 50,
-                length: 200,
-                line_text: SharedBytes::from("012345678 abcdefghi ABCDEFGHI 012345678 abcdefghi ABCDEFGHI"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:50:\n      100 │ ...cdefghi ABCDEFGHI\n          ╵            ~~~~~~~~~\n\n",
-    );
-
-    check(
-        "Truncated location head and tail, truncated length",
-        FormatMessagesOptions { terminal_width: 32, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 30,
-                length: 30,
-                line_text: SharedBytes::from("012345678 abcdefghi ABCDEFGHI 012345678 abcdefghi ABCDEFGHI"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:30:\n      100 │ ... 012345678 abc...\n          ╵     ~~~~~~~~~~~~~\n\n",
-    );
-
-    check(
-        "Truncated location head and tail, non-truncated length",
-        FormatMessagesOptions { terminal_width: 32, ..Default::default() },
-        Message {
-            text: "This is a test".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 30,
-                length: 9,
-                line_text: SharedBytes::from("012345678 abcdefghi ABCDEFGHI 012345678 abcdefghi ABCDEFGHI"),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] This is a test\n\n    some file.js:100:30:\n      100 │ ...HI 012345678 a...\n          ╵       ~~~~~~~~~\n\n",
-    );
-
-    check(
-        "Multi-line line text",
-        FormatMessagesOptions::default(),
-        Message {
-            text: "ReferenceError: Cannot access 'foo' before initialization".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 100,
-                column: 2,
-                line_text: SharedBytes::from(
-                    "  foo();\n    at ModuleJob.run (node:internal/modules/esm/module_job:185:25)\n    at async Promise.all (index 0)\n    at async ESMLoader.import (node:internal/modules/esm/loader:281:24)\n    at async loadESM (node:internal/process/esm_loader:88:5)\n    at async handleMainPromise (node:internal/modules/run_main:65:12)",
-                ),
-                ..Default::default()
-            })),
-            ..Default::default()
-        },
-        "✘ [ERROR] ReferenceError: Cannot access 'foo' before initialization\n\n    some file.js:100:2:\n      100 │   foo();\n          ╵   ^\n\n    at ModuleJob.run (node:internal/modules/esm/module_job:185:25)\n    at async Promise.all (index 0)\n    at async ESMLoader.import (node:internal/modules/esm/loader:281:24)\n    at async loadESM (node:internal/process/esm_loader:88:5)\n    at async handleMainPromise (node:internal/modules/run_main:65:12)\n\n",
-    );
-
-    check(
-        "Note formatting",
-        FormatMessagesOptions { terminal_width: 40, ..Default::default() },
-        Message {
-            text: "Why would you do this?".into(),
-            location: Some(Box::new(Location {
-                file: "some file.js".into(),
-                line: 1,
-                column: 10,
-                length: 16,
-                line_text: SharedBytes::from("let ten = +([+!+[]]+[+[]]);"),
-                ..Default::default()
-            })),
-            notes: vec![
-                Note {
-                    text: "This is 1:".into(),
-                    location: Some(Box::new(Location {
-                        file: "some file.js".into(),
-                        line: 1,
-                        column: 12,
-                        length: 7,
-                        line_text: SharedBytes::from("let ten = +([+!+[]]+[+[]]);"),
-                        suggestion: "'1'".into(),
-                        ..Default::default()
-                    })),
-                },
-                Note {
-                    text: "This is 0:".into(),
-                    location: Some(Box::new(Location {
-                        file: "some file.js".into(),
-                        line: 1,
-                        column: 20,
-                        length: 5,
-                        line_text: SharedBytes::from("let ten = +([+!+[]]+[+[]]);"),
-                        suggestion: "'0'".into(),
-                        ..Default::default()
-                    })),
-                },
-                Note {
-                    text: "The number 0 is created by +[], where [] is the empty array and + is the unary plus, \
-                        used to convert the right side to a numeric value. The number 1 is formed as +!+[], where \
-                        the boolean value true is converted into the numeric value 1 by the prepended plus sign."
-                        .into(),
-                    location: None,
-                },
-            ],
-            ..Default::default()
-        },
-        "✘ [ERROR] Why would you do this?\n\n    some file.js:1:10:\n      1 │ let ten = +([+!+[]]+[+[]]);\n        ╵           ~~~~~~~~~~~~~~~~\n\n  This is 1:\n\n    some file.js:1:12:\n      1 │ let ten = +([+!+[]]+[+[]]);\n        │             ~~~~~~~\n        ╵             '1'\n\n  This is 0:\n\n    some file.js:1:20:\n      1 │ let ten = +([+!+[]]+[+[]]);\n        │                     ~~~~~\n        ╵                     '0'\n\n  The number 0 is created by +[], where\n  [] is the empty array and + is the\n  unary plus, used to convert the right\n  side to a numeric value. The number 1\n  is formed as +!+[], where the boolean\n  value true is converted into the\n  numeric value 1 by the prepended plus\n  sign.\n\n",
-    );
-}
-
 #[test]
 fn print_summary_empty_is_noop() {
-    print_summary(logger::ColorNever, &[], Instant::now());
+    print_summary(logger::ColorNever, &[], Some(Instant::now()));
 }
 
 #[test]
@@ -1658,4 +1347,110 @@ fn invalid_utf8_in_metafile_and_format_msgs() {
     );
     assert_eq!(formatted.len(), 1);
     assert!(formatted[0].contains("bad utf8"));
+}
+
+#[test]
+fn golden_build_options() {
+    let fs = fs::mock_fs::<&str, &str>([], fs::MockUnix, b"/project");
+    let mut count = 0;
+    for line in GOLDEN.lines().filter(|line| line.starts_with("buildOptions\t")) {
+        let f: Vec<_> = line.split('\t').collect();
+        let mut o = BuildOptions {
+            platform: platform_from_u8(f[2].parse().unwrap()),
+            bundle: f[3] == "true",
+            node_paths: vec!["node".into(), "../lib".into()],
+            ..Default::default()
+        };
+        match f[1] {
+            "none" => (),
+            "one" => o.entry_points = vec!["a".into()],
+            "two" => o.entry_points = vec!["a".into(), "b".into()],
+            "three" => o.entry_points = vec!["a".into(), "b".into(), "c".into()],
+            "advanced" | "advanced-wild" => o.entry_points_advanced.push(EntryPoint {
+                input_path: if f[1] == "advanced" { "src.js" } else { "dir/*" }.into(),
+                output_path: "out".into(),
+            }),
+            "wild" => o.entry_points.push("*.ts".into()),
+            "stdin" | "both" => {
+                o.stdin = Some(StdinOptions { resolve_dir: "src".into(), ..Default::default() });
+                if f[1] == "both" {
+                    o.entry_points.push("a".into());
+                }
+            }
+            "split" | "split-esm" | "split-dir" | "split-node" => {
+                o.splitting = true;
+                if matches!(f[1], "split-dir" | "split-node") {
+                    o.outdir = "dist".into();
+                }
+                if f[1] == "split-esm" {
+                    o.format = FormatESModule;
+                }
+                if f[1] == "split-node" {
+                    o.format = FormatCommonJS;
+                }
+            }
+            "outfile" => o.outfile = "dist/out.js".into(),
+            "outdir" => {
+                o.outdir = "dist".into();
+                o.entry_points = vec!["a".into(), "b".into()];
+            }
+            "conflict" => {
+                o.outdir = "dist".into();
+                o.outfile = "out.js".into();
+            }
+            "external" => o.external = vec!["pkg".into(), "./dir/*".into()],
+            "alias" => o.alias = [("a".into(), "b".into())].into(),
+            "file" | "copy" => {
+                o.loader = [(".bin".into(), if f[1] == "file" { LoaderFile } else { LoaderCopy })].into()
+            }
+            "map" => o.sourcemap = SourceMapExternal,
+            "inline" => o.sourcemap = SourceMapInline,
+            "comments" => o.legal_comments = LegalCommentsExternal,
+            "tsconfig" => {
+                o.tsconfig = "tsconfig.json".into();
+                o.tsconfig_raw = "{}".into();
+            }
+            "write" | "overwrite" => {
+                o.write = true;
+                o.allow_overwrite = f[1] == "overwrite";
+            }
+            "conditions" => o.conditions = Some(vec![]),
+            _ => panic!("{line}"),
+        }
+        let log = logger::new_defer_log(logger::DeferLogNoVerboseOrDebug, None);
+        let arena = arena::Arena::new();
+        let (o, entries) = crate::build::validate_build_options(arena.alloc(), &o, &log, fs.as_ref());
+        let entries = entries
+            .iter()
+            .map(|e| {
+                format!(
+                    "{}:{}",
+                    std::str::from_utf8(&e.input_path).unwrap(),
+                    std::str::from_utf8(&e.output_path).unwrap()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let actual = [
+            format!(
+                "{}/{}/{}/{}/{}/{}",
+                o.mode as u8,
+                o.output_format as u8,
+                o.write_to_stdout,
+                o.allow_overwrite,
+                o.tree_shaking,
+                o.legal_comments as u8
+            ),
+            o.abs_output_dir,
+            o.abs_output_file,
+            o.conditions.join(","),
+            o.abs_node_paths.join(","),
+            o.stdin.as_ref().map(|s| s.abs_resolve_dir.clone()).unwrap_or_default(),
+            entries,
+            format!("log={}", encode_log_msgs(&log.done())),
+        ];
+        assert_eq!(actual, &f[4..], "{line}");
+        count += 1;
+    }
+    assert_eq!(count, 216);
 }

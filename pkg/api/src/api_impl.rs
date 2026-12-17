@@ -3,8 +3,6 @@
 // This file implements most of the API. This includes the "Build", "Transform",
 // "FormatMessages", and "AnalyzeMetafile" functions.
 
-#![allow(dead_code)] // TODO: Remove once build/transform/context/format_messages/analyze_metafile are ported
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -14,7 +12,6 @@ use go_std::{strconv, utf8, SharedBytes};
 use logger::Log;
 
 use crate::api_js_table::convert_engine_name;
-use crate::seam;
 use crate::*;
 
 pub(crate) fn validate_path_template(template: &str) -> Vec<config::PathTemplate> {
@@ -135,6 +132,55 @@ pub(crate) fn validate_log_level(value: LogLevel) -> logger::LogLevel {
         LogLevelError => logger::LevelError,
         LogLevelSilent => logger::LevelSilent,
     }
+}
+
+// Note: logger::OutputOptions uses an unsigned count. In Go, a negative
+// MessageLimit never reaches zero. Errors still print, but all warnings
+// stay deferred even when the log is finalized. Keep those in the returned
+// messages and reproduce the summary from internal/logger/logger.go.
+pub(crate) fn stderr_log(options: logger::OutputOptions, limit: isize) -> Log {
+    let level = options.log_level;
+    let stderr = logger::new_stderr_log(options);
+    if limit >= 0 || level > logger::LevelWarning {
+        return stderr;
+    }
+    let mut log = logger::new_defer_log(logger::DeferLogAll, stderr.overrides.clone());
+    log.level = level;
+    let add = log.add_msg;
+    log.add_msg = Arc::new(move |msg| {
+        if msg.kind != logger::Warning {
+            stderr.add_msg(msg.clone());
+        }
+        add(msg);
+    });
+    log.peek = log.done.clone();
+    let done = log.done;
+    log.done = Arc::new(move || {
+        let msgs = done();
+        if level <= logger::LevelInfo {
+            let errors = msgs.iter().filter(|m| m.kind == logger::Error).count();
+            let warnings = msgs.iter().filter(|m| m.kind == logger::Warning).count();
+            let mut summary = Vec::new();
+            match warnings {
+                0 => (),
+                1 => summary.push("0 of 1 warning".into()),
+                n => summary.push(format!("0 of {n} warnings")),
+            }
+            match errors {
+                0 => (),
+                1 => summary.push("1 error".into()),
+                n if warnings == 0 => summary.push(format!("{n} errors")),
+                n => summary.push(format!("all {n} errors")),
+            }
+            if !summary.is_empty() {
+                logger::print_text_with_color(logger::OsFile::Stderr, logger::ColorNever, |_| {
+                    format!("{}\n", summary.join(" and "))
+                });
+            }
+        }
+        msgs
+    });
+    log
 }
 
 pub(crate) fn validate_log_style(value: LogStyle) -> logger::LogStyle {
@@ -478,7 +524,7 @@ pub(crate) fn validate_externals(log: &Log, fs: &dyn fs::FS, paths: &[String]) -
                     prefix: path[..index].to_owned(),
                     suffix: path[index + 1..].to_owned(),
                 });
-                if !seam::resolver_is_package_path(path) {
+                if !resolver::is_package_path(path.as_bytes()) {
                     let abs_path = validate_path(log, fs, path, "external path");
                     if !abs_path.is_empty() {
                         if let Some(abs_index) = abs_path.find('*') {
@@ -495,7 +541,7 @@ pub(crate) fn validate_externals(log: &Log, fs: &dyn fs::FS, paths: &[String]) -
         } else {
             // Non-wildcard behavior
             result.pre_resolve.exact.insert(path.clone(), true);
-            if seam::resolver_is_package_path(path) {
+            if resolver::is_package_path(path.as_bytes()) {
                 result
                     .pre_resolve
                     .patterns
@@ -586,7 +632,7 @@ pub(crate) fn validate_resolve_extensions(log: &Log, order: Option<&[String]>) -
 }
 
 pub(crate) fn validate_loaders(log: &Log, loaders: &HashMap<String, Loader>) -> HashMap<String, config::Loader> {
-    let mut result = seam::bundler_default_extension_to_loader_map();
+    let mut result = bundler::default_extension_to_loader_map();
     for (ext, &loader) in loaders {
         if !ext.is_empty() && !is_valid_extension(ext) {
             log.add_error(
@@ -602,7 +648,7 @@ pub(crate) fn validate_loaders(log: &Log, loaders: &HashMap<String, Loader>) -> 
 
 pub(crate) fn validate_jsx_expr<'a>(alloc: Alloc<'a>, log: &Log, text: &str, name: &str) -> config::DefineExpr<'a> {
     if !text.is_empty() {
-        let (expr, _) = seam::js_parser_parse_define_expr(alloc, text);
+        let (expr, _) = js_parser::parse_define_expr(alloc, text.as_bytes());
         if !expr.parts.is_empty() || (name == "fragment" && expr.constant.is_some()) {
             return expr;
         }
@@ -650,7 +696,7 @@ pub(crate) fn validate_defines<'a>(
         let map_key = map_key_for_define(&key_parts);
 
         // Parse the value
-        let (define_expr, inject_expr) = seam::js_parser_parse_define_expr(alloc, value);
+        let (define_expr, inject_expr) = js_parser::parse_define_expr(alloc, value.as_bytes());
 
         // Define simple expressions
         if define_expr.constant.is_some() || !define_expr.parts.is_empty() {
@@ -992,7 +1038,7 @@ pub(crate) fn convert_errors_and_warnings_to_internal(errors: &[Message], warnin
         let mut msgs = Vec::with_capacity(errors.len() + warnings.len());
         convert_messages_to_internal(&mut msgs, logger::Error, errors);
         convert_messages_to_internal(&mut msgs, logger::Warning, warnings);
-        seam::logger_sort_msgs_stable(&mut msgs);
+        logger::sort_msgs_stable(&mut msgs);
         return msgs;
     }
     Vec::new()
@@ -1048,7 +1094,7 @@ pub(crate) fn pretty_print_byte_count(n: isize) -> String {
     }
 }
 
-pub(crate) fn print_summary(color: logger::UseColor, output_files: &[OutputFile], start: Instant) {
+pub(crate) fn print_summary(color: logger::UseColor, output_files: &[OutputFile], start: Option<Instant>) {
     if output_files.is_empty() {
         return;
     }
@@ -1084,7 +1130,7 @@ pub(crate) fn print_summary(color: logger::UseColor, output_files: &[OutputFile]
         }
     }
 
-    logger::print_summary(color, table, Some(start));
+    logger::print_summary(color, table, start);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1461,41 +1507,11 @@ pub(crate) fn analyze_metafile_impl(metafile: impl Into<SharedBytes>, opts: Anal
     String::new()
 }
 
-pub(crate) fn strip_dir_prefix<'a>(path: &'a str, prefix: &str, allowed_slashes: &str) -> Option<&'a str> {
-    if path.starts_with(prefix) {
-        let path_len = path.len();
-        let prefix_len = prefix.len();
-
-        // Just return the path if there is no prefix
-        if prefix_len == 0 {
-            return Some(path);
-        }
-
-        // Return the empty string if the path equals the prefix
-        if path_len == prefix_len {
-            return Some("");
-        }
-
-        let allowed = allowed_slashes.as_bytes();
-        if allowed.contains(&prefix.as_bytes()[prefix_len - 1]) {
-            // Return the suffix if the prefix ends in a slash. Examples:
-            //
-            //   stripDirPrefix(`/foo`, `/`, `/`) => `foo`
-            //   stripDirPrefix(`C:\foo`, `C:\`, `\/`) => `foo`
-            //
-            return Some(&path[prefix_len..]);
-        } else if allowed.contains(&path.as_bytes()[prefix_len]) {
-            // Return the suffix if there's a slash after the prefix. Examples:
-            //
-            //   stripDirPrefix(`/foo/bar`, `/foo`, `/`) => `bar`
-            //   stripDirPrefix(`C:\foo\bar`, `C:\foo`, `\/`) => `bar`
-            //
-            return Some(&path[prefix_len + 1..]);
-        }
-    }
-
-    None
-}
+#[allow(dead_code)] // TODO: Used by serve_other.go when api_serve_watch merges.
+#[path = "strip_dir_prefix.rs"]
+mod strip;
+#[allow(unused_imports)] // TODO: Used by serve_other.go when api_serve_watch merges.
+pub(crate) use strip::strip_dir_prefix;
 
 #[cfg(test)]
 #[path = "../tests/api_impl_unit/mod.rs"]
