@@ -9,6 +9,16 @@ use js_lexer::{LexResult, Lexer};
 use logger::{LineColumnTracker, Loc, Log, Range, Source};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+#[path = "js_parser_finish.rs"]
+mod js_parser_finish;
+pub use js_parser_finish::{glob_resolve_ast, lazy_export_ast, parse, HelperCall};
+#[path = "js_parser_finish_fn.rs"]
+mod js_parser_finish_fn;
+#[path = "js_parser_finish_scan.rs"]
+mod js_parser_finish_scan;
+#[path = "js_parser_finish_symbols.rs"]
+mod js_parser_finish_symbols;
+use js_parser_finish_symbols::remap_expr_locs_in_json;
 #[cfg(test)]
 #[path = "expr_tests.rs"]
 mod expr_tests;
@@ -18,10 +28,15 @@ mod js_parser_decls;
 mod js_parser_expr;
 #[path = "js_parser_visit_expr.rs"]
 mod js_parser_visit_expr;
+#[cfg(test)]
+#[path = "parse_full_tests.rs"]
+mod parse_full_tests;
 #[path = "seam.rs"]
 mod seam;
 #[path = "seam_visit_expr.rs"]
 mod seam_visit_expr;
+#[path = "ts_parser_emit.rs"]
+mod ts_parser_emit;
 use js_parser_decls::*;
 #[path = "js_parser_control.rs"]
 mod js_parser_control;
