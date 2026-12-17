@@ -2,8 +2,9 @@
 //! "cargo test -p esbuild_arena --features bump-nodes".
 
 use std::cell::Cell;
+use std::sync::Arc;
 
-use esbuild_arena::{Alloc, Arena, Box, CloneIn, Vec};
+use esbuild_arena::{Alloc, Arena, ArenaValue, Box, CloneIn, Frozen, Vec};
 
 // A small tree that is shaped like an AST
 #[derive(Debug, PartialEq)]
@@ -225,4 +226,34 @@ fn can_be_sent_to_another_thread() {
     let root = build(arena.alloc(), 4);
     let total = std::thread::scope(|scope| scope.spawn(move || count(&root)).join().unwrap());
     assert_eq!(total, expected_count(4));
+}
+
+struct NodeValue;
+
+// SAFETY: `Node<'a>` has no interior mutability and uniform layout across lifetimes.
+unsafe impl ArenaValue for NodeValue {
+    type Value<'a> = Node<'a>;
+}
+
+#[test]
+fn frozen_can_be_shared_across_threads() {
+    let frozen = Arc::new(Frozen::<NodeValue>::new(|alloc| build(alloc, 3)));
+    let results: std::vec::Vec<usize> = std::thread::scope(|scope| {
+        let handles: std::vec::Vec<_> = (0..4)
+            .map(|_| {
+                let f = Arc::clone(&frozen);
+                scope.spawn(move || count(f.get()))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(results, vec![expected_count(3); 4]);
+
+    let ok = Frozen::<NodeValue>::try_new::<&str, _>(|alloc| Ok(build(alloc, 2))).unwrap();
+    assert_eq!(count(ok.get()), expected_count(2));
+    let err = Frozen::<NodeValue>::try_new::<&str, _>(|alloc| {
+        let _ = build(alloc, 2);
+        Err("boom")
+    });
+    assert_eq!(err.unwrap_err(), "boom");
 }

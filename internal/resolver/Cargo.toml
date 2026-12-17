@@ -8,4 +8,20 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-go_std = { workspace = true }
+arena.workspace = true
+ast.workspace = true
+cache.workspace = true
+compat.workspace = true
+config.workspace = true
+fs.workspace = true
+go_regexp.workspace = true
+go_std.workspace = true
+go_url.workspace = true
+helpers.workspace = true
+js_ast.workspace = true
+js_lexer.workspace = true
+js_parser.workspace = true
+logger.workspace = true
+
+[dev-dependencies]
+test_util.workspace = true

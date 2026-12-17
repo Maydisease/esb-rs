@@ -32,6 +32,7 @@
 
 use std::fmt;
 use std::marker::PhantomData;
+use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 
 use bumpalo::Bump;
@@ -242,3 +243,115 @@ macro_rules! clone_in_by_copy {
 }
 
 clone_in_by_copy!((), bool, char, u8, u16, u32, u64, usize, i8, i16, i32, i64, isize, f32, f64);
+
+/// Type constructor for an immutable value whose lifetime `'a` is tied to an [`Arena`].
+///
+/// # Safety
+///
+/// `Value<'a>` must have identical layout for every lifetime `'a` (standard for
+/// lifetime-parameterized structs/enums without specialization) and must not
+/// contain interior mutability that could store a shorter-lived `'a` reference
+/// through a shared `&Value<'a>`.
+pub unsafe trait ArenaValue {
+    type Value<'a>;
+}
+
+/// An [`Arena`] together with an immutable value allocated inside it.
+///
+/// Used by caches and the build graph to own both an AST and its arena and
+/// share immutable references (`&Value<'_>`) across threads via `Arc<Frozen<_>>`.
+/// Once constructed, the arena is never allocated from again.
+pub struct Frozen<T: ArenaValue> {
+    // Dropped first (in Drop) while `arena` is still alive.
+    value: ManuallyDrop<T::Value<'static>>,
+    // Heap-allocated `Arena` kept as a raw pointer so moving `Frozen` never
+    // retags or invalidates pointers into the arena.
+    arena: *mut Arena,
+}
+
+// SAFETY: `Arena` is `Send`, and once frozen no further allocations happen, so
+// moving `Frozen<T>` across threads is sound whenever `Value<'static>: Send`.
+unsafe impl<T: ArenaValue> Send for Frozen<T> where T::Value<'static>: Send {}
+
+// SAFETY: Once frozen, `arena` is never mutated or allocated from again, so
+// sharing `&Frozen<T>` across threads is sound whenever `Value<'static>: Sync`.
+unsafe impl<T: ArenaValue> Sync for Frozen<T> where T::Value<'static>: Sync {}
+
+struct RawArenaGuard(*mut Arena);
+
+impl Drop for RawArenaGuard {
+    fn drop(&mut self) {
+        // SAFETY: Only runs if `build` unwinds before ownership transfers to `Frozen`.
+        unsafe { drop(std::boxed::Box::from_raw(self.0)) };
+    }
+}
+
+impl<T: ArenaValue> Frozen<T> {
+    /// Allocates a new [`Arena`], runs `build` to produce a value in it, and
+    /// freezes both together.
+    pub fn new<F>(build: F) -> Self
+    where
+        F: for<'a> FnOnce(Alloc<'a>) -> T::Value<'a>,
+    {
+        let arena = std::boxed::Box::into_raw(std::boxed::Box::new(Arena::new()));
+        let guard = RawArenaGuard(arena);
+        // SAFETY: `arena` points to a live heap-allocated `Arena` that will not
+        // move and will only be dropped after `value` is dropped. The higher-
+        // ranked closure cannot observe `'static`, and `get` shortens the
+        // lifetime back to `&self`.
+        let value = unsafe {
+            let alloc: Alloc<'static> = (*arena).alloc();
+            build(alloc)
+        };
+        std::mem::forget(guard);
+        Self { value: ManuallyDrop::new(value), arena }
+    }
+
+    /// Fallible version of [`Frozen::new`].
+    pub fn try_new<E, F>(build: F) -> Result<Self, E>
+    where
+        F: for<'a> FnOnce(Alloc<'a>) -> Result<T::Value<'a>, E>,
+    {
+        let arena = std::boxed::Box::into_raw(std::boxed::Box::new(Arena::new()));
+        let guard = RawArenaGuard(arena);
+        // SAFETY: Same as `Frozen::new`; if `build` returns `Err` or unwinds,
+        // `guard` frees `arena`.
+        let value = unsafe {
+            let alloc: Alloc<'static> = (*arena).alloc();
+            build(alloc)?
+        };
+        std::mem::forget(guard);
+        Ok(Self { value: ManuallyDrop::new(value), arena })
+    }
+
+    /// Returns a shared reference to the frozen value, tied to the borrow of `self`.
+    #[inline]
+    pub fn get<'a>(&'a self) -> &'a T::Value<'a> {
+        // SAFETY: Per `ArenaValue`'s safety contract, `Value<'a>` has the same
+        // layout as `Value<'static>` and cannot store `'a` through `&self`, so
+        // shortening the lifetime to `'a` (the borrow of `self`) is sound.
+        unsafe {
+            let ptr: *const T::Value<'static> = &*self.value;
+            &*ptr.cast::<T::Value<'a>>()
+        }
+    }
+}
+
+impl<T: ArenaValue> Drop for Frozen<T> {
+    fn drop(&mut self) {
+        // SAFETY: Drop `value` first while `arena` is still alive, then free `arena`.
+        unsafe {
+            ManuallyDrop::drop(&mut self.value);
+            drop(std::boxed::Box::from_raw(self.arena));
+        }
+    }
+}
+
+impl<T: ArenaValue> fmt::Debug for Frozen<T>
+where
+    for<'a> T::Value<'a>: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.get().fmt(f)
+    }
+}

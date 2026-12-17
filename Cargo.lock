@@ -88,10 +88,17 @@ dependencies = [
 name = "esbuild_cache"
 version = "0.0.0"
 dependencies = [
+ "esbuild_arena",
+ "esbuild_config",
+ "esbuild_css_ast",
+ "esbuild_css_parser",
  "esbuild_fs",
  "esbuild_go_std",
+ "esbuild_js_ast",
+ "esbuild_js_parser",
  "esbuild_logger",
  "esbuild_runtime",
+ "esbuild_test",
 ]
 
 [[package]]
@@ -338,7 +345,21 @@ dependencies = [
 name = "esbuild_resolver"
 version = "0.0.0"
 dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_cache",
+ "esbuild_compat",
+ "esbuild_config",
+ "esbuild_fs",
+ "esbuild_go_regexp",
  "esbuild_go_std",
+ "esbuild_go_url",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_lexer",
+ "esbuild_js_parser",
+ "esbuild_logger",
+ "esbuild_test",
 ]
 
 [[package]]

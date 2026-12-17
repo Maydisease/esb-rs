@@ -172,3 +172,56 @@ fn source_index_cache_basics() {
     assert_eq!(g3, 4);
     assert_eq!(cs.source_index_cache.len_hint(), 21);
 }
+
+#[test]
+fn css_cache_and_json_cache_hits_and_msg_replay() {
+    let cs = make_cache_set();
+
+    // JSONCache: cache hit reuses the exact Arc and replays diagnostics
+    let bad_json = test_util::source_for_test("{ invalid");
+    let log1 = logger::new_defer_log(logger::DeferLogAll, None);
+    let (expr1, ok1) = cs.json_cache.parse(&log1, &bad_json, js_parser::JSONOptions::default());
+    let msgs1 = log1.done();
+    assert!(!ok1);
+    assert!(!msgs1.is_empty());
+
+    let log2 = logger::new_defer_log(logger::DeferLogAll, None);
+    let (expr2, ok2) = cs.json_cache.parse(&log2, &bad_json, js_parser::JSONOptions::default());
+    let msgs2 = log2.done();
+    assert!(!ok2);
+    assert!(Arc::ptr_eq(&expr1, &expr2));
+    assert_eq!(msgs1.len(), msgs2.len());
+    assert_eq!(msgs1[0].data.text, msgs2[0].data.text);
+
+    // Changing contents invalidates cache
+    let good_json = test_util::source_for_test(r#"{"a": 1}"#);
+    let log3 = logger::new_defer_log(logger::DeferLogAll, None);
+    let (expr3, ok3) = cs.json_cache.parse(&log3, &good_json, js_parser::JSONOptions::default());
+    assert!(ok3);
+    assert!(log3.done().is_empty());
+    assert!(!Arc::ptr_eq(&expr1, &expr3));
+    assert!(matches!(expr3.get().data, js_ast::E::EObject(_)));
+
+    // CSSCache: cache hit reuses exact Arc and replays warnings; changing options invalidates
+    let css_src = test_util::source_for_test("a { color: #ff0000 } @import 'late.css';");
+    let log_c1 = logger::new_defer_log(logger::DeferLogAll, None);
+    let css1 = cs.css_cache.parse(&log_c1, &css_src, css_parser::Options::default());
+    let cmsgs1 = log_c1.done();
+    assert!(!cmsgs1.is_empty());
+
+    let log_c2 = logger::new_defer_log(logger::DeferLogAll, None);
+    let css2 = cs.css_cache.parse(&log_c2, &css_src, css_parser::Options::default());
+    let cmsgs2 = log_c2.done();
+    assert!(Arc::ptr_eq(&css1, &css2));
+    assert_eq!(cmsgs1.len(), cmsgs2.len());
+    assert_eq!(css1.get().rules.len(), css2.get().rules.len());
+
+    let min_opts = css_parser::options_from_config(
+        config::LoaderCSS,
+        &config::Options { minify_syntax: true, ..Default::default() },
+    );
+    let log_c3 = logger::new_defer_log(logger::DeferLogAll, None);
+    let css3 = cs.css_cache.parse(&log_c3, &css_src, min_opts);
+    let _ = log_c3.done();
+    assert!(!Arc::ptr_eq(&css1, &css3));
+}

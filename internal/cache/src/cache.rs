@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use logger::Path;
 
-use crate::FSCache;
+use crate::{CSSCache, FSCache, JSCache, JSONCache};
 
 // This is a cache of the parsed contents of a set of files. The idea is to be
 // able to reuse the results of parsing between builds and make subsequent
@@ -33,13 +33,20 @@ use crate::FSCache;
 #[derive(Debug)]
 pub struct CacheSet {
     pub fs_cache: FSCache,
+    pub css_cache: CSSCache,
+    pub json_cache: JSONCache,
+    pub js_cache: JSCache,
     pub source_index_cache: SourceIndexCache,
-    // TODO: Add css_cache (CSSCache), json_cache (JSONCache), and js_cache (JSCache)
-    // when cache_ast.go is ported.
 }
 
 pub fn make_cache_set() -> CacheSet {
-    CacheSet { fs_cache: FSCache::new(), source_index_cache: SourceIndexCache::new() }
+    CacheSet {
+        fs_cache: FSCache::new(),
+        css_cache: CSSCache::new(),
+        json_cache: JSONCache::new(),
+        js_cache: JSCache::new(),
+        source_index_cache: SourceIndexCache::new(),
+    }
 }
 
 #[derive(Debug)]
@@ -119,5 +126,4 @@ impl SourceIndexCache {
     }
 }
 
-// TODO: Port cache_ast.go (CSSCache, JSONCache, JSCache, and their parse/entry
-// methods) once js_parser is complete.
+// TODO: Wire JSCache::parse in cache_ast.rs once js_parser::parse (visit + lowering pass) is ported.

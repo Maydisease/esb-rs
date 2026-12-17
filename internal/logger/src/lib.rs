@@ -470,7 +470,7 @@ impl PrettyPaths {
     }
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Source {
     /// This is used for error messages and the metadata JSON file.
     pub pretty_paths: PrettyPaths,
