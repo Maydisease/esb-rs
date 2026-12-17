@@ -26,10 +26,14 @@ PORTED = {
     'internal/js_lexer': 'all',
     'internal/fs': 'all',
     'internal/test': 'all',
-    'internal/css_ast': {'css_decl_table.go': 1.0},
+    'internal/css_ast': 'all',
     # js_ast_helpers.go: done through "ConvertBindingToExpr" (line 533 of 3016)
     'internal/js_ast': {'js_ident.go': 1.0, 'unicode.go': 1.0, 'js_ast.go': 1.0, 'js_ast_helpers.go': 0.18},
-    'internal/config': {'config.go': 0.12},  # Only the TypeScript settings
+    'internal/config': 'all',
+    'internal/sourcemap': 'all',
+    'internal/xxhash': 'all',
+    'internal/runtime': 'all',
+    'internal/cli_helpers': 'all',
 }
 
 

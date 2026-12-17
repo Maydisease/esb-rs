@@ -134,15 +134,19 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/helpers` | Done except the three URL functions in `path.go` (need `net/url` and `fs`). `float.rs` still uses the platform math library for sin/cos/log2/cbrt/pow/atan2 (see TODO there). `stack.rs` can't match Go's stack format. |
 | `internal/ast` | Done. |
 | `internal/compat` | Done. |
-| `internal/css_ast` | Only `css_decl_table.go`. |
+| `internal/css_ast` | Done. |
 | `internal/arena` | Not a Go package: where AST memory comes from. Done. |
 | `internal/css_lexer` | Done. |
 | `internal/js_lexer` | Done. |
 | `internal/js_ast` | `js_ident.go`, `unicode.go` and `js_ast.go` are done. `js_ast_helpers.go` is done through `ConvertBindingToExpr` (line 533 of 3,016); `SimplifyUnusedExpr` is next. |
-| `internal/config` | Only the TypeScript settings (what the lexer needs). |
+| `internal/config` | Done. Go's `regexp` fields are a `Regexp` type that wraps a matcher function; compiling a regular expression is left to the caller until the API layer picks an engine (a decision for the user). |
 | `internal/test` | Done. |
 | `internal/fs` | Done. The zip reader (`zip.rs`) replaces Go's `archive/zip` and uses the `miniz_oxide` crate for DEFLATE. |
-| everything else | Not started. |
+| `internal/sourcemap` | Done. |
+| `internal/xxhash` | Done. |
+| `internal/runtime` | Done. The Rust parser doesn't exist yet, so the runtime source isn't parsed by it in a test like the Go test does. |
+| `internal/cli_helpers` | Done. It has its own `Loader` enum until `pkg/api` is ported. |
+| everything else | Not started (see `tools/agents/` for the tasks that are running). |
 
 Port order (dependency order): `fs` → rest of `css_ast` → rest of `js_ast` → rest of `config` → `renamer` / `sourcemap` / `runtime` → `js_parser` → `js_printer` → `css_parser` →
 `css_printer` → `cache` → `resolver` → `graph` → `bundler` → `linker` → `xxhash` → `pkg/api` →
@@ -309,6 +313,9 @@ which needs a look at how often the Go parser asks for the same token's string t
 - `js_ast::expr_to_const_value`: Go converts a number to an integer in a way that depends on the
   processor when it doesn't fit. This does what Go does on arm64. It only matters for exactly 2^63,
   which Go inlines as a constant on arm64 and not on x86.
+- `sourcemap`: encoding the most negative value as a VLQ never ends in Go (a signed shift); here it
+  uses an unsigned shift and ends. `Finalize` on data that can't be advanced through loops forever in
+  Go and returns an error here.
 - `fs`: when two names in a mock file system or in a directory of a zip archive differ only by case,
   Go keeps whichever one its (randomly ordered) map yields last. Here it's the last one in input
   order for the mock, and the last one in sorted order for a zip archive.
