@@ -8,8 +8,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arena.workspace = true
+ast.workspace = true
 compat.workspace = true
+config.workspace = true
+css_ast.workspace = true
+fs.workspace = true
 go_std.workspace = true
+helpers.workspace = true
+js_ast.workspace = true
+js_lexer.workspace = true
+js_parser.workspace = true
+logger.workspace = true
 
 [dev-dependencies]
 cli_helpers.workspace = true

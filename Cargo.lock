@@ -40,9 +40,19 @@ dependencies = [
 name = "esbuild_api"
 version = "0.0.0"
 dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
  "esbuild_cli_helpers",
  "esbuild_compat",
+ "esbuild_config",
+ "esbuild_css_ast",
+ "esbuild_fs",
  "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_lexer",
+ "esbuild_js_parser",
+ "esbuild_logger",
 ]
 
 [[package]]
