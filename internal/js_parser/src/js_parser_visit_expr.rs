@@ -1242,7 +1242,7 @@ impl<'a> Parser<'a> {
             E::EClass(ref mut e) => {
                 let result = self.visit_class(expr.loc, &mut e.class, ast::INVALID_REF, name_to_keep);
                 // Lower class field syntax for browsers that don't support it
-                (_, expr) = self.lower_class(Stmt::default(), expr, result, name_to_keep);
+                (_, expr, _) = self.lower_class(Stmt::default(), expr, result, name_to_keep);
                 // We may be able to determine that a class is side-effect before lowering
                 // but not after lowering (e.g. due to "--keep-names" mutating the object).
                 // If that's the case, add a special annotation so this doesn't prevent

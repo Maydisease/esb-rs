@@ -133,6 +133,7 @@ fn clone_options<'old: 'a, 'a>(o: &config::Options<'old>) -> config::Options<'a>
         drop_labels: o.drop_labels.clone(),
         extension_order: o.extension_order.clone(),
         main_fields: o.main_fields.clone(),
+        main_fields_explicit: o.main_fields_explicit,
         conditions: o.conditions.clone(),
         abs_node_paths: o.abs_node_paths.clone(),
         external_settings: o.external_settings.clone(),

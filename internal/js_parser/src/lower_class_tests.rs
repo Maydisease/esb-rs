@@ -59,7 +59,7 @@ fn transcript(op: &str, flags: &str, features: u64, src: &[u8]) -> String {
             if let S::SExpr(s) = &mut stmts[0].data {
                 let value = &mut s.value;
                 let expr = if let E::EBinary(e) = &mut value.data { &mut e.right } else { value };
-                (_, *expr) = p.lower_class(Default::default(), expr.take(), r, b"");
+                (_, *expr, _) = p.lower_class(Default::default(), expr.take(), r, b"");
                 stmts
             } else {
                 p.lower_class(stmts.remove(0), Expr::default(), r, b"").0
