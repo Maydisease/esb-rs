@@ -39,6 +39,11 @@ dependencies = [
 [[package]]
 name = "esbuild_api"
 version = "0.0.0"
+dependencies = [
+ "esbuild_cli_helpers",
+ "esbuild_compat",
+ "esbuild_go_std",
+]
 
 [[package]]
 name = "esbuild_api_helpers"
