@@ -6,9 +6,11 @@
 //! character, and so on. A faithful port has to reproduce those details, so
 //! they live here instead of being approximated with their Rust equivalents.
 
+pub mod base32;
 pub mod base64;
 mod casefold_table;
 mod flags;
+pub mod http;
 mod isprint_table;
 pub mod math;
 pub mod path;
