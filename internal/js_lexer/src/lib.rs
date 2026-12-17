@@ -24,7 +24,10 @@ use config::TSOptions;
 use go_std::{go_flags, strconv, utf8};
 use logger::{LineColumnTracker, Loc, Log, MsgData, Range, Source, Span};
 
+mod snapshot;
 mod tables;
+
+pub use snapshot::Snapshot;
 
 use tables::{jsx_entity, token_to_string};
 
@@ -252,6 +255,7 @@ pub struct MaybeSubstring<'a> {
 
 #[derive(Clone)]
 pub struct Lexer<'a> {
+    backtracking: snapshot::Backtracking<'a>,
     pub legal_comments_before_token: Vec<Range>,
     pub comments_before_token: Vec<Range>,
     pub all_comments: Vec<Range>,
@@ -352,6 +356,7 @@ fn new_lexer_impl<'a>(
     for_global_name: bool,
 ) -> LexResult<Lexer<'a>> {
     let mut lexer = Lexer {
+        backtracking: Default::default(),
         legal_comments_before_token: Vec::new(),
         comments_before_token: Vec::new(),
         all_comments: Vec::new(),
@@ -516,7 +521,7 @@ impl<'a> Lexer<'a> {
                     return Err(self.syntax_error());
                 }
                 Err(DecodeError::Panic) => return Err(LexerPanic),
-                Ok(decoded) => self.decoded_string_literal_or_nil = Some(decoded),
+                Ok(decoded) => self.set_decoded(Some(decoded)),
             }
         }
         Ok(self.decoded_string_literal_or_nil.as_deref().unwrap())
@@ -922,10 +927,10 @@ impl<'a> Lexer<'a> {
 
                 if needs_fixing {
                     // Slow path
-                    self.decoded_string_literal_or_nil = Some(fix_whitespace_and_decode_jsx_entities(text));
+                    self.set_decoded(Some(fix_whitespace_and_decode_jsx_entities(text)));
                 } else {
                     // Fast path
-                    self.decoded_string_literal_or_nil = Some(ascii_to_utf16(text));
+                    self.set_decoded(Some(ascii_to_utf16(text)));
                 }
             }
         }
@@ -1101,10 +1106,10 @@ impl<'a> Lexer<'a> {
                         // Slow path
                         let mut decoded = Vec::new();
                         decode_jsx_entities(&mut decoded, text);
-                        self.decoded_string_literal_or_nil = Some(decoded);
+                        self.set_decoded(Some(decoded));
                     } else {
                         // Fast path
-                        self.decoded_string_literal_or_nil = Some(ascii_to_utf16(text));
+                        self.set_decoded(Some(ascii_to_utf16(text)));
                     }
                 }
 
@@ -1121,7 +1126,7 @@ impl<'a> Lexer<'a> {
                             self.step();
                         }
 
-                        self.identifier = self.raw_identifier();
+                        self.set_identifier(self.raw_identifier());
                         self.token = TIdentifier;
                     } else {
                         self.end = self.current;
@@ -1165,16 +1170,17 @@ impl<'a> Lexer<'a> {
 
                         // Note: A hashbang can contain arbitrary bytes. See the
                         // comment on the "identifier" field.
-                        self.identifier = MaybeSubstring {
+                        self.set_identifier(MaybeSubstring {
                             string: String::from_utf8_lossy(self.raw()),
                             start: ast::make_index32(self.start as u32),
-                        };
+                        });
                     } else {
                         // "#foo"
                         self.step();
                         if self.code_point == Some('\\') {
-                            (self.identifier, _) =
+                            let (identifier, _) =
                                 self.scan_identifier_with_escapes(IdentifierKind::PrivateIdentifier)?;
+                            self.set_identifier(identifier);
                         } else {
                             if !is_identifier_start(self.code_point) {
                                 return Err(self.syntax_error());
@@ -1184,10 +1190,11 @@ impl<'a> Lexer<'a> {
                                 self.step();
                             }
                             if self.code_point == Some('\\') {
-                                (self.identifier, _) =
+                                let (identifier, _) =
                                     self.scan_identifier_with_escapes(IdentifierKind::PrivateIdentifier)?;
+                                self.set_identifier(identifier);
                             } else {
-                                self.identifier = self.raw_identifier();
+                                self.set_identifier(self.raw_identifier());
                             }
                         }
                         self.token = TPrivateIdentifier;
@@ -1742,12 +1749,12 @@ impl<'a> Lexer<'a> {
 
                     if needs_slow_path {
                         // Slow path
-                        self.decoded_string_literal_or_nil = None;
+                        self.set_decoded(None);
                         self.encoded_string_literal_start = self.start + 1;
                         self.encoded_string_literal_text = text;
                     } else {
                         // Fast path
-                        self.decoded_string_literal_or_nil = Some(ascii_to_utf16(text));
+                        self.set_decoded(Some(ascii_to_utf16(text)));
                     }
 
                     if quote == '\'' && (self.json == JSON || self.json == TSConfigJSON) {
@@ -1785,18 +1792,21 @@ impl<'a> Lexer<'a> {
                     // If there's a slash, then we're in the extra-slow (and extra-rare) case
                     // where the identifier has embedded escapes
                     if self.code_point == Some('\\') {
-                        (self.identifier, self.token) =
+                        let (identifier, token) =
                             self.scan_identifier_with_escapes(IdentifierKind::NormalIdentifier)?;
+                        self.set_identifier(identifier);
+                        self.token = token;
                     } else {
                         // Otherwise (if there was no escape) we can slice the code verbatim
-                        self.identifier = self.raw_identifier();
+                        self.set_identifier(self.raw_identifier());
                         self.token = keywords(self.raw()).unwrap_or(TIdentifier);
                     }
                 }
 
                 Some('\\') => {
-                    (self.identifier, self.token) =
-                        self.scan_identifier_with_escapes(IdentifierKind::NormalIdentifier)?;
+                    let (identifier, token) = self.scan_identifier_with_escapes(IdentifierKind::NormalIdentifier)?;
+                    self.set_identifier(identifier);
+                    self.token = token;
                 }
 
                 Some('.' | '0'..='9') => self.parse_numeric_literal_or_dot()?,
@@ -1814,11 +1824,13 @@ impl<'a> Lexer<'a> {
                             self.step();
                         }
                         if self.code_point == Some('\\') {
-                            (self.identifier, self.token) =
+                            let (identifier, token) =
                                 self.scan_identifier_with_escapes(IdentifierKind::NormalIdentifier)?;
+                            self.set_identifier(identifier);
+                            self.token = token;
                         } else {
                             self.token = TIdentifier;
-                            self.identifier = self.raw_identifier();
+                            self.set_identifier(self.raw_identifier());
                         }
                     } else {
                         self.end = self.current;
@@ -2071,7 +2083,7 @@ impl<'a> Lexer<'a> {
 
                 // Store bigints as text to avoid precision loss
                 if is_big_integer_literal {
-                    self.identifier = text;
+                    self.set_identifier(text);
                 } else if is_invalid_legacy_octal_literal {
                     // Legacy octal literals may turn out to be a base 10 literal after all
                     self.number = parse_float(&text.string);
@@ -2190,7 +2202,7 @@ impl<'a> Lexer<'a> {
                 }
 
                 // Store bigints as text to avoid precision loss
-                self.identifier = text;
+                self.set_identifier(text);
             } else if !has_dot_or_exponent && self.end - self.start < 10 {
                 // Parse a 32-bit integer (very fast path)
                 let mut number: u32 = 0;
@@ -2736,11 +2748,11 @@ impl<'a> Lexer<'a> {
         }
 
         if has_legal_annotation {
-            self.legal_comments_before_token.push(self.range());
+            self.push_comment(true);
         }
 
         if !omit_from_general_comment_preservation {
-            self.comments_before_token.push(self.range());
+            self.push_comment(false);
         }
     }
 }

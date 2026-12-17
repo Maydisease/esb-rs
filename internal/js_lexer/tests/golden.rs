@@ -111,10 +111,32 @@ fn run(mode: &str, contents: &[u8], ops: &str) -> Vec<u8> {
         }?);
         writeln!(transcript, "{}", state('0', lexer)).unwrap();
 
+        let mut saved = Vec::new();
         for op in ops.chars() {
             let mut extra = String::new();
 
             match op {
+                '[' => {
+                    saved.push(lexer.snapshot());
+                    lexer.is_log_disabled = true;
+                }
+                ']' | '!' | 'A' | 'B' => {
+                    let index = if matches!(op, 'A' | 'B') { 0 } else { saved.len() - 1 };
+                    if matches!(op, ']' | 'A') {
+                        lexer.restore(saved[index]);
+                    } else {
+                        lexer.commit(saved[index]);
+                    }
+                    saved.truncate(index);
+                    extra = format!(" disabled={}", lexer.is_log_disabled);
+                }
+                'p' | 'q' => {
+                    let old = lexer.snapshot();
+                    lexer.is_log_disabled = true;
+                    let failed = if op == 'p' { lexer.next().is_err() } else { lexer.string_literal().is_err() };
+                    lexer.restore(old);
+                    extra = format!(" failed={failed}");
+                }
                 'N' => lexer.next()?,
                 'J' => lexer.next_inside_jsx_element()?,
                 'C' => lexer.next_jsx_element_child(),
@@ -210,7 +232,13 @@ fn matches_go() {
 
         match f[0] {
             "lex" => {
-                let contents = unhex(f[2]);
+                let contents = if let Some(counts) = f[2].strip_prefix("comments:") {
+                    let (n, m) = counts.split_once(':').unwrap();
+                    format!("{}x{}y/*!c*/z", "/*!a*/".repeat(n.parse().unwrap()), "/*!b*/".repeat(m.parse().unwrap()))
+                        .into_bytes()
+                } else {
+                    unhex(f[2])
+                };
                 for op in f[3].chars() {
                     *ops_seen.entry(op).or_default() += 1;
                 }
@@ -301,7 +329,7 @@ fn matches_go() {
     }
 
     // Every kind of operation has to have been exercised
-    for op in "NJCRTLlGgSK;xeUYab".chars() {
+    for op in "NJCRTLlGgSK;xeUYab[]!ABpq".chars() {
         assert!(ops_seen.get(&op).copied().unwrap_or(0) >= 20, "not enough {op:?} operations");
     }
 }

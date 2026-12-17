@@ -11,12 +11,15 @@ publish.workspace = true
 arena.workspace = true
 ast.workspace = true
 compat.workspace = true
+config.workspace = true
 go_std.workspace = true
 helpers.workspace = true
 js_ast.workspace = true
 js_lexer.workspace = true
 logger.workspace = true
+runtime.workspace = true
 sourcemap.workspace = true
 
 [dev-dependencies]
+js_ast_text.workspace = true
 test_util.workspace = true
