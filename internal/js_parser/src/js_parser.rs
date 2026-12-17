@@ -9,6 +9,11 @@ use js_lexer::{LexResult, Lexer};
 use logger::{LineColumnTracker, Loc, Log, Range, Source};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+#[cfg(test)]
+#[path = "expr_tests.rs"]
+mod expr_tests;
+#[path = "js_parser_expr.rs"]
+mod js_parser_expr;
 #[path = "seam.rs"]
 mod seam;
 #[cfg(test)]
@@ -195,7 +200,7 @@ struct Parser<'a> {
     // references. Then, during the second pass when we are about to enter into
     // a class, we conservatively decide to lower all private names in that class
     // which are used in a brand check anywhere in the file.
-    lower_all_of_these_private_names: HashMap<&'a str, bool>,
+    lower_all_of_these_private_names: HashMap<&'a [u8], bool>,
 
     // Temporary variables used for lowering
     temp_lets_to_declare: Vec<Ref>,
