@@ -16,8 +16,12 @@ mod expr_tests;
 mod js_parser_decls;
 #[path = "js_parser_expr.rs"]
 mod js_parser_expr;
+#[path = "js_parser_visit_expr.rs"]
+mod js_parser_visit_expr;
 #[path = "seam.rs"]
 mod seam;
+#[path = "seam_visit_expr.rs"]
+mod seam_visit_expr;
 use js_parser_decls::*;
 #[path = "js_parser_control.rs"]
 mod js_parser_control;
@@ -34,9 +38,10 @@ pub use parse_pass_for_test::parse_pass_for_test;
 mod ts_parser;
 #[path = "ts_types_for_test.rs"]
 mod ts_types_for_test;
+use js_parser_visit_expr::binary::BinaryExprVisitor;
 #[cfg(test)]
 use seam::stmt_cares_about_scope;
-use seam::{stmts_care_about_scope, BinaryExprVisitor, StrictModeFeature};
+use seam::{stmts_care_about_scope, StrictModeFeature};
 pub use ts_types_for_test::skip_ts_for_test;
 
 // This parser does two passes:
