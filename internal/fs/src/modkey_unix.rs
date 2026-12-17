@@ -9,8 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{Error, ModKey, MOD_KEY_SAFETY_GAP};
 
-pub(crate) fn mod_key(path: &str) -> Result<ModKey, Error> {
-    let stat = std::fs::metadata(path).map_err(|err| Error::from_io(&err))?;
+pub(crate) fn mod_key(path: &[u8]) -> Result<ModKey, Error> {
+    let stat = std::fs::metadata(crate::os_path(path)).map_err(|err| Error::from_io(&err))?;
 
     // We can't detect changes if the file system zeros out the modification time
     if stat.mtime() == 0 && stat.mtime_nsec() == 0 {
@@ -18,7 +18,7 @@ pub(crate) fn mod_key(path: &str) -> Result<ModKey, Error> {
     }
 
     // Don't generate a modification key if the file is too new
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|err| Error::Other(err.to_string()))?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|err| Error::Other(err.to_string().into_bytes()))?;
     let (now_sec, now_nsec) = (now.as_secs() as i64, now.subsec_nanos() as i64);
     let mtime_sec = stat.mtime() + MOD_KEY_SAFETY_GAP;
     if mtime_sec > now_sec || (mtime_sec == now_sec && stat.mtime_nsec() > now_nsec) {

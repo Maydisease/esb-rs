@@ -544,7 +544,7 @@ pub(crate) fn validate_alias(log: &Log, fs: &dyn fs::FS, alias: &HashMap<String,
         //
         if !old.starts_with('.')
             && !old.starts_with('/')
-            && !fs.is_abs(old)
+            && !fs.is_abs(old.as_bytes())
             && go_std::path::clean_str(&old.replace('\\', "/")) == *old
         {
             valid.insert(old.clone(), new.clone());
@@ -821,8 +821,11 @@ pub(crate) fn validate_path(log: &Log, fs: &dyn fs::FS, rel_path: &str, path_kin
     if rel_path.is_empty() {
         return String::new();
     }
-    match fs.abs(rel_path) {
-        Some(abs_path) => abs_path,
+    match fs.abs(rel_path.as_bytes()) {
+        // Note: API options and config::ExternalMatchers still hold UTF-8 strings.
+        Some(abs_path) => {
+            String::from_utf8(abs_path).unwrap_or_else(|err| utf8::to_string_like_go(err.as_bytes()).into_owned())
+        }
         None => {
             log.add_error(None, logger::Range::default(), format!("Invalid {path_kind}: {rel_path}"));
             String::new()
@@ -1053,22 +1056,21 @@ pub(crate) fn print_summary(color: logger::UseColor, output_files: &[OutputFile]
     let mut table: logger::SummaryTable = vec![logger::SummaryTableEntry::default(); output_files.len()];
 
     if let Ok(cwd) = std::env::current_dir() {
-        if let Some(cwd) = cwd.to_str() {
-            if let Ok(real_fs) =
-                fs::real_fs(fs::RealFSOptions { abs_working_dir: cwd.to_owned(), ..Default::default() })
-            {
-                for (i, file) in output_files.iter().enumerate() {
-                    let path = real_fs.rel(real_fs.cwd(), &file.path).unwrap_or_else(|| file.path.clone());
-                    let base = real_fs.base(&path);
-                    let n = file.contents.len();
-                    table[i] = logger::SummaryTableEntry {
-                        dir: path[..path.len() - base.len()].to_owned(),
-                        base: base.clone(),
-                        size: pretty_print_byte_count(n as isize),
-                        bytes: n,
-                        is_source_map: base.ends_with(".map"),
-                    };
-                }
+        let cwd = fs::os_bytes(cwd.into_os_string());
+        if let Ok(real_fs) = fs::real_fs(fs::RealFSOptions { abs_working_dir: cwd, ..Default::default() }) {
+            for (i, file) in output_files.iter().enumerate() {
+                let rel = real_fs.rel(real_fs.cwd(), file.path.as_bytes());
+                let path = rel.as_deref().unwrap_or(file.path.as_bytes());
+                let base = real_fs.base(path);
+                let n = file.contents.len();
+                // Note: SummaryTableEntry is display text. Split the original byte path first.
+                table[i] = logger::SummaryTableEntry {
+                    dir: utf8::to_string_like_go(&path[..path.len() - base.len()]).into_owned(),
+                    base: utf8::to_string_like_go(&base).into_owned(),
+                    size: pretty_print_byte_count(n as isize),
+                    bytes: n,
+                    is_source_map: base.ends_with(b".map"),
+                };
             }
         }
     }

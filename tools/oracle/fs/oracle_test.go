@@ -9,12 +9,14 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -70,6 +72,23 @@ func oracleEntries(fs FS, entries DirEntries, root string) string {
 	return strings.Join(parts, ",")
 }
 
+func oracleMockDir(fs FS, dir string, queries []string) {
+	entries, err, _ := fs.ReadDirectory(dir)
+	oemit("mock", "readdir", oh(dir), oracleErr(err), oracleEntries(fs, entries, "\x00"), fmt.Sprint(entries.PeekEntryCount()))
+	for _, query := range queries {
+		entry, diff := entries.Get(query)
+		result := "nil"
+		if entry != nil {
+			result = fmt.Sprintf("%s:%d", oh(entry.base), entry.Kind(fs))
+		}
+		different := "nil"
+		if diff != nil {
+			different = fmt.Sprintf("%s:%s:%s", oh(diff.Dir), oh(diff.Query), oh(diff.Actual))
+		}
+		oemit("mock", "get", oh(dir), oh(query), result, different)
+	}
+}
+
 func oracleMock(r *oracleRng, kind MockKind, cwd string, files map[string]string, pieces []string) {
 	fs := MockFS(files, kind, cwd)
 	var keys []string
@@ -94,20 +113,7 @@ func oracleMock(r *oracleRng, kind MockKind, cwd string, files map[string]string
 	}
 	dirs = append(dirs, "/missing", "C:\\missing", "", "relative")
 	for _, dir := range dirs {
-		entries, err, _ := fs.ReadDirectory(dir)
-		oemit("mock", "readdir", oh(dir), oracleErr(err), oracleEntries(fs, entries, "\x00"), fmt.Sprint(entries.PeekEntryCount()))
-		for _, query := range []string{"index.js", "INDEX.js", "src", "Src", "missing"} {
-			entry, diff := entries.Get(query)
-			result := "nil"
-			if entry != nil {
-				result = fmt.Sprintf("%s:%d", oh(entry.base), entry.Kind(fs))
-			}
-			different := "nil"
-			if diff != nil {
-				different = fmt.Sprintf("%s:%s:%s", oh(diff.Dir), oh(diff.Query), oh(diff.Actual))
-			}
-			oemit("mock", "get", oh(dir), oh(query), result, different)
-		}
+		oracleMockDir(fs, dir, []string{"index.js", "INDEX.js", "src", "Src", "missing"})
 	}
 	for _, k := range append(keys, "/missing.txt", "C:/src/index.js", "/src/index.js", "/SRC/index.js") {
 		contents, err, _ := fs.ReadFile(k)
@@ -134,6 +140,61 @@ func oracleMock(r *oracleRng, kind MockKind, cwd string, files map[string]string
 	}
 }
 
+// A malformed byte is preserved in the name, but contributes one RuneError
+// in strings.ToLower and strings.EqualFold. Include truncated sequences so a
+// decoder that merges adjacent malformed bytes cannot pass by accident.
+func oracleBytePaths(fp goFilepath, flag string, kind MockKind) {
+	for _, p := range []string{
+		"\xff", "\xc3:", "\xff:/", "C", "C:", "C:\xff", "@:\\", "A:\\", "Z:\\", "[:\\",
+		"::", "a:", "z:", "{:", "//\xff/", "//\xff/x", "//\xff/x/", "//a/\xff\xfe", "//a/b/\xff",
+		"//\xff//", "//.//", "/\xff/\xed\xa0\x80.\xc2", "\xff/./dir/../a.\xe2\x82", "c:\\\xfe\\.\\a.\x80",
+		"../a\x00b/\xff", "/\xff/..", "\xff/", "\xff//", "\xff\\..\\\xf0\x9f\x90", "CON\xff",
+	} {
+		abs, _ := fp.abs(p)
+		oemit("fp", flag, oh(p), fmt.Sprint(fp.isAbs(p)), oh(abs), oh(fp.clean(p)), oh(fp.base(p)), oh(fp.dir(p)), oh(fp.ext(p)),
+			fmt.Sprint(fp.volumeNameLen(p)))
+		parts := []string{p, "", "\xff.bin"}
+		oemit("fpjoin", flag, oh(p), "", oh(parts[2]), "=", oh(fp.join(parts)))
+	}
+	for _, pair := range [][2]string{
+		{"C:\\a\xff", "c:\\A\xfe\\x"}, {"C:\\x\xff", "D:\\y\xfe"}, {"/a\xff", "/a\xfe/\xed\xa0\x80"},
+		{"C:\\\xe2\x82", "C:\\\xff\xfe\\\x80"}, {"C:\\\xe2\x82", "C:\\\xff\\\x80"}, {"/bad\xff", "relative\xfe"},
+		{"//a/\xff/p", "//a/\xfe/q"}, {"\xff/..\x80", "\xff/../\xfe"}, {"../\xff", "\xfe"},
+	} {
+		rel, err := fp.rel(pair[0], pair[1])
+		oemit("fprel-bytes", flag, oh(pair[0]), oh(pair[1]), oh(rel), oh(oracleErr(err)))
+	}
+
+	cwd := "/\xff"
+	if kind == MockWindows {
+		cwd = "C:\\\xff"
+	}
+	files := make(map[string]string)
+	var paths []string
+	names := []string{"Name.\xe2\x82", "B\xed\xa0\x80.js", "a\x00.\xff"}
+	fields := []string{"mockfiles", flag, oh(cwd), fmt.Sprint(len(names))}
+	for _, name := range names {
+		path := cwd + string(fp.pathSeparator) + name
+		paths = append(paths, path)
+		files[path] = "file:" + name
+		fields = append(fields, oh(path), oh(files[path]))
+	}
+	oemit(fields...)
+	fs := MockFS(files, kind, cwd)
+	for _, dir := range []string{cwd, cwd + "/", cwd + "//"} {
+		oracleMockDir(fs, dir, []string{"NAME.\xe2\x82", "name.��", "Name.�", "b\xed\xa0\x80.js", "A\x00.\xff"})
+	}
+	for _, path := range paths {
+		contents, err, _ := fs.ReadFile(path)
+		oemit("mock", "readfile", oh(path), oracleErr(err), oh(contents))
+		abs, ok := fs.Abs(path)
+		oemit("mock", "paths", oh(path), fmt.Sprint(fs.IsAbs(path)), fmt.Sprint(ok), oh(abs), oh(fs.Dir(path)), oh(fs.Base(path)), oh(fs.Ext(path)))
+		oemit("mock", "join", oh(cwd), oh(fs.Base(path)), "=", oh(fs.Join(cwd, fs.Base(path))))
+		rel, ok := fs.Rel(cwd, path)
+		oemit("mock", "rel", oh(cwd), oh(path), fmt.Sprint(ok), oh(rel))
+	}
+}
+
 func TestZZOracle(t *testing.T) {
 	file, err := os.Create(os.Getenv("ORACLE_OUT"))
 	if err != nil {
@@ -149,11 +210,14 @@ func TestZZOracle(t *testing.T) {
 		fp := goFilepath{cwd: "/cwd/dir", isWindows: false, pathSeparator: '/'}
 		pieces := unixPieces
 		flag := "0"
+		kind := MockUnix
 		if isWindows {
 			fp = goFilepath{cwd: "C:\\cwd\\dir", isWindows: true, pathSeparator: '\\'}
 			pieces = windowsPieces
 			flag = "1"
+			kind = MockWindows
 		}
+		oracleBytePaths(fp, flag, kind)
 		for i := 0; i < 5000; i++ {
 			p := oracleRandomPath(r, pieces, 7)
 			abs, _ := fp.abs(p)
@@ -202,6 +266,14 @@ func TestZZOracle(t *testing.T) {
 		"pkg.zip", "node_modules", "99999999999999999999", ""}
 	for i := 0; i < 4000; i++ {
 		p := oracleRandomPath(r, virtualPieces, 12)
+		prefix, suffix, ok := ParseYarnPnPVirtualPath(p)
+		oemit("virtual", oh(p), fmt.Sprint(ok), oh(prefix), oh(suffix))
+	}
+
+	for _, count := range []string{"-9223372036854775809", "-9223372036854775808", "-9223372036854775807", "-1", "0", "1", "2",
+		"9223372036854775806", "9223372036854775807", "9223372036854775808", "\xff", "1\xfe", ""} {
+		// A malformed count must not hide a second, valid virtual segment.
+		p := "/\xff/b/__virtual__/\xed\xa0\x80/" + count + "/\xfe/$$virtual/x/0/\xe2\x82"
 		prefix, suffix, ok := ParseYarnPnPVirtualPath(p)
 		oemit("virtual", oh(p), fmt.Sprint(ok), oh(prefix), oh(suffix))
 	}
@@ -361,6 +433,20 @@ func TestZZOracle(t *testing.T) {
 		oemit("real", "mkdirall", oh(rel), clean(oracleErr(err)), fmt.Sprint(statErr == nil && info.IsDir()))
 	}
 
+	// %q escapes invalid bytes even if the OS cannot represent the path.
+	for _, p := range []string{"relative/\xff", "bad\xe2\x82", "\xed\xa0\x80"} {
+		_, err := RealFS(RealFSOptions{AbsWorkingDir: p})
+		oemit("relative-cwd-bytes", oh(p), oracleErr(err))
+	}
+
+	// Use an embedded NUL to exercise an unquoted PathError independently
+	// of whether the host filesystem accepts malformed UTF-8.
+	if runtime.GOOS != "windows" {
+		rel := "no\x00such-\xff"
+		_, canonical, original := fs.ReadFile(root + "/" + rel)
+		oemit("real", "path-error", oh(rel), oh(clean(oracleErr(canonical))), oh(clean(oracleErr(original))))
+	}
+
 	// Watch mode. This is a script of operations that the Rust test replays.
 	watch, err := RealFS(RealFSOptions{AbsWorkingDir: root, WantWatchData: true})
 	if err != nil {
@@ -502,4 +588,81 @@ func TestZZOracle(t *testing.T) {
 	op("write", "w/queried/Present.txt", "present")
 	op("remove", "w/listed/b.txt")
 	op("check")
+
+	// Layer zipFS over a mock so the kernel never has to interpret a
+	// non-UTF-8 member name. Only the archive itself is on the host disk.
+	archive.Reset()
+	writer = zip.NewWriter(&archive)
+	add("Raw/\xff.TXT", zip.Store, "stored \xfe")
+	add("Raw/Name.\xe2\x82", zip.Deflate, "deflated \xff")
+	add("Raw/d\xfe/\xed\xa0\x80.js", zip.Deflate, "surrogate")
+	add("Raw/z\x00.bin", zip.Store, "NUL")
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zipPath := root + "/raw.zip"
+	if err := os.WriteFile(zipPath, archive.Bytes(), 0644); err != nil {
+		t.Fatal(err)
+	}
+	oemit("byte-zip", "archive", oh(archive.String()))
+	zfs := &zipFS{inner: MockFS(nil, MockUnix, root), zipFiles: make(map[string]*zipFile)}
+	for _, dir := range []string{"Raw", "raw/", "Raw/d\xfe", "RAW/D�"} {
+		entries, err, _ := zfs.ReadDirectory(zipPath + "/" + dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := []string{"byte-zip", "dir", oh(dir)}
+		for _, key := range entries.SortedKeys() {
+			entry, _ := entries.Get(key)
+			fields = append(fields, oh(key), fmt.Sprint(entry.Kind(zfs)))
+		}
+		oemit(fields...)
+	}
+	for _, name := range []string{"Raw/\xff.TXT", "raw/\xfe.txt", "RAW/Name.\xe2\x82", "Raw/Name.��", "Raw/Name.�",
+		"Raw/d\xfe/\xed\xa0\x80.js", "raw\\D\xff\\���.JS", "Raw/z\x00.bin", "__virtual__/\xff/0/Raw/\xff.TXT"} {
+		contents, err, _ := zfs.ReadFile(zipPath + "/" + name)
+		oemit("byte-zip", "file", oh(name), oh(contents), oracleErr(err))
+	}
+
+	// Probe the symlink traversal limit on each side of the cutoff.
+	for i := 1; i <= 256; i++ {
+		target := "top.txt"
+		if i > 1 {
+			target = fmt.Sprintf("chain-%d", i-1)
+		}
+		name := fmt.Sprintf("chain-%d", i)
+		if err := os.Symlink(target, root+"/"+name); err != nil {
+			t.Fatal(err)
+		}
+		if i >= 254 {
+			result, ok := fs.EvalSymlinks(root + "/" + name)
+			oemit("real", "chain", fmt.Sprint(i), oh(clean(result)), fmt.Sprint(ok))
+		}
+	}
+
+	// Exercise native byte paths on Unix filesystems which allow them.
+	// Sandboxed macOS can reject these names with EPERM before APFS sees them.
+	if runtime.GOOS != "windows" {
+		rel := "raw/Name.\xff"
+		if err := os.Mkdir(root+"/raw", 0755); err != nil {
+			t.Fatal(err)
+		}
+		path := root + "/" + rel
+		if err := os.WriteFile(path, []byte("raw bytes"), 0644); err == nil {
+			oemit("real-setup", "mkdir", oh("raw"))
+			oemit("real-setup", "file", oh(rel), oh("raw bytes"))
+			entries, canonical, original := fs.ReadDirectory(root + "/raw")
+			oemit("real", "readdir", oh("raw"), clean(oracleErr(canonical)), clean(oracleErr(original)), oracleEntries(fs, entries, root))
+			contents, canonical, original := fs.ReadFile(path)
+			oemit("real", "readfile", oh(rel), clean(oracleErr(canonical)), clean(oracleErr(original)), oh(contents))
+			op("oldtime", rel)
+			op("modkey", rel)
+			op("readfile", rel)
+			op("snapshot")
+			op("remove", rel)
+			op("check")
+		} else if !errors.Is(err, syscall.EILSEQ) && !errors.Is(err, syscall.EINVAL) && !(runtime.GOOS == "darwin" && errors.Is(err, syscall.EPERM)) {
+			t.Fatal(err)
+		}
+	}
 }

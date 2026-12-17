@@ -72,6 +72,11 @@ impl fmt::Display for Errno {
             Some(i) => &text[..i],
             None => &text[..],
         };
+        // musl calls ELOOP "Symbolic link loop". Go's Linux errno table
+        // uses the same text as glibc, regardless of the host C library.
+        if cfg!(target_os = "linux") && text == "Symbolic link loop" {
+            return f.write_str("too many levels of symbolic links");
+        }
         if cfg!(unix) {
             let mut chars = text.chars();
             if let Some(first) = chars.next() {
@@ -88,7 +93,7 @@ pub enum Error {
     Errno(Errno),
 
     /// Go's "*os.PathError"
-    PathError { op: &'static str, path: String, err: Box<Error> },
+    PathError { op: &'static str, path: Vec<u8>, err: Box<Error> },
 
     /// Go's "*os.SyscallError"
     SyscallError { syscall: &'static str, err: Box<Error> },
@@ -97,7 +102,7 @@ pub enum Error {
     ModKeyUnusable,
 
     /// Any other error, such as one made with "errors.New"
-    Other(String),
+    Other(Vec<u8>),
 }
 
 // The Go code compares errors against "syscall.ENOENT" and so on
@@ -111,13 +116,15 @@ impl Error {
     pub fn from_io(err: &io::Error) -> Error {
         match err.raw_os_error() {
             Some(code) => Error::Errno(Errno(code)),
-            None => Error::Other(err.to_string()),
+            // The standard library rejects embedded NUL before issuing the syscall.
+            None if err.kind() == io::ErrorKind::InvalidInput => EINVAL,
+            None => Error::Other(err.to_string().into_bytes()),
         }
     }
 
     /// The equivalent of "&os.PathError{Op: op, Path: path, Err: err}"
-    pub fn path_error(op: &'static str, path: &str, err: &io::Error) -> Error {
-        Error::PathError { op, path: path.to_string(), err: Box::new(Error::from_io(err)) }
+    pub fn path_error(op: &'static str, path: &[u8], err: &io::Error) -> Error {
+        Error::PathError { op, path: path.to_vec(), err: Box::new(Error::from_io(err)) }
     }
 
     /// The equivalent of this Go code, which unwraps a "*os.PathError":
@@ -141,16 +148,46 @@ impl Error {
     }
 }
 
-/// This is the text that Go's "err.Error()" returns
+impl Error {
+    /// The exact bytes of Go's err.Error(), including unquoted path bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.append_to(&mut out);
+        out
+    }
+
+    fn append_to(&self, out: &mut Vec<u8>) {
+        match self {
+            Error::Errno(errno) => out.extend_from_slice(errno.to_string().as_bytes()),
+            Error::PathError { op, path, err } => {
+                out.extend_from_slice(op.as_bytes());
+                out.push(b' ');
+                out.extend_from_slice(path);
+                out.extend_from_slice(b": ");
+                err.append_to(out);
+            }
+            Error::SyscallError { syscall, err } => {
+                out.extend_from_slice(syscall.as_bytes());
+                out.extend_from_slice(b": ");
+                err.append_to(out);
+            }
+            Error::ModKeyUnusable => out.extend_from_slice(b"The modification key is unusable"),
+            Error::Other(text) => out.extend_from_slice(text),
+        }
+    }
+}
+
+// Note: fmt::Display requires UTF-8. Escape only unrepresentable bytes as
+// \xNN, as in Go's %q. Use to_bytes() when writing an arbitrary byte stream.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Errno(errno) => errno.fmt(f),
-            Error::PathError { op, path, err } => write!(f, "{op} {path}: {err}"),
-            Error::SyscallError { syscall, err } => write!(f, "{syscall}: {err}"),
-            Error::ModKeyUnusable => f.write_str("The modification key is unusable"),
-            Error::Other(text) => f.write_str(text),
+        for chunk in self.to_bytes().utf8_chunks() {
+            f.write_str(chunk.valid())?;
+            for byte in chunk.invalid() {
+                write!(f, "\\x{byte:02x}")?;
+            }
         }
+        Ok(())
     }
 }
 
@@ -167,6 +204,10 @@ pub struct ReadError {
 }
 
 impl ReadError {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.original_error.to_bytes()
+    }
+
     /// For the places where the Go code returns the same error twice
     pub fn both(err: Error) -> ReadError {
         ReadError { canonical_error: err.clone(), original_error: err }

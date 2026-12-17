@@ -3,7 +3,6 @@
 //!
 //!   tools/run_oracle.sh cache
 
-use std::collections::HashMap;
 use std::fs::{self as std_fs, FileTimes};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -22,13 +21,15 @@ fn unhex_str(text: &str) -> String {
     String::from_utf8(unhex(text)).unwrap()
 }
 
-fn format_read_result(res: Result<fs::SharedBytes, fs::ReadError>, root: &str) -> (String, String, String) {
+fn format_read_result(res: Result<fs::SharedBytes, fs::ReadError>, root: &[u8]) -> (String, String, String) {
     let norm = |err: &fs::Error| -> String {
-        let mut s = err.to_string();
+        let mut s = err.to_bytes();
         if !root.is_empty() {
-            s = s.replace(root, "$ROOT");
+            if let Some(i) = s.windows(root.len()).position(|part| part == root) {
+                s.splice(i..i + root.len(), b"$ROOT".iter().copied());
+            }
         }
-        format!("err:{}", hex(&s.into_bytes()))
+        format!("err:{}", hex(&s))
     };
     match res {
         Ok(bytes) => ("ok".into(), hex(&bytes), "-".into()),
@@ -56,11 +57,20 @@ fn golden_cache() {
     let mut cs = make_cache_set();
     let mut cur_mock: Option<std::sync::Arc<dyn fs::FS>> = None;
 
-    let mut mock_files: HashMap<&str, &[u8]> = HashMap::new();
-    mock_files.insert("/a.js", b"console.log(1)\n");
-    mock_files.insert("/dir/b.txt", b"hello\x00\xff\xfe\xed\xa0\x80world");
-    mock_files.insert("/dir/sub/c.js", b"");
-    mock_files.insert("/café/d.ts", b"export const x = 42;");
+    const MOCK_FILES: &[(&[u8], &[u8])] = &[
+        (b"/a.js", b"console.log(1)\n"),
+        (b"/dir/b.txt", b"hello\x00\xff\xfe\xed\xa0\x80world"),
+        (b"/dir/sub/c.js", b""),
+        ("/café/d.ts".as_bytes(), b"export const x = 42;"),
+        (b"/dir/\xff.js", b"unix ff"),
+        (b"/dir/\xfe.js", b"unix fe"),
+        ("/dir/\u{fffd}.js".as_bytes(), b"unix replacement"),
+        (b"/\xed\xa0\x80/a", b"unix lone surrogate"),
+        (b"\\dir\\\xff.js", b"windows ff"),
+        (b"\\dir\\\xfe.js", b"windows fe"),
+        ("\\dir\\\u{fffd}.js".as_bytes(), b"windows replacement"),
+        (b"\\\xed\xa0\x80\\a", b"windows lone surrogate"),
+    ];
 
     let mut sic_count = 0usize;
     let mut mock_count = 0usize;
@@ -68,7 +78,7 @@ fn golden_cache() {
 
     let mut real_platform_matches = false;
     let mut real_root: Option<PathBuf> = None;
-    let mut real_root_str = String::new();
+    let mut real_root_bytes = Vec::new();
     let mut cur_real: Option<std::sync::Arc<dyn fs::FS>> = None;
 
     const OLD_TIME_1: u64 = 1577836800;
@@ -117,13 +127,13 @@ fn golden_cache() {
                     "1" => MockKind::MockWindows,
                     other => panic!("unknown mock kind {other}"),
                 };
-                cur_mock = Some(mock_fs(mock_files.iter().map(|(&k, &v)| (k, v)), kind, "/"));
+                cur_mock = Some(mock_fs(MOCK_FILES.iter().copied(), kind, b"/"));
                 cs = make_cache_set();
             }
             "mock-read" => {
-                let path = unhex_str(f[1]);
+                let path = unhex(f[1]);
                 let res = cs.fs_cache.read_file(cur_mock.as_ref().unwrap().as_ref(), &path);
-                let (tag, a, b) = format_read_result(res, "");
+                let (tag, a, b) = format_read_result(res, b"");
                 assert_eq!((tag.as_str(), a.as_str(), b.as_str()), (f[2], f[3], f[4]), "line {line_no}: {path:?}");
                 mock_count += 1;
             }
@@ -139,9 +149,9 @@ fn golden_cache() {
                     let dir = std::env::temp_dir().join(unique);
                     std_fs::create_dir_all(&dir).unwrap();
                     let dir = std_fs::canonicalize(&dir).unwrap_or(dir);
-                    real_root_str = dir.to_string_lossy().into_owned();
+                    real_root_bytes = fs::os_bytes(dir.clone().into_os_string());
                     cur_real = Some(
-                        real_fs(RealFSOptions { abs_working_dir: real_root_str.clone(), ..Default::default() })
+                        real_fs(RealFSOptions { abs_working_dir: real_root_bytes.clone(), ..Default::default() })
                             .unwrap(),
                     );
                     real_root = Some(dir);
@@ -191,9 +201,9 @@ fn golden_cache() {
                     }
                     _ => {}
                 }
-                let full_str = full.to_string_lossy();
-                let res = cs.fs_cache.read_file(cur_real.as_ref().unwrap().as_ref(), &full_str);
-                let (tag, a, b) = format_read_result(res, &real_root_str);
+                let full_bytes = fs::os_bytes(full.into_os_string());
+                let res = cs.fs_cache.read_file(cur_real.as_ref().unwrap().as_ref(), &full_bytes);
+                let (tag, a, b) = format_read_result(res, &real_root_bytes);
                 assert_eq!((tag.as_str(), a.as_str(), b.as_str()), (f[3], f[4], f[5]), "line {line_no} ({step})");
                 real_count += 1;
             }
@@ -206,7 +216,7 @@ fn golden_cache() {
     }
 
     assert!(sic_count >= 600, "expected >= 600 SourceIndexCache checks, got {sic_count}");
-    assert!(mock_count >= 400, "expected >= 400 mock FSCache checks, got {mock_count}");
+    assert!(mock_count >= 412, "expected >= 412 mock FSCache checks, got {mock_count}");
     if real_platform_matches {
         assert!(real_count >= 12, "expected >= 12 real FSCache checks, got {real_count}");
     }

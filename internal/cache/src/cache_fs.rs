@@ -13,7 +13,7 @@ use go_std::SharedBytes;
 
 #[derive(Default, Debug)]
 pub struct FSCache {
-    entries: Mutex<HashMap<String, FsEntry>>,
+    entries: Mutex<HashMap<Vec<u8>, FsEntry>>,
 }
 
 #[derive(Clone, Debug)]
@@ -28,7 +28,7 @@ impl FSCache {
         Self::default()
     }
 
-    pub fn read_file(&self, fs: &dyn FS, path: &str) -> Result<SharedBytes, ReadError> {
+    pub fn read_file(&self, fs: &dyn FS, path: &[u8]) -> Result<SharedBytes, ReadError> {
         let entry = {
             let entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
             entries.get(path).cloned()
@@ -47,7 +47,7 @@ impl FSCache {
 
         let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         entries.insert(
-            path.to_owned(),
+            path.to_vec(),
             FsEntry {
                 contents: contents.clone(),
                 mod_key: mod_key_res.as_ref().copied().unwrap_or_default(),

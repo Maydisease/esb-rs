@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Mutex;
 
-use crate::{lock, Error};
+use crate::{lock, os_path, Error};
 
 const FILE_HEADER_SIGNATURE: u32 = 0x04034b50;
 const DIRECTORY_HEADER_SIGNATURE: u32 = 0x02014b50;
@@ -32,7 +32,7 @@ const CREATOR_VFAT: u16 = 14;
 const CREATOR_MACOSX: u16 = 19;
 
 pub(crate) struct ZipEntry {
-    pub(crate) name: String,
+    pub(crate) name: Vec<u8>,
     pub(crate) is_dir: bool,
     method: u16,
     crc32: u32,
@@ -49,12 +49,12 @@ pub(crate) struct ZipReader {
 
 // These are the error messages that Go uses
 fn format_error() -> Error {
-    Error::Other("zip: not a valid zip file".to_string())
+    Error::Other("zip: not a valid zip file".into())
 }
 
 fn io_error(err: std::io::Error) -> Error {
     if err.kind() == std::io::ErrorKind::UnexpectedEof {
-        return Error::Other("unexpected EOF".to_string());
+        return Error::Other("unexpected EOF".into());
     }
     Error::from_io(&err)
 }
@@ -127,8 +127,8 @@ fn find_directory_end(file: &mut File, size: u64) -> Result<(Vec<u8>, u64), Erro
     Err(format_error())
 }
 
-pub(crate) fn open_reader(path: &str) -> Result<ZipReader, Error> {
-    let mut file = File::open(path).map_err(|err| Error::path_error("open", path, &err))?;
+pub(crate) fn open_reader(path: &[u8]) -> Result<ZipReader, Error> {
+    let mut file = File::open(os_path(path)).map_err(|err| Error::path_error("open", path, &err))?;
     let size = file.metadata().map_err(|err| Error::path_error("stat", path, &err))?.len();
 
     let (end, end_offset) = find_directory_end(&mut file, size)?;
@@ -195,7 +195,7 @@ pub(crate) fn open_reader(path: &str) -> Result<ZipReader, Error> {
         if at + name_len + extra_len + comment_len > directory.len() {
             return Err(format_error());
         }
-        let name = String::from_utf8_lossy(&directory[at..at + name_len]).into_owned();
+        let name = directory[at..at + name_len].to_vec();
         let mut extra = &directory[at + name_len..at + name_len + extra_len];
         at += name_len + extra_len + comment_len;
 
@@ -224,7 +224,7 @@ pub(crate) fn open_reader(path: &str) -> Result<ZipReader, Error> {
         }
 
         // This is how Go's "FileHeader.Mode()" decides if an entry is a directory
-        let is_dir = name.ends_with('/')
+        let is_dir = name.ends_with(b"/")
             || match creator_version >> 8 {
                 CREATOR_UNIX | CREATOR_MACOSX => (external_attrs >> 16) & 0xF000 == 0x4000,
                 CREATOR_FAT | CREATOR_NTFS | CREATOR_VFAT => external_attrs & 0x10 != 0,
@@ -261,17 +261,17 @@ impl ZipReader {
                         // There is more data than the archive said there would be
                         return format_error();
                     }
-                    Error::Other("flate: corrupt input".to_string())
+                    Error::Other("flate: corrupt input".into())
                 })?
             }
-            _ => return Err(Error::Other("zip: unsupported compression algorithm".to_string())),
+            _ => return Err(Error::Other("zip: unsupported compression algorithm".into())),
         };
 
         if contents.len() as u64 != entry.uncompressed_size {
-            return Err(Error::Other("unexpected EOF".to_string()));
+            return Err(Error::Other("unexpected EOF".into()));
         }
         if entry.crc32 != 0 && crc32(&contents) != entry.crc32 {
-            return Err(Error::Other("zip: checksum error".to_string()));
+            return Err(Error::Other("zip: checksum error".into()));
         }
         Ok(contents)
     }
