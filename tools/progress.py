@@ -35,14 +35,14 @@ PORTED = {
     'internal/js_printer': 'all',
     'internal/css_parser': 'all',
     'internal/api_helpers': 'all',
-    # js_parser.go: lines 1-5600, newParser and ParseDefineExpr (5,766 of 18,846 lines)
-    # ts_parser.go: lines 1-1359 (1,359 of 2,086 lines)
+    # js_parser.go: lines 1-8656, newParser and ParseDefineExpr (8,822 of 18,846 lines)
+    # ts_parser.go: lines 1-1821 (1,821 of 2,086 lines)
     'internal/js_parser': {
         'json_parser.go': 1.0,
         'sourcemap_parser.go': 1.0,
         'global_name_parser.go': 1.0,
-        'js_parser.go': 0.306,
-        'ts_parser.go': 0.651,
+        'js_parser.go': 0.468,
+        'ts_parser.go': 0.873,
     },
     # cache_fs.go (52/52) and non-AST parts of cache.go (95/115); cache_ast.go awaits js_parser
     'internal/cache': {'cache_fs.go': 1.0, 'cache.go': 0.83},

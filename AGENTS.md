@@ -133,25 +133,22 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-1. The rest of the parse pass of `js_parser`: statements, bindings, functions and classes
-   (`js_parser.go:5601–8656`) and the rest of `ts_parser.go` (lines 1360 on: enums, `import =`,
-   namespaces, closures). Expressions (`js_parser.go:2166–5600`) and TS type skipping
-   (`ts_parser.go:1–1359`) are ported and wired together.
-2. The visit pass (`js_parser.go:8657` on) and the lowering files. With both passes there, compare
-   whole trees with Go through `js_ast_text` and port `js_parser_test.go` and `ts_parser_test.go`.
-3. Port `css_parser_test.go` and `css_printer_test.go` (all declaration, color, gradient and
-   `calc()` files of `css_parser` are now ported with no seams left).
-4. Step 2 of the bytes decision and wiring `go_regexp` into `config`/`pkg/api`, then `resolver`,
-   `cache_ast.go`, `graph`, `bundler`, `linker`, the rest of `pkg/api` and `pkg/cli`, serve and
-   watch, `cmd/esbuild`.
-5. Measure the parser against Go once `js_parser` can parse a whole file (`tools/run_bench.sh`
+1. The visit pass (`js_parser.go:8657` on), `ts_parser.go:1822–2086`, and the lowering files
+   (`js_parser_lower.go`, `js_parser_lower_class.go`). The entire parse pass (`js_parser.go:1–8656`,
+   `ts_parser.go:1–1821`) is now ported with zero parse-pass seams. With both passes there, compare
+   whole trees with Go through `js_ast_text` and port `js_parser_test.go`, `ts_parser_test.go`, and
+   `js_printer_test.go`.
+2. `internal/resolver` (`package_json.go`, `tsconfig_json.go`, `yarnpnp.go`, `resolver.go`),
+   `internal/cache/cache_ast.go`, and `internal/graph` (all prerequisites — Step 2 of the bytes
+   decision and `go_regexp` wiring — are now done).
+3. `internal/bundler`, `internal/linker`, the rest of `pkg/api` and `pkg/cli`, serve and watch,
+   `cmd/esbuild`.
+4. Measure the parser against Go once `js_parser` can run both passes (`tools/run_bench.sh`
    now covers both `js_lexer` and `js_printer`).
 
-## Decisions that are made but not implemented yet
+## Decisions that are implemented
 
-The user left both to the lead, to be decided for accuracy and performance. Do them in this order,
-each before the code that depends on it is written. Step 1 of the first one is done; the rest
-hasn't been started.
+Both decisions below are now implemented across the workspace:
 
 ### Strings that can hold lone surrogates or invalid UTF-8 become bytes
 
@@ -177,11 +174,12 @@ lengths and sort order, which the minifier and the linker depend on.
    `.as_bytes()`, a literal as `b"name"`; only convert to text for a message
    (`go_std::strconv::quote` takes bytes) or to match a regular expression
    (`go_std::utf8::to_string_like_go`, which sees a bad byte the way Go's `regexp` does).
-2. Before `resolver` is ported, change `logger::Path.text` (import paths: `import "\uD800"`, and
-   `url()` in CSS with invalid bytes) and with it the paths in `fs` to bytes. Also the names that
-   the CSS parser reads (they go through a lossy conversion in `css_parser.rs` today) and the keys
-   of `css_ast::AST.local_scope` and `global_scope`. This also removes the
-   known difference that a file whose name isn't UTF-8 can be listed but not opened on Unix.
+2. **Done.** `logger::Path.text` is `Vec<u8>`, `internal/fs` (`FS`, `DirEntries`, `Entry`,
+   `GoFilepath`, `MockFS`, `RealFS`, `ZipFS`, `ModKey`) and callers (`cache`, `helpers`, `pkg/api`,
+   `pkg/cli`) operate on arbitrary byte paths (using `OsStrExt`/`OsStringExt` on Unix, verified on
+   macOS and Linux arm64 ext4), and CSS names, selectors, rules, media queries, and
+   `css_ast::AST.local_scope`/`global_scope` keys are `&'a [u8]` with lossy `bytes_to_arena_str`
+   removed from `css_parser`.
 
 ### Regular expressions: the `regex` crate behind a port of Go's syntax
 
@@ -191,13 +189,14 @@ run for every path or property name. Both Go's `regexp` and Rust's `regex` run i
 Rust's is much faster, but they don't accept the same syntax (`\d`, `\w`, `\s` and `\b` are
 ASCII-only in Go, `\Q...\E` exists only in Go) and Go's error text is part of esbuild's messages. So:
 
-- **Done (`internal/go_regexp`).** Ports Go 1.26.1's `regexp/syntax` parser (`parse.go`,
-  `perl_groups.go`, needed parts of `regexp.go`/`simplify.go`) with Go Unicode 15.0.0 tables,
-  lowers directly to `regex-syntax` HIR, and matches via `regex-automata::meta::Regex`. Verified
-  with 9,634 compile checks and 612,493 match checks against Go.
-- Next: wire `go_regexp::compile` into `config::Regexp` at the call sites
-  (`config.go:741`, `api_impl.go:439`, `resolver.go:684`, `package_json.go:445`, `yarnpnp.go:496`).
-  `versionRegex` in `api_impl.go` is a fixed pattern and is parsed by hand.
+- **Done (`internal/go_regexp` + wired into `config`/`pkg/api`/`js_parser`).** Ports Go 1.26.1's
+  `regexp/syntax` parser (`parse.go`, `perl_groups.go`, needed parts of `regexp.go`/`simplify.go`)
+  with Go Unicode 15.0.0 tables, lowers directly to `regex-syntax` HIR, and matches via
+  `regex-automata::meta::Regex` (9,634 compile checks and 612,493 match checks against Go).
+  `config::Regexp` wraps `go_regexp::Regexp` directly; `compile_filter_for_plugin`,
+  `pkg/api::validate_regex`, and `js_parser` (`is_same_regexp`, `is_mangled_prop`) use it directly.
+  Remaining call sites (`resolver.go:684`, `package_json.go:445`, `yarnpnp.go:496`) will call
+  `config::Regexp::compile` as those files are ported. `versionRegex` in `api_impl.go` is parsed by hand.
 
 ## Status
 
@@ -217,19 +216,19 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/css_lexer` | Done. |
 | `internal/js_lexer` | Done. |
 | `internal/js_ast` | Done. |
-| `internal/config` | Done. Go's `regexp` fields are a `Regexp` type that wraps a matcher function; compiling a regular expression is left to the caller until the API layer picks an engine (a decision for the user). |
+| `internal/config` | Done. `Regexp` wraps `go_regexp::Regexp` directly. |
 | `internal/test` | Done. |
-| `internal/fs` | Done. The zip reader (`zip.rs`) replaces Go's `archive/zip` and uses the `miniz_oxide` crate for DEFLATE. |
+| `internal/fs` | Done. Paths are bytes (Unix uses `OsStrExt`/`OsStringExt` so non-UTF-8 filenames work end-to-end). The zip reader (`zip.rs`) replaces Go's `archive/zip` and uses the `miniz_oxide` crate for DEFLATE. |
 | `internal/sourcemap` | Done. |
 | `internal/renamer` | Done. |
 | `internal/js_printer` | Done, tested on trees that Go's parser produced (through `js_ast_text`), and benchmarked against Go on `typescript.js` (faster in all three configurations, byte-for-byte identical checksums). `CloneIn` for the `js_ast` types is generated by `tools/gen_js_ast_clone_in.py`: run it again after changing a node type. |
-| `internal/css_printer` | Done, tested on trees built from text. The Go tests that parse CSS first come with `css_parser`. |
+| `internal/css_printer` | Done, including all 289 cases of `css_printer_test.go` ported and passing. |
 | `internal/js_ast_text` | Not an esbuild package: a text form of a whole `js_ast::AST` that Go writes (`tools/oracle/js_ast_text/dump.go`) and Rust reads and writes. It lets the parser and the printer be compared with Go separately. Done. |
-| `internal/css_parser` | Done. All files including declarations, colors, color spaces, gradients, and `calc()` reduction are ported with all seams removed (`css_parser_test.go` and `css_printer_test.go` remain to be ported). |
+| `internal/css_parser` | Done, including all declaration/color/gradient/`calc()` files, raw-byte names/scopes, and all 2,791 cases of `css_parser_test.go` ported and passing. |
 | `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
 | `internal/go_regexp` | Not an esbuild package: Go 1.26.1 `regexp/syntax` parser lowered to `regex-syntax` HIR + `regex-automata::meta::Regex`. Done. |
 | `internal/cache` | `cache_fs.go` and the non-AST parts of `cache.go` (`FSCache`, `SourceIndexCache`, `CacheSet`). `cache_ast.go` awaits `js_parser`. |
-| `internal/js_parser` | `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`, `js_parser.go` lines 1–5600 (parser struct, scopes, symbols, literals, expressions, properties, arrow functions, JSX, templates), `ts_parser.go` lines 1–1359 (TS type skipping, generics, backtracking, `interface`/`type`), `newParser` and `ParseDefineExpr`. Next: statements, bindings, functions, classes (`js_parser.go:5601–8656`) and `ts_parser.go:1360+`, then visit and lowering passes. |
+| `internal/js_parser` | `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`, the entire parse pass (`js_parser.go:1–8656`, `ts_parser.go:1–1821`, zero parse-pass seams, 68,490 whole-file parse-pass oracle cases), `newParser` and `ParseDefineExpr`. Next: visit pass (`js_parser.go:8657+`, `ts_parser.go:1822–2086`) and lowering files (`js_parser_lower.go`, `js_parser_lower_class.go`). |
 | `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
@@ -418,12 +417,10 @@ which needs a look at how often the Go parser asks for the same token's string t
 - `fs`: when two names in a mock file system or in a directory of a zip archive differ only by case,
   Go keeps whichever one its (randomly ordered) map yields last. Here it's the last one in input
   order for the mock, and the last one in sorted order for a zip archive.
-- `fs`: file names that aren't valid UTF-8 (possible on Unix) are listed with U+FFFD in place of the
-  invalid bytes, so such a file can be seen in a directory but not opened. Go passes the bytes through.
 - `fs`: `ModKey` is filled in from `stat` on every Unix, where Go only does that on macOS, Linux and
   FreeBSD. On Windows the `mode` field only records "directory" and "read-only".
 - `fs`: Go's hack that detects Windows from inside WebAssembly isn't ported (`check_if_windows`).
-- File paths and message text must be valid UTF-8 (`String`); Go allows arbitrary bytes. The same goes
-  for text that becomes a path or a name: `logger::Span.text` (source map URLs, JSX pragmas) and
-  `js_lexer::Lexer::identifier` (an escaped lone surrogate, or a hashbang line, where `raw()` has the
-  exact bytes). Invalid UTF-8 in those is replaced with U+FFFD.
+- Message text (`logger::MsgData.text`, `logger::MsgLocation.suggestion`), `logger::Span.text`
+  (source map URLs, JSX pragmas), and `js_lexer::Lexer::identifier` (where `raw()` has the exact
+  bytes) are valid UTF-8 (`String`); Go allows arbitrary bytes. Invalid UTF-8 in those is replaced
+  with U+FFFD. File paths (`fs`, `logger::Path.text`) and symbol/CSS/property names are bytes.
