@@ -102,6 +102,10 @@ config points at the full git index, which hangs.
 
 ## Working with agents
 
+**Stopped: the user asked that no more tasks be delegated after the batch that ended with the
+`js_printer` merge. Don't start or resume an agent until the user says so.** No agent is running
+and there are no worktrees left. What follows describes how it was done, for when it resumes.
+
 The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, reasoning effort
 `xhigh`) with a lead who directs and reviews them. How that works:
 
@@ -127,6 +131,21 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
   mutations to see the tests fail, reads the diff (`git status`, `git diff`), and only then commits,
   updates `tools/progress.py` and reports the percentage. Work that fails goes back to the agent
   (`codex exec resume`) or is reverted.
+
+## Where to continue
+
+In this order (the first two are the decisions below, and come before code that depends on them):
+
+1. Step 1 of the bytes decision, then the rest of the parse pass of `js_parser` from `parseProperty`
+   (`js_parser.go:2166`) and `ts_parser.go`. An agent got through one of six milestones in one
+   session, so give the rest out one milestone at a time (`tools/agents/js_parser_parse.md`).
+2. The visit pass (`js_parser.go:8657` on) and the lowering files. With both passes there, compare
+   whole trees with Go through `js_ast_text` and port `js_parser_test.go` and `ts_parser_test.go`.
+3. The declaration files of `css_parser` (replace `decls_seam.rs`), then port
+   `css_parser_test.go` and `css_printer_test.go`.
+4. Step 2 of the bytes decision and the regular expression crate, then `resolver`, `cache`, `graph`,
+   `bundler`, `linker`, the rest of `pkg/api` and `pkg/cli`, serve and watch, `cmd/esbuild`.
+5. Measure the printer and the parser against Go (`tools/run_bench.sh` only covers the lexer).
 
 ## Decisions that are made but not implemented yet
 
