@@ -106,6 +106,18 @@ dependencies = [
 [[package]]
 name = "esbuild_css_printer"
 version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_compat",
+ "esbuild_config",
+ "esbuild_css_ast",
+ "esbuild_css_lexer",
+ "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_logger",
+ "esbuild_sourcemap",
+]
 
 [[package]]
 name = "esbuild_fs"
