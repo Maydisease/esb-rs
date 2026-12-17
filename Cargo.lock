@@ -87,6 +87,12 @@ dependencies = [
 [[package]]
 name = "esbuild_cache"
 version = "0.0.0"
+dependencies = [
+ "esbuild_fs",
+ "esbuild_go_std",
+ "esbuild_logger",
+ "esbuild_runtime",
+]
 
 [[package]]
 name = "esbuild_cli"
