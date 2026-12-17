@@ -162,10 +162,10 @@ impl<'s, 'a> Loader<'s, 'a> {
         let mut manifest_for_yarn_pnp: Option<Expr<'a>> = None;
         let mut expr_comments: HashMap<Loc, Vec<&'a [u8]>> = HashMap::new();
         let mut top_level_symbol_to_parts_from_parser: HashMap<Ref, Vec<u32>> = HashMap::new();
-        let mut ts_enums: HashMap<Ref, HashMap<&'a str, TSEnumValue<'a>>> = HashMap::new();
+        let mut ts_enums: HashMap<Ref, HashMap<&'a [u8], TSEnumValue<'a>>> = HashMap::new();
         let mut const_values: HashMap<Ref, ConstValue<'a>> = HashMap::new();
-        let mut mangled_props: HashMap<&'a str, Ref> = HashMap::new();
-        let mut reserved_props: HashMap<&'a str, bool> = HashMap::new();
+        let mut mangled_props: HashMap<&'a [u8], Ref> = HashMap::new();
+        let mut reserved_props: HashMap<&'a [u8], bool> = HashMap::new();
         let mut named_imports: HashMap<Ref, NamedImport<'a>> = HashMap::new();
         let mut named_exports: HashMap<&'a str, NamedExport> = HashMap::new();
         let mut export_star_import_records: Vec<u32> = Vec::new();
@@ -342,7 +342,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                         for _ in 0..m {
                             let kl = self.next_line(3)?;
                             let mut s3 = Scanner::new(kl, self.pos);
-                            let k = s3.read_quoted_str()?;
+                            let k = s3.read_bytes_lit()?;
                             s3.expect_char(':')?;
                             let mut val = TSEnumValue::default();
                             while !s3.is_eol() {
@@ -358,7 +358,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                                     return Err(s3.err(format!("unexpected TSEnumValue token: {w}")));
                                 }
                             }
-                            inner.insert(self.alloc_str(&k), val);
+                            inner.insert(self.alloc_bytes(&k), val);
                         }
                         ts_enums.insert(r, inner);
                     }
@@ -394,11 +394,11 @@ impl<'s, 'a> Loader<'s, 'a> {
                     for _ in 0..n {
                         let l = self.next_line(2)?;
                         let mut s2 = Scanner::new(l, self.pos);
-                        let k = s2.read_quoted_str()?;
+                        let k = s2.read_bytes_lit()?;
                         s2.expect_char(':')?;
                         let r = s2.read_ref()?;
                         s2.expect_eol()?;
-                        mangled_props.insert(self.alloc_str(&k), r);
+                        mangled_props.insert(self.alloc_bytes(&k), r);
                     }
                 }
                 "reserved_props" => {
@@ -407,11 +407,11 @@ impl<'s, 'a> Loader<'s, 'a> {
                     for _ in 0..n {
                         let l = self.next_line(2)?;
                         let mut s2 = Scanner::new(l, self.pos);
-                        let k = s2.read_quoted_str()?;
+                        let k = s2.read_bytes_lit()?;
                         s2.expect_char(':')?;
                         let b = s2.read_bool()?;
                         s2.expect_eol()?;
-                        reserved_props.insert(self.alloc_str(&k), b);
+                        reserved_props.insert(self.alloc_bytes(&k), b);
                     }
                 }
                 "named_imports" => {
@@ -482,8 +482,8 @@ impl<'s, 'a> Loader<'s, 'a> {
                             return Err(s2.err(format!("expected symbol index {i}, got {idx}")));
                         }
                         s2.expect_word("Symbol")?;
-                        let orig = s2.read_quoted_str()?;
-                        let mut sym = Symbol { original_name: self.alloc_str(&orig), ..Default::default() };
+                        let orig = s2.read_bytes_lit()?;
+                        let mut sym = Symbol { original_name: self.alloc_bytes(&orig), ..Default::default() };
                         while !s2.is_eol() {
                             let w = s2.read_word_or_kv_key()?;
                             match w {
@@ -538,7 +538,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                         for _ in 0..m {
                             let ml = self.next_line(3)?;
                             let mut s3 = Scanner::new(ml, self.pos);
-                            let k = s3.read_quoted_str()?;
+                            let k = s3.read_bytes_lit()?;
                             s3.expect_char(':')?;
                             let variant = s3.read_word()?;
                             let data = match variant {
@@ -581,7 +581,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                                     }
                                 }
                             }
-                            map.insert(self.alloc_str(&k), TSNamespaceMember { data, loc, is_enum_value });
+                            map.insert(self.alloc_bytes(&k), TSNamespaceMember { data, loc, is_enum_value });
                         }
                         scopes.ts_namespace_members.push(map);
                     }
@@ -669,13 +669,13 @@ impl<'s, 'a> Loader<'s, 'a> {
                                     for _ in 0..m {
                                         let ml = self.next_line(4)?;
                                         let mut s4 = Scanner::new(ml, self.pos);
-                                        let k = s4.read_quoted_str()?;
+                                        let k = s4.read_bytes_lit()?;
                                         s4.expect_char(':')?;
                                         let lr = s4.read_loc_ref()?;
                                         s4.expect_eol()?;
                                         scope
                                             .members
-                                            .insert(self.alloc_str(&k), ScopeMember { r#ref: lr.r#ref, loc: lr.loc });
+                                            .insert(self.alloc_bytes(&k), ScopeMember { r#ref: lr.r#ref, loc: lr.loc });
                                     }
                                 }
                                 "replaced" => {
@@ -728,11 +728,11 @@ impl<'s, 'a> Loader<'s, 'a> {
                                         for _ in 0..m {
                                             let ml = self.next_line(5)?;
                                             let mut s5 = Scanner::new(ml, self.pos);
-                                            let k = s5.read_quoted_str()?;
+                                            let k = s5.read_bytes_lit()?;
                                             s5.expect_char(':')?;
                                             let r = s5.read_ref()?;
                                             s5.expect_eol()?;
-                                            lazily.insert(self.alloc_str(&k), r);
+                                            lazily.insert(self.alloc_bytes(&k), r);
                                         }
                                     }
                                     scope.ts_namespace = Some(Box::new(TSNamespaceScope {
@@ -1135,11 +1135,11 @@ impl<'s, 'a> Loader<'s, 'a> {
                         for _ in 0..m {
                             let kl = self.next_line(indent + 3)?;
                             let mut s4 = Scanner::new(kl, self.pos);
-                            let k = s4.read_quoted_str()?;
+                            let k = s4.read_bytes_lit()?;
                             s4.expect_char(':')?;
                             let count_estimate = s4.read_u32()?;
                             s4.expect_eol()?;
-                            inner.insert(self.alloc_str(&k), SymbolUse { count_estimate });
+                            inner.insert(self.alloc_bytes(&k), SymbolUse { count_estimate });
                         }
                         part.import_symbol_property_uses.insert(r, inner);
                     }
@@ -2195,13 +2195,13 @@ impl<'s, 'a> Loader<'s, 'a> {
                 E::ETemplate(self.alloc.new_box(node))
             }
             "EInlinedEnum" => {
-                let comment = sc.read_quoted_str()?;
+                let comment = sc.read_bytes_lit()?;
                 sc.expect_eol()?;
                 let vl = self.next_line(indent + 1)?;
                 let mut s2 = Scanner::new(vl, self.pos);
                 s2.expect_word("value:")?;
                 let value = self.parse_expr_from_header(s2.rest(), indent + 1)?;
-                E::EInlinedEnum(self.alloc.new_box(EInlinedEnum { value, comment: self.alloc_str(&comment) }))
+                E::EInlinedEnum(self.alloc.new_box(EInlinedEnum { value, comment: self.alloc_bytes(&comment) }))
             }
             "EAnnotation" => {
                 let mut flags = AnnotationFlags::default();

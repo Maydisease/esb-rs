@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use ast::{Ref, SlotCounts, SymbolMap};
 use js_ast::{ScopeId, ScopeTree, SymbolUse};
 
-pub fn compute_reserved_names(module_scopes: &[(&ScopeTree, ScopeId)], symbols: &SymbolMap) -> HashMap<String, u32> {
+pub fn compute_reserved_names(module_scopes: &[(&ScopeTree, ScopeId)], symbols: &SymbolMap) -> HashMap<Vec<u8>, u32> {
     // All keywords and strict mode reserved words are reserved names
     // Note: The lexer exposes lookup functions instead of iterable maps.
     #[rustfmt::skip]
@@ -21,7 +21,7 @@ pub fn compute_reserved_names(module_scopes: &[(&ScopeTree, ScopeId)], symbols: 
     let mut names = HashMap::with_capacity(WORDS.len());
     for &word in WORDS {
         debug_assert!(js_lexer::keywords(word.as_bytes()).is_some() || js_lexer::strict_mode_reserved_words(word));
-        names.insert(word.to_owned(), 1);
+        names.insert(word.as_bytes().to_vec(), 1);
     }
 
     // All unbound symbols must be reserved names
@@ -35,7 +35,7 @@ fn compute_reserved_names_for_scope(
     tree: &ScopeTree,
     root: ScopeId,
     symbols: &SymbolMap,
-    names: &mut HashMap<String, u32>,
+    names: &mut HashMap<Vec<u8>, u32>,
 ) {
     // Note: Use a work list instead of relying on a growing Go stack for deeply nested scopes.
     let mut pending = Vec::new();
@@ -62,7 +62,9 @@ fn compute_reserved_names_for_scope(
 // Note: Renamers borrow the symbol map and return borrowed names. A caller
 // that needs to share one can use Arc<dyn Renamer + 'a> after assignment.
 pub trait Renamer: Send + Sync {
-    fn name_for_symbol(&self, r: Ref) -> &str;
+    // Note: A name is bytes and not a string because the original name of a symbol can come
+    // from a string literal with a lone surrogate, which Go writes as bytes that aren't UTF-8
+    fn name_for_symbol(&self, r: Ref) -> &[u8];
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -77,7 +79,7 @@ pub fn new_no_op_renamer<'a>(symbols: &'a SymbolMap) -> NoOpRenamer<'a> {
 }
 
 impl Renamer for NoOpRenamer<'_> {
-    fn name_for_symbol(&self, r: Ref) -> &str {
+    fn name_for_symbol(&self, r: Ref) -> &[u8] {
         let r = ast::follow_symbols(self.symbols, r);
         self.symbols.get(r).original_name
     }
@@ -94,7 +96,7 @@ struct SymbolSlot {
 }
 
 pub struct MinifyRenamer<'a> {
-    reserved_names: HashMap<String, u32>,
+    reserved_names: HashMap<Vec<u8>, u32>,
     slots: [Vec<SymbolSlot>; 4],
     top_level_symbol_to_slot: HashMap<Ref, u32>,
     symbols: &'a SymbolMap<'a>,
@@ -103,7 +105,7 @@ pub struct MinifyRenamer<'a> {
 pub fn new_minify_renamer<'a>(
     symbols: &'a SymbolMap,
     first_top_level_slots: SlotCounts,
-    reserved_names: HashMap<String, u32>,
+    reserved_names: HashMap<Vec<u8>, u32>,
 ) -> MinifyRenamer<'a> {
     MinifyRenamer {
         symbols,
@@ -114,7 +116,7 @@ pub fn new_minify_renamer<'a>(
 }
 
 impl Renamer for MinifyRenamer<'_> {
-    fn name_for_symbol(&self, r: Ref) -> &str {
+    fn name_for_symbol(&self, r: Ref) -> &[u8] {
         // Follow links to get to the underlying symbol
         let r = ast::follow_symbols(self.symbols, r);
         let symbol = self.symbols.get(r);
@@ -140,7 +142,7 @@ impl Renamer for MinifyRenamer<'_> {
             // what name we use since it's dead code.
             return symbol.original_name;
         };
-        &self.slots[ns as usize][index as usize].name
+        self.slots[ns as usize][index as usize].name.as_bytes()
     }
 }
 
@@ -272,7 +274,7 @@ impl MinifyRenamer<'_> {
                 // not have to worry about either for private names because they start
                 // with a "#" character.
                 if ns == ast::SlotDefault as usize {
-                    while self.reserved_names.get(&name).copied().unwrap_or_default() != 0 {
+                    while self.reserved_names.get(name.as_bytes()).copied().unwrap_or_default() != 0 {
                         name = next();
                     }
 
@@ -377,7 +379,7 @@ fn assign_nested_scope_slots_helper(
 
 // Note: OnceLock makes both levels of lazy initialization safe even when a
 // link crosses a file boundary. Unused files need no per-symbol storage.
-type SourceNames = OnceLock<Box<[OnceLock<Box<str>>]>>;
+type SourceNames = OnceLock<Box<[OnceLock<Box<[u8]>>]>>;
 
 pub struct NumberRenamer<'a> {
     symbols: &'a SymbolMap<'a>,
@@ -387,7 +389,7 @@ pub struct NumberRenamer<'a> {
 
 // Note: The root takes ownership of the reserved map. As in the linker,
 // top-level naming mutates it and nested scopes then only read it.
-pub fn new_number_renamer<'a>(symbols: &'a SymbolMap, reserved_names: HashMap<String, u32>) -> NumberRenamer<'a> {
+pub fn new_number_renamer<'a>(symbols: &'a SymbolMap, reserved_names: HashMap<Vec<u8>, u32>) -> NumberRenamer<'a> {
     NumberRenamer {
         symbols,
         names: symbols.symbols_for_source.iter().map(|_| OnceLock::new()).collect(),
@@ -396,7 +398,7 @@ pub fn new_number_renamer<'a>(symbols: &'a SymbolMap, reserved_names: HashMap<St
 }
 
 impl Renamer for NumberRenamer<'_> {
-    fn name_for_symbol(&self, r: Ref) -> &str {
+    fn name_for_symbol(&self, r: Ref) -> &[u8] {
         let r = ast::follow_symbols(self.symbols, r);
         if let Some(inner) = self.names[r.source_index as usize].get() {
             if let Some(name) = inner[r.inner_index as usize].get() {
@@ -419,7 +421,7 @@ impl NumberScope {
         symbols: &SymbolMap,
         names: &[SourceNames],
         r: Ref,
-        used_by_parent: &impl Fn(&str) -> bool,
+        used_by_parent: &impl Fn(&[u8]) -> bool,
     ) {
         let r = ast::follow_symbols(symbols, r);
         let source = r.source_index as usize;
@@ -454,14 +456,12 @@ impl NumberScope {
         row[inner].get_or_init(|| {
             // Make sure names of symbols used in JSX elements start with a capital letter
             let mut original_name = symbol.original_name.to_owned();
-            if symbol.flags.has(ast::MUST_START_WITH_CAPITAL_LETTER_FOR_JSX)
-                && original_name.as_bytes()[0].is_ascii_lowercase()
-            {
+            if symbol.flags.has(ast::MUST_START_WITH_CAPITAL_LETTER_FOR_JSX) && original_name[0].is_ascii_lowercase() {
                 original_name[..1].make_ascii_uppercase();
             }
 
             // Compute a new name
-            self.find_unused_name(original_name, ns, used_by_parent).into_boxed_str()
+            self.find_unused_name(original_name, ns, used_by_parent).into_boxed_slice()
         });
     }
 }
@@ -475,7 +475,7 @@ impl NumberRenamer<'_> {
         sorted: &mut Vec<u32>,
     ) -> NumberScope {
         let mut s = NumberScope::default();
-        let used_by_parent = |name: &str| {
+        let used_by_parent = |name: &[u8]| {
             parents.iter().rev().any(|p| p.name_counts.contains_key(name)) || self.root.name_counts.contains_key(name)
         };
         if !scope.members.is_empty() {
@@ -578,7 +578,7 @@ struct NumberScope {
     // incrementing a number at the end until the name is unused. We save the
     // count here so that subsequent collisions can start counting from where the
     // previous collision ended instead of having to start counting from 1.
-    name_counts: HashMap<String, u32>,
+    name_counts: HashMap<Vec<u8>, u32>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -589,7 +589,7 @@ enum NameUse {
 }
 
 impl NumberScope {
-    fn find_name_use(&self, name: &str, used_by_parent: &impl Fn(&str) -> bool) -> NameUse {
+    fn find_name_use(&self, name: &[u8], used_by_parent: &impl Fn(&[u8]) -> bool) -> NameUse {
         if self.name_counts.contains_key(name) {
             NameUse::UsedInSameScope
         } else if used_by_parent(name) {
@@ -601,18 +601,18 @@ impl NumberScope {
 
     fn find_unused_name(
         &mut self,
-        mut name: String,
+        mut name: Vec<u8>,
         ns: ast::SlotNamespace,
-        used_by_parent: &impl Fn(&str) -> bool,
-    ) -> String {
+        used_by_parent: &impl Fn(&[u8]) -> bool,
+    ) -> Vec<u8> {
         // We may not have a valid identifier if this is an internally-constructed name
         if ns == ast::SlotPrivateName {
-            let id = &name.as_bytes()[1..];
+            let id = &name[1..];
             if !js_ast::is_identifier(id) {
-                name = js_ast::force_valid_identifier("#", id);
+                name = js_ast::force_valid_identifier("#", id).into_bytes();
             }
         } else if !js_ast::is_identifier(&name) {
-            name = js_ast::force_valid_identifier("", &name);
+            name = js_ast::force_valid_identifier("", &name).into_bytes();
         }
 
         let usage = self.find_name_use(&name, used_by_parent);
@@ -634,7 +634,8 @@ impl NumberScope {
             // Keep incrementing the number until the name is unused
             loop {
                 tries = tries.wrapping_add(1);
-                name = format!("{prefix}{}", tries as isize);
+                name = prefix.clone();
+                name.extend_from_slice((tries as isize).to_string().as_bytes());
 
                 // Make sure this new name is unused
                 if self.find_name_use(&name, used_by_parent) == NameUse::Unused {
@@ -660,19 +661,20 @@ impl NumberScope {
 
 #[derive(Default)]
 pub struct ExportRenamer {
-    used: HashMap<String, u32>,
+    used: HashMap<Vec<u8>, u32>,
     count: usize,
 }
 
 impl ExportRenamer {
-    pub fn next_renamed_name(&mut self, name: &str) -> String {
+    pub fn next_renamed_name(&mut self, name: &[u8]) -> Vec<u8> {
         let mut tries = 1;
         let mut result;
         if let Some(&count) = self.used.get(name) {
             tries = count;
             loop {
                 tries = tries.wrapping_add(1);
-                result = format!("{name}{}", tries as isize);
+                result = name.to_vec();
+                result.extend_from_slice((tries as isize).to_string().as_bytes());
                 if !self.used.contains_key(&result) {
                     break;
                 }

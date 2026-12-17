@@ -36,7 +36,7 @@ pub struct Options<'a> {
     pub line_offset_tables: &'a [sourcemap::LineOffsetTable],
 
     // Local symbol renaming results go here
-    pub local_names: Option<&'a HashMap<ast::Ref, String>>,
+    pub local_names: Option<&'a HashMap<ast::Ref, Vec<u8>>>,
 
     pub line_limit: isize,
     pub input_source_index: u32,
@@ -993,12 +993,12 @@ impl Printer<'_, '_> {
         let reference = ast::follow_symbols(self.symbols, reference);
         let original_name = self.symbols.get(reference).original_name;
         let name =
-            self.options.local_names.and_then(|names| names.get(&reference)).map_or(original_name, String::as_str);
+            self.options.local_names.and_then(|names| names.get(&reference)).map_or(original_name, Vec::as_slice);
         if self.options.add_source_mappings {
-            let original_name = if original_name == name { "" } else { original_name };
+            let original_name = if original_name == name { b"" } else { original_name };
             self.builder.add_source_mapping(loc, original_name, &self.css);
         }
-        self.print_ident(name.as_bytes(), mode, whitespace);
+        self.print_ident(name, mode, whitespace);
     }
 }
 

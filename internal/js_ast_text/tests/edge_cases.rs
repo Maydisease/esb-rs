@@ -178,7 +178,7 @@ fn integer_ref_index_and_flag_boundaries() {
     ast.wrapper_ref = INVALID_REF;
     ast.nested_scope_slot_counts = SlotCounts([0, 1, u32::MAX - 1, u32::MAX]);
     ast.symbols.push(Symbol {
-        original_name: alloc.str("s"),
+        original_name: alloc.slice(b"s"),
         kind: SymbolKind::SymbolOther,
         link: ast::AtomicRef::new(Ref { source_index: u32::MAX - 1, inner_index: u32::MAX }),
         use_count_estimate: u32::MAX,

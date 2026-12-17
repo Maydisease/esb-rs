@@ -473,20 +473,21 @@ fn format_extras(e: &ParseOptionsExtras) -> String {
     parts.join(";")
 }
 
-fn format_mangle_cache(res: Option<(api::MangleCache, Vec<String>)>) -> String {
+fn format_mangle_cache(res: Option<(api::MangleCache, Vec<Vec<u8>>)>) -> String {
     let Some((mc, order)) = res else {
         return "nil".to_string();
     };
-    let mut keys: Vec<&String> = mc.keys().collect();
+    let mut keys: Vec<&Vec<u8>> = mc.keys().collect();
     keys.sort();
     let entries: Vec<String> = keys
         .iter()
         .map(|k| match &mc[*k] {
-            Some(v) => format!("{}={}", strconv::quote_str(k), strconv::quote_str(v)),
-            None => format!("{}=false", strconv::quote_str(k)),
+            Some(v) => format!("{}={}", strconv::quote(k), strconv::quote(v)),
+            None => format!("{}=false", strconv::quote(k)),
         })
         .collect();
-    format!("{{{}}}|{}", entries.join(","), format_string_slice(&order))
+    let order: Vec<String> = order.iter().map(|v| strconv::quote(v)).collect();
+    format!("{{{}}}|[{}]", entries.join(","), order.join(","))
 }
 
 struct ErrorMockFS {
@@ -659,12 +660,20 @@ fn golden_internal_cli() {
                 if !f[1].is_empty() {
                     for entry in f[1].split(',') {
                         let parts: Vec<&str> = entry.split(':').collect();
-                        let k = unhex_str(parts[0]);
-                        let v = if parts[1] == "f" { None } else { Some(unhex_str(parts[2])) };
+                        let k = unhex(parts[0]);
+                        let v = if parts[1] == "f" { None } else { Some(unhex(parts[2])) };
                         mc.insert(k, v);
                     }
                 }
-                let orig_order = decode_args(f[2]);
+                // The names aren't necessarily UTF-8
+                let orig_order: Vec<Vec<u8>> = match f[2].split_once(':') {
+                    Some((count, rest)) => {
+                        let order: Vec<Vec<u8>> = rest.split(',').map(unhex).collect();
+                        assert_eq!(order.len(), count.parse::<usize>().unwrap());
+                        order
+                    }
+                    None => Vec::new(),
+                };
                 let ascii_only = f[3] == "1";
                 let got = print_mangle_cache(&mc, &orig_order, ascii_only);
                 assert_eq!(got, unhex(f[4]), "{ctx}: print_mangle_cache mismatch");

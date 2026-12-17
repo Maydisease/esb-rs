@@ -1,8 +1,8 @@
 use super::*;
 use std::fmt::Write;
 
-fn hex(b: &mut String, text: &str) {
-    for x in text.bytes() {
+fn hex(b: &mut String, text: &[u8]) {
+    for &x in text {
         write!(b, "{x:02x}").unwrap();
     }
 }
@@ -92,12 +92,13 @@ fn literals_golden() {
 }
 
 #[test]
-fn mangled_surrogate_uses_replacement_character() {
+fn mangled_surrogate_keeps_its_bytes() {
     let source = test_util::source_for_test(r"/* @__KEY__ */ '\ud800_'");
     let log = logger::new_defer_log(logger::DeferLogAll, None);
     let mut result = String::new();
     literal_stream(log, &source, 1, &mut result).unwrap();
-    assert!(result.contains(".efbfbd5f="), "{result}");
+    // The name is what Go's "helpers.UTF16ToString" gives: three bytes that aren't UTF-8
+    assert!(result.contains(".eda0805f="), "{result}");
 }
 
 #[test]
@@ -120,12 +121,12 @@ fn mangling_disabled_and_use_count_overflow() {
     let log = logger::new_defer_log(logger::DeferLogAll, None);
     let lexer = js_lexer::new_lexer(log.clone(), &source, cfg.ts).unwrap();
     let mut p = new_parser(arena.alloc(), log, &source, lexer, options_from_config(&cfg));
-    assert!(!p.is_mangled_prop("x"));
+    assert!(!p.is_mangled_prop(b"x"));
     assert!(p.reserved_props.is_empty());
-    let r = p.symbol_for_mangled_prop("x");
+    let r = p.symbol_for_mangled_prop(b"x");
     p.symbols[r.inner_index as usize].use_count_estimate = u32::MAX - 1;
     for expected in [u32::MAX, 0, 1] {
-        assert_eq!(r, p.symbol_for_mangled_prop("x"));
+        assert_eq!(r, p.symbol_for_mangled_prop(b"x"));
         assert_eq!(p.symbols[r.inner_index as usize].use_count_estimate, expected);
     }
 }

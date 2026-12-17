@@ -179,7 +179,7 @@ fn scopes() {
     let second = namespace(&mut tree, 2);
     let id = tree[first].ts_namespace.as_ref().unwrap().exported_members;
     tree[id].insert(
-        "y",
+        b"y",
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberProperty(TSNamespaceMemberProperty),
             loc: Loc { start: 3 },
@@ -187,7 +187,7 @@ fn scopes() {
         },
     );
     let id = tree[second].ts_namespace.as_ref().unwrap().exported_members;
-    assert_eq!(tree[id]["y"].loc, Loc { start: 3 });
+    assert_eq!(tree[id][&b"y"[..]].loc, Loc { start: 3 });
 
     assert!(ExportsCommonJS.is_dynamic() && ExportsESMWithDynamicFallback.is_dynamic());
     assert!(!ExportsNone.is_dynamic() && !ExportsESM.is_dynamic());

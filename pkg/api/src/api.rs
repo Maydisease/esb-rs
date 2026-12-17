@@ -21,10 +21,14 @@ pub type Error = Arc<dyn std::error::Error + Send + Sync>;
 
 // Note: Go represents MangleCache as "map[string]interface{}" where valid values
 // are string (mapped name) or false (do not mangle), and a nil map disables the
-// cache. Here a validated cache is HashMap<String, Option<String>> (matching
+// cache. Here a validated cache is HashMap<Vec<u8>, Option<Vec<u8>>> (matching
 // config::MangleCache, with None representing false) and options/results wrap
 // it in Option<MangleCache> so None represents Go's nil map.
-pub type MangleCache = HashMap<String, Option<String>>;
+//
+// The names are bytes and not strings because they can come from string
+// literals with lone surrogates, which Go keeps as bytes that aren't UTF-8.
+// For a name that is text, use "name.as_bytes().to_vec()" or "name.into_bytes()".
+pub type MangleCache = HashMap<Vec<u8>, Option<Vec<u8>>>;
 
 // Note: Go callbacks are invoked from worker, watcher, and HTTP server
 // goroutines, so they are represented as Arc<dyn Fn(...) + Send + Sync>

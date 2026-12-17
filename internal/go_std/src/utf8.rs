@@ -152,6 +152,17 @@ impl Iterator for Runes<'_> {
     }
 }
 
+/// The text that Go code sees when it reads bytes rune by rune (a "for range"
+/// loop, a regular expression): every byte that isn't part of a valid encoding
+/// is U+FFFD on its own. This is not what "String::from_utf8_lossy" does, which
+/// replaces a truncated sequence of several bytes with a single U+FFFD.
+pub fn to_string_like_go(s: &[u8]) -> std::borrow::Cow<'_, str> {
+    match std::str::from_utf8(s) {
+        Ok(text) => std::borrow::Cow::Borrowed(text),
+        Err(_) => std::borrow::Cow::Owned(runes(s).map(|(_, c)| c).collect()),
+    }
+}
+
 /// Go's "utf8.RuneCountInString".
 pub fn rune_count(s: &[u8]) -> usize {
     runes(s).count()
@@ -170,6 +181,19 @@ mod tests {
             assert_eq!(decode_rune(encoded), (c, encoded.len()), "U+{cp:04X}");
             assert_eq!(decode_last_rune(encoded), (c, encoded.len()), "U+{cp:04X}");
         }
+    }
+
+    #[test]
+    fn to_string_like_go_replaces_every_bad_byte() {
+        assert_eq!(to_string_like_go(b"abc"), "abc");
+        assert!(matches!(to_string_like_go("h\u{e9}".as_bytes()), std::borrow::Cow::Borrowed(_)));
+
+        // A lone surrogate the way Go writes it: three bytes, none of which is valid
+        assert_eq!(to_string_like_go(b"a\xED\xA0\x80b"), "a\u{FFFD}\u{FFFD}\u{FFFD}b");
+
+        // A truncated sequence: two bytes, where "from_utf8_lossy" gives one replacement
+        assert_eq!(to_string_like_go(b"\xE2\x82"), "\u{FFFD}\u{FFFD}");
+        assert_eq!(String::from_utf8_lossy(b"\xE2\x82"), "\u{FFFD}");
     }
 
     #[test]

@@ -174,10 +174,10 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn add_source_mapping_for_name(&mut self, loc: Loc, name: &str, r: Ref) {
+    fn add_source_mapping_for_name(&mut self, loc: Loc, name: &[u8], r: Ref) {
         if self.options.add_source_mappings {
             let original_name = self.symbols.get(follow_symbols(self.symbols, r)).original_name;
-            self.builder.add_source_mapping(loc, if original_name != name { original_name } else { "" }, &self.js);
+            self.builder.add_source_mapping(loc, if original_name != name { original_name } else { b"" }, &self.js);
         }
     }
 
@@ -199,10 +199,10 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn mangled_prop_name(&self, r: Ref) -> &'a str {
+    fn mangled_prop_name(&self, r: Ref) -> &'a [u8] {
         let r = follow_symbols(self.symbols, r);
         if let Some(name) = self.mangled_props.get(&r) {
-            return name;
+            return name.as_bytes();
         }
         self.renamer.name_for_symbol(r)
     }
@@ -211,19 +211,19 @@ impl<'a> Printer<'a> {
         if let E::EImportIdentifier(id) = &target.data {
             let r = follow_symbols(self.symbols, id.r#ref);
             if self.symbols.get(r).kind == ast::SymbolTSEnum {
-                return self.options.ts_enums.get(&r)?.get(name).copied();
+                return self.options.ts_enums.get(&r)?.get(name.as_bytes()).copied();
             }
         }
         None
     }
 
-    fn try_to_get_imported_enum_value_utf16(&self, target: &Expr, name: &[u16]) -> Option<(TSEnumValue<'a>, &'a str)> {
+    fn try_to_get_imported_enum_value_utf16(&self, target: &Expr, name: &[u16]) -> Option<(TSEnumValue<'a>, &'a [u8])> {
         if let E::EImportIdentifier(id) = &target.data {
             let r = follow_symbols(self.symbols, id.r#ref);
             if self.symbols.get(r).kind == ast::SymbolTSEnum {
                 let values = self.options.ts_enums.get(&r)?;
-                let name = helpers::utf16_to_string_with_validation(name).ok()?;
-                let (&name, &value) = values.get_key_value(name.as_str())?;
+                let name = helpers::utf16_to_string(name);
+                let (&name, &value) = values.get_key_value(name.as_slice())?;
                 return Some((value, name));
             }
         }
@@ -322,7 +322,7 @@ impl<'a> Printer<'a> {
 pub struct Options<'a> {
     pub require_or_import_meta_for_source: Option<&'a dyn std::ops::Fn(u32) -> RequireOrImportMeta>,
     // Cross-module inlining of TypeScript enums is actually done during printing
-    pub ts_enums: HashMap<Ref, HashMap<&'a str, TSEnumValue<'a>>>,
+    pub ts_enums: HashMap<Ref, HashMap<&'a [u8], TSEnumValue<'a>>>,
     // Cross-module inlining of detected inlinable constants is also done during printing
     pub const_values: HashMap<Ref, ConstValue<'a>>,
     // Property mangling results go here

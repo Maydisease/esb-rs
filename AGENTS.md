@@ -76,7 +76,8 @@ config points at the full git index, which hangs.
   unfinished piece with `TODO:`.
 - Strings: a Go `string` is arbitrary bytes. Use `&[u8]` / `Vec<u8>` / `go_std::SharedBytes` for
   anything that comes from source file contents (it may be invalid UTF-8, and offsets are byte offsets
-  that can fall inside a character), and `String` / `&str` for message text, paths, and names. Iterate
+  that can fall inside a character), and `String` / `&str` for message text and paths. Names of
+  symbols, properties and enum members are bytes too (see "Decisions" below). Iterate
   with `go_std::utf8::runes`, never `str::chars`, when porting a Go `for range` over such data.
 - Go operator precedence differs from Rust: in Go `<<` and `&` bind tighter than `+` and `|`. Fully
   parenthesize when porting bit arithmetic.
@@ -136,7 +137,7 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-1. Step 1 of the bytes decision, then the rest of the parse pass of `js_parser` from `parseProperty`
+1. The rest of the parse pass of `js_parser` from `parseProperty`
    (`js_parser.go:2166`) and `ts_parser.go`. An agent got through one of six milestones in one
    session, so give the rest out one milestone at a time (`tools/agents/js_parser_parse.md`).
 2. The visit pass (`js_parser.go:8657` on) and the lowering files. With both passes there, compare
@@ -150,7 +151,8 @@ In this order (the first two are the decisions below, and come before code that 
 ## Decisions that are made but not implemented yet
 
 The user left both to the lead, to be decided for accuracy and performance. Do them in this order,
-each before the code that depends on it is written. Neither has been started.
+each before the code that depends on it is written. Step 1 of the first one is done; the rest
+hasn't been started.
 
 ### Strings that can hold lone surrogates or invalid UTF-8 become bytes
 
@@ -161,18 +163,25 @@ so today they turn into U+FFFD and the output differs from Go. Bytes are exact a
 run time (no validation). An encoding inside valid UTF-8 was considered and rejected: it changes
 lengths and sort order, which the minifier and the linker depend on.
 
-1. Before the visit pass of `js_parser` is ported, change to `&'a [u8]` (keys of maps included):
-   `ast::Symbol.original_name` (mangled properties and generated storage names of class fields get
-   there; names from identifiers are always UTF-8), `js_ast::TSNamespaceMembers` keys,
-   `AST.ts_enums` inner keys, `AST.mangled_props` and `reserved_props` keys,
-   `Part.import_symbol_property_uses` inner keys, `EInlinedEnum.comment`, and the keys and values
-   of the mangle cache (`api::MangleCache`, `config::MangleCache`: they come from JSON strings). Then fix every place
-   marked `// Note: lone surrogates are lost here` (the parse pass marks them), `renamer`,
-   `js_printer`, `js_ast_text` (its Go side skips such cases today: stop skipping them), and add
-   oracle cases with lone surrogates for each field. `Scope.members` keys, `EDot.name` and the
-   import and export aliases stay `&str`: Go only puts identifiers there, or reports an error first.
+1. **Done.** These are `&'a [u8]` (keys of maps included): `ast::Symbol.original_name`, the keys of
+   `js_ast::Scope.members`, `TSNamespaceMembers`, `lazily_generated_propery_accesses`,
+   `AST.ts_enums` (inner), `AST.mangled_props`, `AST.reserved_props` and
+   `Part.import_symbol_property_uses` (inner), and `EInlinedEnum.comment`. What follows from them is
+   bytes too: `renamer::Renamer::name_for_symbol` and everything else in `renamer`, the names in the
+   parser (`new_symbol`, `declare_symbol`, `load_name_from_ref`), `js_printer::Options.ts_enums`,
+   `css_printer::Options.local_names`, and the mangle cache (`api::MangleCache`,
+   `config::MangleCache`: `HashMap<Vec<u8>, Option<Vec<u8>>>`). `js_ast_text` writes these fields as
+   `b"..."`. Cases with lone surrogates are compared with Go for mangled properties (parser), enum
+   members (dump, printer) and the mangle cache (parse and print). `EDot.name`, `ClauseItem`,
+   `NamedImport.alias` and the keys of `named_exports` stay `&str`: Go only puts identifiers there,
+   or reports an error first. **The rule for new code: a name is bytes.** Pass an identifier with
+   `.as_bytes()`, a literal as `b"name"`; only convert to text for a message
+   (`go_std::strconv::quote` takes bytes) or to match a regular expression
+   (`go_std::utf8::to_string_like_go`, which sees a bad byte the way Go's `regexp` does).
 2. Before `resolver` is ported, change `logger::Path.text` (import paths: `import "\uD800"`, and
-   `url()` in CSS with invalid bytes) and with it the paths in `fs` to bytes. This also removes the
+   `url()` in CSS with invalid bytes) and with it the paths in `fs` to bytes. Also the names that
+   the CSS parser reads (they go through a lossy conversion in `css_parser.rs` today) and the keys
+   of `css_ast::AST.local_scope` and `global_scope`. This also removes the
    known difference that a file whose name isn't UTF-8 can be listed but not opened on Unix.
 
 ### Regular expressions: the `regex` crate behind a port of Go's syntax

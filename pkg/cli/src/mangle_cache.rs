@@ -13,22 +13,12 @@ use js_ast::E;
 
 use crate::seam;
 
-// Note: api::MangleCache and config::MangleCache store keys and values as UTF-8
-// Strings (Go strings can hold WTF-8 from lone UTF-16 surrogates). Valid UTF-8
-// is moved without copying; lone surrogates fall back to U+FFFD replacement.
-fn wtf8_bytes_to_string(bytes: Vec<u8>) -> String {
-    match String::from_utf8(bytes) {
-        Ok(s) => s,
-        Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
-    }
-}
-
 #[allow(dead_code)] // TODO: Called by runImpl once ported
 pub(crate) fn parse_mangle_cache(
     os_args: &[String],
     fs: &dyn fs::FS,
     abs_path: &str,
-) -> Option<(api::MangleCache, Vec<String>)> {
+) -> Option<(api::MangleCache, Vec<Vec<u8>>)> {
     // Log problems with the mangle cache to stderr
     let log = logger::new_stderr_log(logger::output_options_for_args(os_args));
     let result = parse_mangle_cache_with_log(log.clone(), fs, abs_path);
@@ -40,7 +30,7 @@ pub(crate) fn parse_mangle_cache_with_log(
     log: logger::Log,
     fs: &dyn fs::FS,
     abs_path: &str,
-) -> Option<(api::MangleCache, Vec<String>)> {
+) -> Option<(api::MangleCache, Vec<Vec<u8>>)> {
     // Try to read the existing file
     let mut pretty_path = abs_path.to_string();
     if let Some(rel) = fs.rel(fs.cwd(), abs_path) {
@@ -113,17 +103,17 @@ pub(crate) fn parse_mangle_cache_with_log(
                             strconv::quote(&key_bytes),
                         ),
                     );
-                    order.push(wtf8_bytes_to_string(key_bytes));
+                    order.push(key_bytes);
                 } else {
-                    let key = wtf8_bytes_to_string(key_bytes);
+                    let key = key_bytes;
                     order.push(key.clone());
                     mangle_cache.insert(key, None);
                 }
             }
 
             E::EString(v) => {
-                let key = wtf8_bytes_to_string(key_bytes);
-                let val = wtf8_bytes_to_string(helpers::utf16_to_string(v.value));
+                let key = key_bytes;
+                let val = helpers::utf16_to_string(v.value);
                 order.push(key.clone());
                 mangle_cache.insert(key, Some(val));
             }
@@ -137,7 +127,7 @@ pub(crate) fn parse_mangle_cache_with_log(
                         strconv::quote(&key_bytes),
                     ),
                 );
-                order.push(wtf8_bytes_to_string(key_bytes));
+                order.push(key_bytes);
             }
         }
     }
@@ -151,14 +141,14 @@ pub(crate) fn parse_mangle_cache_with_log(
 #[allow(dead_code)] // TODO: Called by runImpl once ported
 pub(crate) fn print_mangle_cache(
     mangle_cache: &api::MangleCache,
-    original_order: &[String],
+    original_order: &[Vec<u8>],
     ascii_only: bool,
 ) -> Vec<u8> {
     let mut j = helpers::Joiner::default();
     j.add_string("{");
 
     // Determine the order to print the keys in
-    let order: Cow<'_, [String]> = if mangle_cache.len() > original_order.len() {
+    let order: Cow<'_, [Vec<u8>]> = if mangle_cache.len() > original_order.len() {
         let mut order = Vec::with_capacity(mangle_cache.len());
         if original_order.is_sorted() {
             // If they came sorted, keep them sorted
@@ -170,11 +160,11 @@ pub(crate) fn print_mangle_cache(
             // Otherwise add all new keys to the end, and only sort the new keys
             let mut original_keys = HashSet::with_capacity(original_order.len());
             for key in original_order {
-                original_keys.insert(key.as_str());
+                original_keys.insert(key.as_slice());
             }
             order.extend_from_slice(original_order);
             for key in mangle_cache.keys() {
-                if !original_keys.contains(key.as_str()) {
+                if !original_keys.contains(key.as_slice()) {
                     order.push(key.clone());
                 }
             }
@@ -193,13 +183,13 @@ pub(crate) fn print_mangle_cache(
         } else {
             j.add_string("\n  ");
         }
-        j.add_bytes(helpers::quote_for_json(key.as_bytes(), ascii_only));
+        j.add_bytes(helpers::quote_for_json(key, ascii_only));
 
         // Print the value
         match mangle_cache.get(key) {
             Some(Some(value)) => {
                 j.add_string(": ");
-                j.add_bytes(helpers::quote_for_json(value.as_bytes(), ascii_only));
+                j.add_bytes(helpers::quote_for_json(value, ascii_only));
             }
             Some(None) => {
                 j.add_string(": false");

@@ -563,7 +563,7 @@ pub struct Symbol<'a> {
     /// This is the name that came from the parser. Printed names may be renamed
     /// during minification or to avoid name collisions. Do not use the original
     /// name during printing.
-    pub original_name: &'a str,
+    pub original_name: &'a [u8],
 
     /// Used by the parser for single pass parsing. Symbols that have been merged
     /// form a linked-list where the last link is the symbol to use. This link is
@@ -628,7 +628,7 @@ impl Default for Symbol<'_> {
     fn default() -> Self {
         Symbol {
             namespace_alias: None,
-            original_name: "",
+            original_name: b"",
             link: AtomicRef::new(Ref { source_index: 0, inner_index: 0 }),
             use_count_estimate: 0,
             chunk_index: Index32::default(),
@@ -660,7 +660,7 @@ impl std::fmt::Debug for Symbol<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Symbol")
             .field("namespace_alias", &self.namespace_alias)
-            .field("original_name", &self.original_name)
+            .field("original_name", &String::from_utf8_lossy(self.original_name))
             .field("link", &self.link.load())
             .field("use_count_estimate", &self.use_count_estimate)
             .field("chunk_index", &self.chunk_index)

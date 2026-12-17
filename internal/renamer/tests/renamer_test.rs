@@ -7,7 +7,7 @@ use js_ast::{Scope, ScopeId, ScopeTree, SymbolUse};
 
 fn symbol(name: &str) -> Symbol<'_> {
     Symbol {
-        original_name: name,
+        original_name: name.as_bytes(),
         kind: ast::SymbolOther,
         link: ast::AtomicRef::new(ast::INVALID_REF),
         ..Default::default()
@@ -56,9 +56,9 @@ fn parallel_symbol_counts() {
     min.accumulate_symbol_count(&mut top, r(1), 7999, &[9]);
     min.allocate_top_level_symbol_slots(&top);
     min.assign_names_by_frequency(&ast::default_name_minifier_js());
-    assert_eq!(min.name_for_symbol(r(4)), "a");
-    assert_eq!(min.name_for_symbol(r(3)), "A");
-    assert_eq!(min.name_for_symbol(r(1)), "B");
+    assert_eq!(min.name_for_symbol(r(4)), "a".as_bytes());
+    assert_eq!(min.name_for_symbol(r(3)), "A".as_bytes());
+    assert_eq!(min.name_for_symbol(r(1)), "B".as_bytes());
 }
 
 #[test]
@@ -85,9 +85,9 @@ fn nested_names_in_many_files() {
     num.assign_names_by_scope(&jobs);
     for source_index in 0..64 {
         let name = |inner_index| num.name_for_symbol(Ref { source_index, inner_index });
-        assert_eq!(name(0), if source_index == 0 { "x" } else { "x2" });
-        assert_eq!(name(1), if source_index == 0 { "x2" } else { "x3" });
-        assert_eq!(name(2), "x");
+        assert_eq!(name(0), if source_index == 0 { &b"x"[..] } else { b"x2" });
+        assert_eq!(name(1), if source_index == 0 { &b"x2"[..] } else { b"x3" });
+        assert_eq!(name(2), b"x");
     }
 }
 
@@ -108,32 +108,32 @@ fn ten_thousand_nested_scopes() {
     let mut symbols = ast::new_symbol_map(1);
     symbols.symbols_for_source[0] = vec![Symbol { flags: ast::MUST_NOT_BE_RENAMED, ..symbol("a") }, symbol("a")];
     let reserved = compute_reserved_names(&[(&tree, root)], &symbols);
-    assert_eq!(reserved.get("a"), Some(&1));
+    assert_eq!(reserved.get(&b"a"[..]), Some(&1));
     let slots = assign_nested_scope_slots(&tree, root, &mut symbols.symbols_for_source[0]);
     assert_eq!(slots, SlotCounts([1, 0, 0, 0]));
     let mut num = new_number_renamer(&symbols, reserved);
     num.assign_names_by_scope(&HashMap::from([(0, (&tree, tree[root].children.as_slice()))]));
-    assert_eq!(num.name_for_symbol(local), "a2");
+    assert_eq!(num.name_for_symbol(local), "a2".as_bytes());
 }
 
 #[test]
 fn zero_and_wrapping_reserved_counts() {
     let mut symbols = ast::new_symbol_map(1);
     symbols.symbols_for_source[0] = vec![symbol("a"), symbol("b")];
-    let reserved = HashMap::from([("a".to_owned(), 0), ("b".to_owned(), u32::MAX)]);
+    let reserved = HashMap::from([(b"a".to_vec(), 0), (b"b".to_vec(), u32::MAX)]);
     let a = Ref::default();
     let b = Ref { inner_index: 1, ..a };
     let mut num = new_number_renamer(&symbols, reserved.clone());
     num.add_top_level_symbol(a);
     num.add_top_level_symbol(b);
-    assert_eq!(num.name_for_symbol(a), "a1");
-    assert_eq!(num.name_for_symbol(b), "b0");
+    assert_eq!(num.name_for_symbol(a), "a1".as_bytes());
+    assert_eq!(num.name_for_symbol(b), "b0".as_bytes());
     let mut min = new_minify_renamer(&symbols, SlotCounts::default(), reserved);
     let mut top = Vec::new();
     min.accumulate_symbol_count(&mut top, a, 1, &[u32::MAX]);
     min.accumulate_symbol_count(&mut top, b, 1, &[u32::MAX]);
     min.allocate_top_level_symbol_slots(&top);
     min.assign_names_by_frequency(&ast::default_name_minifier_js());
-    assert_eq!(min.name_for_symbol(a), "a");
-    assert_eq!(min.name_for_symbol(b), "c");
+    assert_eq!(min.name_for_symbol(a), "a".as_bytes());
+    assert_eq!(min.name_for_symbol(b), "c".as_bytes());
 }

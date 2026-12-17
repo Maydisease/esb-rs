@@ -107,6 +107,10 @@ func oracleLiterals(out *bufio.Writer) {
 			"'x_'", "/* @__KEY__ */'x_'", "/* #__KEY__ */`x_`", "/* @__KEY__ */ 'keep_'", "/* @__KEY__ */'keep'", "/* @__KEY__ */''",
 			"/* @__KEY__ */'__proto__'", "/* @__KEY__ */'constructor'", "/* @__KEY__ */'prototype'", "/* @__KEY__ */'prototype_'",
 			"/* @__KEY__ */'x_' /* @__KEY__ */ 'π_' /* @__KEY__ */'x_'", "/* @__KEY__ */'\\u0078_'", "/* @__KEY__ */'\\12_'", "/* @__KEY__ */'a_' /*", "/* @__KEY__ */'\\u{}'",
+
+			// Names with lone surrogates, which Go keeps as bytes that aren't UTF-8
+			"/* @__KEY__ */'\\ud800_'", "/* @__KEY__ */'\\udfff_'", "/* @__KEY__ */'_\\ud800\\ud800_'", "/* @__KEY__ */'\\ud83d_' /* @__KEY__ */'\\ude00_'",
+			"/* @__KEY__ */'\\ud800' /* @__KEY__ */'\\ud800'", "/* @__KEY__ */'a\\udc00b_' /* @__KEY__ */'a\\ufffdb_'",
 		} {
 			emit(flags, text)
 		}

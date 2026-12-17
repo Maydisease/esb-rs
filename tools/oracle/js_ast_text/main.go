@@ -133,6 +133,11 @@ var extraCorpus = []corpusCase{
 	{"default", "let [a, , [b = 1], ...c] = arr; let { x, [k]: y = 2, 'q': z, ...r } = obj;"},
 	{"default", "const o = { a, [k]: 1, ...s, get g() {}, set g(v) {}, async *m() {} };"},
 	{"default", "a?.b?.c?.[0]?.(1, 2); (a?.b).c; eval('1');"},
+
+	// Names with lone surrogates, which Go keeps as bytes that aren't UTF-8
+	{"ts", "enum E { '\\uD800' = 1, '\\uD800_' = 'x', A = E['\\uD800'] } console.log(E['\\uD800'], E['\\uD800_'], E.A)"},
+	{"ts", "export enum F { '\\uDFFF' = 2, 'a\\uD83D' = '\\uDE00' } namespace N { export enum G { '\\uD83D' = 3 } } console.log(F['\\uDFFF'], N.G['\\uD83D'])"},
+	{"ts,minify_syntax", "const enum H { '\\uD800' = 1, '\\uD801' = 2 } console.log(H['\\uD800'] + H['\\uD801'])"},
 }
 
 func main() {

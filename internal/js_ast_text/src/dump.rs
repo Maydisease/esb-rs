@@ -62,7 +62,7 @@ impl Dumper {
         self.ns_members.push(id);
 
         let m = &tree[id];
-        let mut keys: Vec<&str> = m.keys().copied().collect();
+        let mut keys: Vec<&[u8]> = m.keys().copied().collect();
         keys.sort_unstable();
         for k in keys {
             if let TSNamespaceMemberData::TSNamespaceMemberNamespace(ns) = m[k].data {
@@ -418,7 +418,7 @@ impl Dumper {
             let _ = writeln!(self.out, "ts_enums [{}]", refs.len());
             for r in refs {
                 let inner = &ast.ts_enums[&r];
-                let mut keys: Vec<&str> = inner.keys().copied().collect();
+                let mut keys: Vec<&[u8]> = inner.keys().copied().collect();
                 keys.sort_unstable();
                 self.indent(2);
                 self.write_ref(r);
@@ -426,7 +426,7 @@ impl Dumper {
                 for k in keys {
                     let val = inner[k];
                     self.indent(3);
-                    self.write_str(k);
+                    self.write_bytes(k);
                     self.out.push(':');
                     let mut wrote_any = false;
                     if let Some(s) = val.string {
@@ -468,26 +468,26 @@ impl Dumper {
             }
         }
         if !ast.mangled_props.is_empty() {
-            let mut keys: Vec<&str> = ast.mangled_props.keys().copied().collect();
+            let mut keys: Vec<&[u8]> = ast.mangled_props.keys().copied().collect();
             keys.sort_unstable();
             self.indent(1);
             let _ = writeln!(self.out, "mangled_props [{}]", keys.len());
             for k in keys {
                 self.indent(2);
-                self.write_str(k);
+                self.write_bytes(k);
                 self.out.push_str(": ");
                 self.write_ref(ast.mangled_props[k]);
                 self.out.push('\n');
             }
         }
         if !ast.reserved_props.is_empty() {
-            let mut keys: Vec<&str> = ast.reserved_props.keys().copied().collect();
+            let mut keys: Vec<&[u8]> = ast.reserved_props.keys().copied().collect();
             keys.sort_unstable();
             self.indent(1);
             let _ = writeln!(self.out, "reserved_props [{}]", keys.len());
             for k in keys {
                 self.indent(2);
-                self.write_str(k);
+                self.write_bytes(k);
                 let _ = writeln!(self.out, ": {}", ast.reserved_props[k]);
             }
         }
@@ -551,7 +551,7 @@ impl Dumper {
         for (i, sym) in ast.symbols.iter().enumerate() {
             self.indent(2);
             let _ = write!(self.out, "{i}: Symbol ");
-            self.write_str(sym.original_name);
+            self.write_bytes(sym.original_name);
             let _ = write!(self.out, " kind={} link=", symbol_kind_name(sym.kind));
             self.write_ref(sym.link());
             if sym.use_count_estimate != 0 {
@@ -585,14 +585,14 @@ impl Dumper {
             for i in 0..self.ns_members.len() {
                 let nsid = self.ns_members[i];
                 let m = &ast.scopes[nsid];
-                let mut keys: Vec<&str> = m.keys().copied().collect();
+                let mut keys: Vec<&[u8]> = m.keys().copied().collect();
                 keys.sort_unstable();
                 self.indent(2);
                 let _ = writeln!(self.out, "{i}: [{}]", keys.len());
                 for k in keys {
                     let member = m[k];
                     self.indent(3);
-                    self.write_str(k);
+                    self.write_bytes(k);
                     self.out.push_str(": ");
                     match member.data {
                         TSNamespaceMemberData::TSNamespaceMemberProperty(_) => {
@@ -671,14 +671,14 @@ impl Dumper {
                 self.out.push('\n');
             }
             if !s.members.is_empty() {
-                let mut keys: Vec<&str> = s.members.keys().copied().collect();
+                let mut keys: Vec<&[u8]> = s.members.keys().copied().collect();
                 keys.sort_unstable();
                 self.indent(3);
                 let _ = writeln!(self.out, "members [{}]", keys.len());
                 for k in keys {
                     let m = s.members[k];
                     self.indent(4);
-                    self.write_str(k);
+                    self.write_bytes(k);
                     self.out.push_str(": ");
                     self.write_ref(m.r#ref);
                     let _ = writeln!(self.out, "@{}", m.loc.start);
@@ -714,13 +714,13 @@ impl Dumper {
                 }
                 self.out.push('\n');
                 if !ns.lazily_generated_propery_accesses.is_empty() {
-                    let mut keys: Vec<&str> = ns.lazily_generated_propery_accesses.keys().copied().collect();
+                    let mut keys: Vec<&[u8]> = ns.lazily_generated_propery_accesses.keys().copied().collect();
                     keys.sort_unstable();
                     self.indent(4);
                     let _ = writeln!(self.out, "lazily_generated_propery_accesses [{}]", keys.len());
                     for k in keys {
                         self.indent(5);
-                        self.write_str(k);
+                        self.write_bytes(k);
                         self.out.push_str(": ");
                         self.write_ref(ns.lazily_generated_propery_accesses[k]);
                         self.out.push('\n');
@@ -894,14 +894,14 @@ impl Dumper {
                 let _ = writeln!(self.out, "import_symbol_property_uses [{}]", refs.len());
                 for r in refs {
                     let inner = &part.import_symbol_property_uses[&r];
-                    let mut keys: Vec<&str> = inner.keys().copied().collect();
+                    let mut keys: Vec<&[u8]> = inner.keys().copied().collect();
                     keys.sort_unstable();
                     self.indent(4);
                     self.write_ref(r);
                     let _ = writeln!(self.out, " [{}]", keys.len());
                     for k in keys {
                         self.indent(5);
-                        self.write_str(k);
+                        self.write_bytes(k);
                         let _ = writeln!(self.out, ": {}", inner[k].count_estimate);
                     }
                 }
@@ -1639,7 +1639,7 @@ impl Dumper {
             }
             E::EInlinedEnum(e) => {
                 let _ = write!(self.out, "EInlinedEnum @{} ", expr.loc.start);
-                self.write_str(e.comment);
+                self.write_bytes(e.comment);
                 self.out.push('\n');
                 self.indent(indent + 1);
                 self.out.push_str("value: ");

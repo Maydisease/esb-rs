@@ -437,7 +437,7 @@ fn serialize_ast(tree: &css_ast::AST<'_>) -> String {
     s.num(tree.symbols.len() as i64);
     for sym in &tree.symbols {
         s.unum(sym.kind as u64);
-        s.str(sym.original_name);
+        s.str(std::str::from_utf8(sym.original_name).unwrap());
         s.unum(u64::from(sym.use_count_estimate));
         s.ref_(sym.link());
     }
@@ -783,7 +783,7 @@ fn invalid_utf8_in_names_replaced_with_fffd() {
         options_from_config(LoaderLocalCSS, &config::Options::default()),
     );
     assert_eq!(ast.symbols.len(), 1);
-    assert_eq!(ast.symbols[0].original_name, "a\u{FFFD}");
+    assert_eq!(ast.symbols[0].original_name, "a\u{FFFD}".as_bytes());
     if let R::RSelector(sel) = &ast.rules[0].data {
         if let R::RDeclaration(decl) = &sel.rules[0].data {
             assert_eq!(decl.key_text, "b\u{FFFD}");

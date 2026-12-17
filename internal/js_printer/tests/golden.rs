@@ -100,23 +100,26 @@ fn symbol(i: usize) -> Ref {
 fn inlining(tree: &AST, opts: &mut Options) {
     for (i, s) in tree.symbols.iter().enumerate() {
         let value = match s.original_name {
-            "E" => {
+            b"E" => {
                 opts.ts_enums.insert(
                     symbol(i),
                     HashMap::from([
-                        ("A", TSEnumValue { number: 4., string: None }),
-                        ("B", TSEnumValue { number: 0., string: Some(&[0xe9, 0xd800]) }),
-                        ("*/", TSEnumValue { number: -3., string: None }),
+                        (&b"A"[..], TSEnumValue { number: 4., string: None }),
+                        (b"B", TSEnumValue { number: 0., string: Some(&[0xe9, 0xd800]) }),
+                        (b"*/", TSEnumValue { number: -3., string: None }),
+                        // The last two names are lone surrogates the way Go writes them
+                        (b"\xed\xa0\x80", TSEnumValue { number: 7., string: None }),
+                        (b"\xed\xa0\x80_", TSEnumValue { number: 0., string: Some(&[b'y' as u16]) }),
                     ]),
                 );
                 continue;
             }
-            "N" => ConstValue { kind: ConstValueNumber, number: 3., ..Default::default() },
-            "Str" => ConstValue { kind: ConstValueString, string: &[b'x' as u16, 0xdc00], ..Default::default() },
-            "U" => ConstValue { kind: ConstValueUndefined, ..Default::default() },
-            "T" => ConstValue { kind: ConstValueTrue, ..Default::default() },
-            "F" => ConstValue { kind: ConstValueFalse, ..Default::default() },
-            "Null" => ConstValue { kind: ConstValueNull, ..Default::default() },
+            b"N" => ConstValue { kind: ConstValueNumber, number: 3., ..Default::default() },
+            b"Str" => ConstValue { kind: ConstValueString, string: &[b'x' as u16, 0xdc00], ..Default::default() },
+            b"U" => ConstValue { kind: ConstValueUndefined, ..Default::default() },
+            b"T" => ConstValue { kind: ConstValueTrue, ..Default::default() },
+            b"F" => ConstValue { kind: ConstValueFalse, ..Default::default() },
+            b"Null" => ConstValue { kind: ConstValueNull, ..Default::default() },
             _ => continue,
         };
         opts.const_values.insert(symbol(i), value);
@@ -168,7 +171,7 @@ fn print_tree(tree: &AST, src: &[u8], encoded: &str) -> PrintResult {
             opts.mangled_props.insert(r, format!("m{}", r.inner_index));
         }
     }
-    let find = |name: &str| symbol(tree.symbols.iter().position(|s| s.original_name == name).unwrap());
+    let find = |name: &str| symbol(tree.symbols.iter().position(|s| s.original_name == name.as_bytes()).unwrap());
     let meta = |index| RequireOrImportMeta {
         exports_ref: if index == 0 { ast::INVALID_REF } else { find("exportsMod") },
         wrapper_ref: find("initMod"),

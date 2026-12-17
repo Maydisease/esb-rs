@@ -233,7 +233,7 @@ fn init_golden() {
             if name.start.is_valid() {
                 assert!(source.contents.as_ptr_range().contains(&loaded.as_ptr()));
             }
-            write!(b, "/{:x}.{:x}={}", r.source_index, r.inner_index, hex(loaded.as_bytes())).unwrap();
+            write!(b, "/{:x}.{:x}={}", r.source_index, r.inner_index, hex(loaded)).unwrap();
         }
         b
     });

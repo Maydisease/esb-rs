@@ -22,8 +22,8 @@ fn test_binary_operator_visitor() {
   module_ref: invalid
   wrapper_ref: invalid
   symbols [2]
-    0: Symbol "x" kind=SymbolUnbound link=invalid
-    1: Symbol "f" kind=SymbolUnbound link=invalid
+    0: Symbol b"x" kind=SymbolUnbound link=invalid
+    1: Symbol b"f" kind=SymbolUnbound link=invalid
   scopes [1] module_scope=0
     0: Scope kind=ScopeEntry strict=SloppyMode label=invalid@0
   parts [0]

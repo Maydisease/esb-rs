@@ -284,7 +284,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                         let flags = AnnotationFlags(self.field().parse().unwrap());
                         E::EAnnotation(alloc.new_box(EAnnotation { value: self.expr(), flags }))
                     }
-                    "enum" => E::EInlinedEnum(alloc.new_box(EInlinedEnum { value: self.expr(), comment: "c" })),
+                    "enum" => E::EInlinedEnum(alloc.new_box(EInlinedEnum { value: self.expr(), comment: b"c" })),
                     "spread" => E::ESpread(alloc.new_box(ESpread { value: self.expr() })),
                     _ => panic!("unknown kind {kind:?}"),
                 };

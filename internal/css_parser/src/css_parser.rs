@@ -369,7 +369,7 @@ impl<'a> Parser<'a, '_> {
                     loc,
                     r#ref: Ref { source_index: self.source.index, inner_index: self.symbols.len() as u32 },
                 };
-                let symbol = Symbol { kind, original_name: name, ..Default::default() };
+                let symbol = Symbol { kind, original_name: name.as_bytes(), ..Default::default() };
                 symbol.set_link(INVALID_REF);
                 self.symbols.push(symbol);
                 scope.insert(name, entry);

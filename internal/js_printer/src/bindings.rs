@@ -792,7 +792,7 @@ impl<'a> Printer<'a> {
     }
 }
 
-fn can_use_shorthand_property(key: &[u16], name: &str, flags: PropertyFlags) -> bool {
+fn can_use_shorthand_property(key: &[u16], name: &[u8], flags: PropertyFlags) -> bool {
     // The JavaScript specification special-cases the property identifier
     // "__proto__" with a colon after it to set the prototype of the object. If
     // we remove the colon then we'll cause a behavior change because the
@@ -803,5 +803,5 @@ fn can_use_shorthand_property(key: &[u16], name: &str, flags: PropertyFlags) -> 
     if !helpers::utf16_equals_string(key, name) {
         return false;
     }
-    helpers::utf16_equals_string(key, name) && (name != "__proto__" || flags.has(PROPERTY_WAS_SHORTHAND))
+    helpers::utf16_equals_string(key, name) && (name != b"__proto__" || flags.has(PROPERTY_WAS_SHORTHAND))
 }

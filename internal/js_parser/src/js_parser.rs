@@ -37,7 +37,7 @@ struct Parser<'a> {
     tracker: LineColumnTracker,
     fn_or_arrow_data_parse: FnOrArrowDataParse,
     fn_only_data_visit: FnOnlyDataVisit,
-    allocated_names: Vec<&'a str>,
+    allocated_names: Vec<&'a [u8]>,
     current_scope: ScopeId,
     current_part: Option<js_ast::Part<'a>>,
     symbols: Vec<ast::Symbol<'a>>,
@@ -49,12 +49,12 @@ struct Parser<'a> {
     injected_dot_names: HashMap<&'a str, Vec<InjectedDotName<'a>>>,
     drop_labels_map: HashSet<&'a str>,
     expr_comments: Option<HashMap<Loc, Vec<&'a [u8]>>>,
-    mangled_props: HashMap<&'a str, Ref>,
-    reserved_props: HashMap<&'a str, bool>,
+    mangled_props: HashMap<&'a [u8], Ref>,
+    reserved_props: HashMap<&'a [u8], bool>,
     glob_pattern_imports: Vec<GlobPatternImport<'a>>,
     runtime_imports: HashMap<&'a str, ast::LocRef>,
     duplicate_case_checker: DuplicateCaseChecker,
-    unrepresentable_identifiers: HashSet<&'a str>,
+    unrepresentable_identifiers: HashSet<&'a [u8]>,
     // Note: Inline number nodes have no pointer identity. Use their token locations.
     legacy_octal_literals: HashMap<Loc, Range>,
     scopes_in_order_for_enum: HashMap<Loc, Vec<ScopeOrder>>,
@@ -1412,7 +1412,9 @@ impl<'a> Parser<'a> {
         self.scopes_in_order.truncate(scope_index);
     }
 
-    fn new_symbol(&mut self, kind: ast::SymbolKind, name: &'a str) -> Ref {
+    // Note: Names are bytes (see the note on strings in "js_ast.rs"). Pass the name of an
+    // identifier with "as_bytes()".
+    fn new_symbol(&mut self, kind: ast::SymbolKind, name: &'a [u8]) -> Ref {
         let r = Ref { source_index: self.source.index, inner_index: self.symbols.len() as u32 };
         self.symbols.push(ast::Symbol {
             kind,
@@ -1563,8 +1565,8 @@ impl<'a> Parser<'a> {
         MergeForbidden
     }
 
-    fn add_symbol_already_declared_error(&mut self, name: &str, new_loc: Loc, old_loc: Loc) {
-        let name = go_std::strconv::quote_str(name);
+    fn add_symbol_already_declared_error(&mut self, name: &[u8], new_loc: Loc, old_loc: Loc) {
+        let name = go_std::strconv::quote(name);
         let note = self.tracker.msg_data(
             js_lexer::range_of_identifier(self.source, old_loc),
             format!("The symbol {name} was originally declared here:"),
@@ -1577,7 +1579,7 @@ impl<'a> Parser<'a> {
         );
     }
 
-    fn declare_symbol(&mut self, kind: ast::SymbolKind, loc: Loc, name: &'a str) -> Ref {
+    fn declare_symbol(&mut self, kind: ast::SymbolKind, loc: Loc, name: &'a [u8]) -> Ref {
         use MergeResult::*;
         self.check_for_unrepresentable_identifier(loc, name);
 
@@ -1664,7 +1666,7 @@ impl<'a> Parser<'a> {
                             );
                         }
 
-                        let name = go_std::strconv::quote_str(name);
+                        let name = go_std::strconv::quote(name);
                         notes.insert(
                             0,
                             self.tracker.msg_data(
@@ -1921,7 +1923,7 @@ impl<'a> Parser<'a> {
         let it = if let Some(&it) = self.runtime_imports.get(name) {
             it
         } else {
-            let it = ast::LocRef { loc, r#ref: self.new_symbol(ast::SymbolOther, name) };
+            let it = ast::LocRef { loc, r#ref: self.new_symbol(ast::SymbolOther, name.as_bytes()) };
             self.scopes[self.module_scope].generated.push(it.r#ref);
             self.runtime_imports.insert(name, it);
             it
@@ -1964,7 +1966,7 @@ impl<'a> Parser<'a> {
         let it = if let Some(&it) = symbols.get(name) {
             it
         } else {
-            let it = ast::LocRef { loc, r#ref: self.new_symbol(ast::SymbolOther, name) };
+            let it = ast::LocRef { loc, r#ref: self.new_symbol(ast::SymbolOther, name.as_bytes()) };
             self.scopes[self.module_scope].generated.push(it.r#ref);
             self.is_import_item.insert(it.r#ref, true);
             let symbols = if legacy { &mut self.jsx_legacy_imports } else { &mut self.jsx_runtime_imports };
@@ -1992,14 +1994,14 @@ impl<'a> Parser<'a> {
 
     fn make_promise_ref(&mut self) -> Ref {
         if self.promise_ref == ast::INVALID_REF {
-            self.promise_ref = self.new_symbol(ast::SymbolUnbound, "Promise");
+            self.promise_ref = self.new_symbol(ast::SymbolUnbound, b"Promise");
         }
         self.promise_ref
     }
 
     fn make_reg_exp_ref(&mut self) -> Ref {
         if self.reg_exp_ref == ast::INVALID_REF {
-            self.reg_exp_ref = self.new_symbol(ast::SymbolUnbound, "RegExp");
+            self.reg_exp_ref = self.new_symbol(ast::SymbolUnbound, b"RegExp");
             self.scopes[self.module_scope].generated.push(self.reg_exp_ref);
         }
         self.reg_exp_ref
@@ -2007,7 +2009,7 @@ impl<'a> Parser<'a> {
 
     fn make_big_int_ref(&mut self) -> Ref {
         if self.big_int_ref == ast::INVALID_REF {
-            self.big_int_ref = self.new_symbol(ast::SymbolUnbound, "BigInt");
+            self.big_int_ref = self.new_symbol(ast::SymbolUnbound, b"BigInt");
             self.scopes[self.module_scope].generated.push(self.big_int_ref);
         }
         self.big_int_ref
@@ -2039,25 +2041,24 @@ impl<'a> Parser<'a> {
             // string constant in the parser or an identifier with escape sequences
             // in the source code, which is very unusual. Stash it away for later.
             // This uses allocations but it should hopefully be very uncommon.
-            self.store_allocated_name_in_ref(self.alloc.str(&name.string))
+            self.store_allocated_name_in_ref(self.alloc.slice(name.string.as_bytes()))
         }
     }
 
-    fn store_allocated_name_in_ref(&mut self, name: &'a str) -> Ref {
+    fn store_allocated_name_in_ref(&mut self, name: &'a [u8]) -> Ref {
         let r = Ref { source_index: 0x80000000, inner_index: self.allocated_names.len() as u32 };
         self.allocated_names.push(name);
         r
     }
 
     // This is the inverse of storeNameInRef() above
-    fn load_name_from_ref(&self, r: Ref) -> &'a str {
+    fn load_name_from_ref(&self, r: Ref) -> &'a [u8] {
         if r.source_index == 0x80000000 {
             self.allocated_names[r.inner_index as usize]
         } else {
             assert_ne!(r.source_index & 0x80000000, 0, "Internal error: invalid symbol reference");
             let start = r.inner_index as usize;
-            let bytes = &self.source.contents[start..start + r.source_index.wrapping_neg() as usize];
-            std::str::from_utf8(bytes).unwrap_or_else(|_| self.alloc.str(&String::from_utf8_lossy(bytes)))
+            &self.source.contents[start..start + r.source_index.wrapping_neg() as usize]
         }
     }
 }
@@ -2160,7 +2161,7 @@ impl Parser<'_> {
             loop {
                 match &expr.data {
                     E::EIdentifier(id) => {
-                        parts.push(Cow::Borrowed(self.load_name_from_ref(id.r#ref).as_bytes()));
+                        parts.push(Cow::Borrowed(self.load_name_from_ref(id.r#ref)));
                         break;
                     }
                     E::EDot(dot) => {
@@ -2251,7 +2252,7 @@ impl Parser<'_> {
     fn key_name_for_error(&self, key: &Expr<'_>) -> String {
         match &key.data {
             E::EString(k) => go_std::strconv::quote(&helpers::utf16_to_string(k.value)),
-            E::EPrivateIdentifier(k) => go_std::strconv::quote(self.load_name_from_ref(k.r#ref).as_bytes()),
+            E::EPrivateIdentifier(k) => go_std::strconv::quote(self.load_name_from_ref(k.r#ref)),
             _ => "property".into(),
         }
     }
@@ -2296,8 +2297,7 @@ impl<'a> Parser<'a> {
         // Enable using a "/* @__KEY__ */" comment to turn a string into a key
         let has_property_key_comment = self.lexer.has_comment_before.has(js_lexer::KEY_COMMENT_BEFORE);
         if has_property_key_comment && self.options.mangle_props.is_some() {
-            // Note: lone surrogates are lost here
-            let name = self.alloc.str(&String::from_utf16_lossy(self.lexer.string_literal()?));
+            let name = self.alloc.slice(&helpers::utf16_to_string(self.lexer.string_literal()?));
             if self.is_mangled_prop(name) {
                 let value = Expr {
                     loc,
@@ -2390,16 +2390,20 @@ mod literals_tests;
 // language itself to avoid syntax errors in the generated output. It's not
 // intended to contain properties for JavaScript APIs. Those must be provided
 // by the user.
-const PERMANENT_RESERVED_PROPS: [&str; 3] = ["__proto__", "constructor", "prototype"];
+const PERMANENT_RESERVED_PROPS: [&[u8]; 3] = [b"__proto__", b"constructor", b"prototype"];
 
 impl<'a> Parser<'a> {
-    fn is_mangled_prop(&mut self, name: &'a str) -> bool {
+    fn is_mangled_prop(&mut self, name: &'a [u8]) -> bool {
         let Some(mangle_props) = &self.options.mangle_props else {
             return false;
         };
-        if mangle_props.match_string(name)
+
+        // Note: A name can have bytes that aren't UTF-8 (a lone surrogate from a string
+        // literal). Go's regular expressions see each such byte as U+FFFD, and so does this.
+        let text = go_std::utf8::to_string_like_go(name);
+        if mangle_props.match_string(&text)
             && !PERMANENT_RESERVED_PROPS.contains(&name)
-            && self.options.reserve_props.as_ref().is_none_or(|re| !re.match_string(name))
+            && self.options.reserve_props.as_ref().is_none_or(|re| !re.match_string(&text))
         {
             return true;
         }
@@ -2407,7 +2411,7 @@ impl<'a> Parser<'a> {
         false
     }
 
-    fn symbol_for_mangled_prop(&mut self, name: &'a str) -> Ref {
+    fn symbol_for_mangled_prop(&mut self, name: &'a [u8]) -> Ref {
         let r = if let Some(&r) = self.mangled_props.get(name) {
             r
         } else {

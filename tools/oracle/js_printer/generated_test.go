@@ -201,7 +201,7 @@ func linkageCases() {
 	}
 
 	src = "import {E, N, Str, U, T, F, Null, bad, fn, prop, empty, id, mut} from 'lib';\n" +
-		"var ns; x=[E.A,E['B'],E['*/'],E.other,N,Str,U,T,F,Null,bad,bad.x,fn(),prop(),{fn,N,T,prop},\n" +
+		"var ns; x=[E.A,E['B'],E['*/'],E['\\ud800'],E['\\ud800_'],E['\\udfff'],E.other,N,Str,U,T,F,Null,bad,bad.x,fn(),prop(),{fn,N,T,prop},\n" +
 		"N|8, +N,-N,~N,!N,T?N:Str,F?Str:N, E.A|N, E.A+N, `[${E.A}:${E.B}]`,`\u00e9`];\n" +
 		"empty(); (empty(), empty(),g(),id(42)); empty(1,g(),...args); empty(id(g())); id(x.y)(); id(eval)(''); delete id(x.y); id(...args); mut(1);\n" +
 		"delete (empty(),x); (empty(),x.y)(); (empty(),eval)(1); id(x[0])(); id(x.y)`tag`; x=[id(),id(1),id(1,2),empty(x()),empty(),mut(g())]; for (empty(g());a;b) empty(); if (test) id(a()); else empty();"
@@ -243,7 +243,9 @@ func linkageCases() {
 			ref := ast.Ref{InnerIndex: uint32(i)}
 			switch s.OriginalName {
 			case "E":
-				p.TSEnums[ref] = map[string]js_ast.TSEnumValue{"A": {Number: 4}, "B": {String: []uint16{'é', 0xd800}}, "*/": {Number: -3}}
+				// The last two names are lone surrogates the way "helpers.UTF16ToString" writes them
+				p.TSEnums[ref] = map[string]js_ast.TSEnumValue{"A": {Number: 4}, "B": {String: []uint16{'é', 0xd800}}, "*/": {Number: -3},
+					"\xed\xa0\x80": {Number: 7}, "\xed\xa0\x80_": {String: []uint16{'y'}}}
 			case "N":
 				p.ConstValues[ref] = js_ast.ConstValue{Kind: js_ast.ConstValueNumber, Number: 3}
 			case "Str":

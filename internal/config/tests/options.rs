@@ -38,8 +38,8 @@ fn shared_options() {
     let mut called = false;
     options.exclusive_mangle_cache_update.unwrap()(&mut |props, css| {
         called = true;
-        assert_eq!(props.unwrap()["reserved"], None);
-        assert!(css["used"]);
+        assert_eq!(props.unwrap()[&b"reserved"[..]], None);
+        assert!(css[&b"used"[..]]);
     });
     assert!(called);
 }

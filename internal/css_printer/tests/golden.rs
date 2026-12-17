@@ -376,7 +376,7 @@ fn symbols() -> ast::SymbolMap<'static> {
     let mut symbols = ast::new_symbol_map(2);
     for row in &mut symbols.symbols_for_source {
         for original_name in ["1st", "orig♥", "红😀", "a-b", "link"] {
-            let symbol = ast::Symbol { original_name, ..Default::default() };
+            let symbol = ast::Symbol { original_name: original_name.as_bytes(), ..Default::default() };
             symbol.set_link(ast::INVALID_REF);
             row.push(symbol);
         }
@@ -472,8 +472,8 @@ fn comments() {
 fn replay(group: Group) {
     let symbols = symbols();
     let local_names = HashMap::from([
-        (Ref { source_index: 0, inner_index: 1 }, "9π".into()),
-        (Ref { source_index: 1, inner_index: 2 }, "short".into()),
+        (Ref { source_index: 0, inner_index: 1 }, "9π".as_bytes().to_vec()),
+        (Ref { source_index: 1, inner_index: 2 }, b"short".to_vec()),
     ]);
     let tables =
         sourcemap::generate_line_offset_tables("a好😀bc\r\nmiddle line\nfoo\nbar baz\nlast line".as_bytes(), 5);

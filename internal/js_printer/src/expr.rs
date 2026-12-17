@@ -777,7 +777,7 @@ impl<'a> Printer<'a> {
                             }
                             if !self.options.minify_whitespace
                                 && !self.options.minify_identifiers
-                                && !name.contains("*/")
+                                && !name.windows(2).any(|pair| pair == b"*/")
                             {
                                 self.print(" /* ");
                                 self.print(name);
@@ -1141,25 +1141,21 @@ impl<'a> Printer<'a> {
                     // Inline enums and mangled properties when minifying
                     let mut replaced = None;
                     for (i, part) in e.parts.iter().enumerate() {
-                        let inlined_value =
-                            match &part.value.data {
-                                E::ENameOfSymbol(e2) => Some(E::EString(self.alloc.new_box(EString {
-                                    value:
-                                        self.alloc.slice(&helpers::string_to_utf16(
-                                            self.mangled_prop_name(e2.r#ref).as_bytes(),
-                                        )),
-                                    has_property_key_comment: e2.has_property_key_comment,
-                                    ..Default::default()
-                                }))),
-                                E::EDot(e2) => self.try_to_get_imported_enum_value(&e2.target, e2.name).map(|value| {
-                                    if let Some(s) = value.string {
-                                        E::EString(self.alloc.new_box(EString { value: s, ..Default::default() }))
-                                    } else {
-                                        E::ENumber(ENumber { value: value.number })
-                                    }
-                                }),
-                                _ => None,
-                            };
+                        let inlined_value = match &part.value.data {
+                            E::ENameOfSymbol(e2) => Some(E::EString(self.alloc.new_box(EString {
+                                value: self.alloc.slice(&helpers::string_to_utf16(self.mangled_prop_name(e2.r#ref))),
+                                has_property_key_comment: e2.has_property_key_comment,
+                                ..Default::default()
+                            }))),
+                            E::EDot(e2) => self.try_to_get_imported_enum_value(&e2.target, e2.name).map(|value| {
+                                if let Some(s) = value.string {
+                                    E::EString(self.alloc.new_box(EString { value: s, ..Default::default() }))
+                                } else {
+                                    E::ENumber(ENumber { value: value.number })
+                                }
+                            }),
+                            _ => None,
+                        };
                         if let Some(inlined_value) = inlined_value {
                             // Note: Copy on the first change only. The helper takes ownership of
                             // the entire template, including the parts that stay unchanged.
@@ -1277,8 +1273,8 @@ impl<'a> Printer<'a> {
             E::EIdentifier(e) => {
                 let name = self.renamer.name_for_symbol(e.r#ref);
                 let wrap = self.js.len() as isize == self.for_of_init_start
-                    && (name == "let"
-                        || (flags.has(IS_FOLLOWED_BY_OF) && !flags.has(IS_INSIDE_FOR_AWAIT) && name == "async"));
+                    && (name == b"let"
+                        || (flags.has(IS_FOLLOWED_BY_OF) && !flags.has(IS_INSIDE_FOR_AWAIT) && name == b"async"));
                 if wrap {
                     self.print("(");
                 }
@@ -1308,11 +1304,11 @@ impl<'a> Printer<'a> {
                     let alias = namespace_alias.alias;
                     if !e.prefer_quoted_key && self.can_print_identifier(alias) {
                         self.print(".");
-                        self.add_source_mapping_for_name(expr.loc, alias, r);
+                        self.add_source_mapping_for_name(expr.loc, alias.as_bytes(), r);
                         self.print_identifier(alias);
                     } else {
                         self.print("[");
-                        self.add_source_mapping_for_name(expr.loc, alias, r);
+                        self.add_source_mapping_for_name(expr.loc, alias.as_bytes(), r);
                         self.print_quoted_utf8(alias, PRINT_QUOTED_ALLOW_BACKTICK);
                         self.print("]");
                     }
@@ -1694,7 +1690,7 @@ impl Printer<'_> {
         if let E::EIdentifier(id) = &value.data {
             // Using the original name here is ok since unbound symbols are not renamed
             let symbol = self.symbols.get(follow_symbols(self.symbols, id.r#ref));
-            return symbol.kind == ast::SymbolUnbound && symbol.original_name == "eval";
+            return symbol.kind == ast::SymbolUnbound && symbol.original_name == b"eval";
         }
         false
     }

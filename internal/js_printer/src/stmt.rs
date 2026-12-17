@@ -604,7 +604,7 @@ impl<'a> Printer<'a> {
                     let name = self.renamer.name_for_symbol(item.name.r#ref);
                     self.add_source_mapping_for_name(item.name.loc, name, item.name.r#ref);
                     self.print_identifier(name);
-                    if name != item.alias {
+                    if name != item.alias.as_bytes() {
                         self.print(" as");
                         self.print_space();
                         self.print_clause_alias(item.alias_loc, item.alias);
@@ -1090,7 +1090,7 @@ impl<'a> Printer<'a> {
                         self.print_clause_alias(item.alias_loc, item.alias);
 
                         let name = self.renamer.name_for_symbol(item.name.r#ref);
-                        if name != item.alias {
+                        if name != item.alias.as_bytes() {
                             self.print_space();
                             self.print_space_before_identifier();
                             self.print("as ");

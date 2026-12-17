@@ -19,12 +19,12 @@ fn usage_golden() {
         let lexer = js_lexer::new_lexer(log.clone(), &source, cfg.ts).unwrap();
         let mut p = new_parser(alloc, log, &source, lexer, options_from_config(&cfg));
         p.module_scope = p.current_scope;
-        p.require_ref = p.new_symbol(ast::SymbolUnbound, "require");
+        p.require_ref = p.new_symbol(ast::SymbolUnbound, b"require");
         p.is_control_flow_dead = flags & 32 != 0;
         if flags & 64 != 0 {
             p.current_part = Some(js_ast::Part::default());
         }
-        let r = p.new_symbol(ast::SymbolOther, "x");
+        let r = p.new_symbol(ast::SymbolOther, b"x");
         let mut b = String::new();
         for op in b"+-++-.+s+n?--+" {
             let id = Expr {
@@ -106,8 +106,9 @@ fn usage_golden() {
         for imports in [&p.runtime_imports, &p.jsx_legacy_imports, &p.jsx_runtime_imports] {
             b.push('|');
             for s in &p.symbols {
-                if let Some(it) = imports.get(s.original_name) {
-                    write!(b, "{}={}.{},", s.original_name, it.loc.start, it.r#ref.inner_index).unwrap();
+                let name = std::str::from_utf8(s.original_name).unwrap();
+                if let Some(it) = imports.get(name) {
+                    write!(b, "{name}={}.{},", it.loc.start, it.r#ref.inner_index).unwrap();
                 }
             }
         }

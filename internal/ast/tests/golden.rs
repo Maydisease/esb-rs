@@ -163,7 +163,7 @@ fn matches_go() {
                     assert_eq!(next().parse::<usize>().unwrap(), count);
                     for j in 0..count {
                         symbols.symbols_for_source[s].push(ast::Symbol {
-                            original_name: name.next().unwrap(),
+                            original_name: name.next().unwrap().as_bytes(),
                             link: ast::AtomicRef::new(ast::INVALID_REF),
                             use_count_estimate: next().parse().unwrap(),
                             flags: ast::SymbolFlags(next().parse().unwrap()),
@@ -197,7 +197,7 @@ fn matches_go() {
                         let link = symbol.link();
                         format!(
                             "{}/{}/{}/{}:{}/{}:{}",
-                            symbol.original_name,
+                            String::from_utf8_lossy(symbol.original_name),
                             symbol.use_count_estimate,
                             symbol.flags.0,
                             link.source_index as i32,

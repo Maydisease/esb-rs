@@ -35,10 +35,10 @@ This task is the parse pass only. The crate exists and has the three small parse
   `Copy` snapshot; think about what has to be in it: comments and pragmas collected so far, the
   token, the string value), with tests there. Don't change what the lexer does otherwise: all of its
   existing tests must pass unchanged.
-- Go strings that come from string literals can hold lone surrogates, which a Rust `&str` can't. The
-  types in `js_ast` are fixed for now: where such a string has to go into a `&str` field, convert it
-  with a replacement character the way existing code does, mark the place with
-  `// Note: lone surrogates are lost here`, and list the places in the report. Don't work around it.
+- A name is bytes (`&'a [u8]`): the names of symbols, the keys of `Scope.members`, mangled and
+  reserved properties, enum members. Read "Strings that can hold lone surrogates" in `AGENTS.md` and
+  how the ported part of `js_parser.rs` does it. Where Go calls `helpers.UTF16ToString`, call
+  `helpers::utf16_to_string` and keep the bytes; never go through a lossy conversion to `&str`.
 - Don't change `internal/js_ast` or `internal/ast`. If a type there can't represent something, stop
   and say so. (Another agent is adding `CloneIn` for the `js_ast` types; the parse pass doesn't share
   nodes, so you shouldn't need it.)

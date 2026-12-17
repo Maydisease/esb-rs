@@ -23,7 +23,7 @@ fn number(text: &str) -> u32 {
 fn place<'a>(scope: &mut Scope<'a>, key: &'a str, r: Ref) {
     match key.as_bytes()[0] {
         b'm' => {
-            scope.members.insert(key, js_ast::ScopeMember { r#ref: r, ..Default::default() });
+            scope.members.insert(key.as_bytes(), js_ast::ScopeMember { r#ref: r, ..Default::default() });
         }
         b'g' => scope.generated.push(r),
         b'l' => scope.label.r#ref = r,
@@ -54,7 +54,7 @@ fn parse(input: &str) -> Forest<'_> {
             let parts: Vec<_> = token.split(':').collect();
             let r = Ref { source_index: source as u32, inner_index: inner as u32 };
             let mut s = Symbol {
-                original_name: parts[1],
+                original_name: parts[1].as_bytes(),
                 kind: ast::SymbolOther,
                 link: ast::AtomicRef::new(ast::INVALID_REF),
                 ..Default::default()
@@ -107,15 +107,23 @@ fn parse(input: &str) -> Forest<'_> {
 
 impl Forest<'_> {
     fn names(&self, renamer: &dyn Renamer) -> String {
-        format!("[{}]", self.refs.iter().map(|&r| renamer.name_for_symbol(r)).collect::<Vec<_>>().join(","))
+        format!(
+            "[{}]",
+            self.refs
+                .iter()
+                .map(|&r| String::from_utf8_lossy(renamer.name_for_symbol(r)))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
     }
 }
 
-fn check_tree(line: usize, fields: &[&str], words: &HashMap<String, u32>) {
+fn check_tree(line: usize, fields: &[&str], words: &HashMap<Vec<u8>, u32>) {
     let mut f = parse(fields[1]);
     let roots: Vec<_> = f.trees.iter().map(|tree| (tree, ScopeId(0))).collect();
     let reserved = compute_reserved_names(&roots, &f.symbols);
-    let mut extras: Vec<_> = reserved.keys().filter(|k| !words.contains_key(*k)).map(String::as_str).collect();
+    let mut extras: Vec<_> =
+        reserved.keys().filter(|k| !words.contains_key(*k)).map(|k| std::str::from_utf8(k).unwrap()).collect();
     extras.sort();
     if extras.first() == Some(&"") {
         extras[0] = "<empty>";
@@ -176,7 +184,7 @@ fn check_exports(line: usize, fields: &[&str]) {
     let mut renamed = Vec::new();
     let mut minified = Vec::new();
     for name in fields[1].split(',') {
-        renamed.push(export.next_renamed_name(name));
+        renamed.push(String::from_utf8(export.next_renamed_name(name.as_bytes())).unwrap());
         minified.push(export.next_minified_name());
     }
     assert_eq!(renamed.join(","), fields[2], "renamed exports at {line}");
@@ -186,20 +194,17 @@ fn check_exports(line: usize, fields: &[&str]) {
 fn check_invalid(line: usize, fields: &[&str]) {
     let raw: Vec<_> =
         (0..fields[1].len()).step_by(2).map(|i| u8::from_str_radix(&fields[1][i..i + 2], 16).unwrap()).collect();
-    // Note: Symbol names are str in this port. Decode each bad byte as
-    // U+FFFD as the lexer does. Go gets the original bytes, including
-    // truncated rune sequences, before it forces a valid identifier.
-    let name: String = go_std::utf8::runes(&raw).map(|(_, c)| c).collect();
+    // The name is the original bytes, including truncated rune sequences, like in Go
     let mut symbols = ast::new_symbol_map(1);
     symbols.symbols_for_source[0].push(Symbol {
         kind: if fields[2] == "true" { ast::SymbolPrivateField } else { ast::SymbolOther },
-        original_name: &name,
+        original_name: &raw,
         link: ast::AtomicRef::new(ast::INVALID_REF),
         ..Default::default()
     });
     let mut num = new_number_renamer(&symbols, HashMap::new());
     num.add_top_level_symbol(Ref::default());
-    assert_eq!(num.name_for_symbol(Ref::default()), fields[3], "invalid name at {line}");
+    assert_eq!(num.name_for_symbol(Ref::default()), fields[3].as_bytes(), "invalid name at {line}");
 }
 
 #[test]
@@ -209,7 +214,7 @@ fn golden() {
         let fields: Vec<_> = row.split('\t').collect();
         match fields[0] {
             "words" => {
-                let mut keys: Vec<_> = words.keys().map(String::as_str).collect();
+                let mut keys: Vec<_> = words.keys().map(|k| std::str::from_utf8(k).unwrap()).collect();
                 keys.sort();
                 assert_eq!(keys.join(","), fields[1]);
             }

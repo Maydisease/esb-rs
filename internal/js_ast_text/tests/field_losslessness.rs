@@ -123,7 +123,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
     let ns0 = ast.scopes.new_ts_namespace_members();
     let ns1 = ast.scopes.new_ts_namespace_members();
     ast.scopes[ns1].insert(
-        alloc.str("inner"),
+        alloc.slice(b"inner"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberProperty(TSNamespaceMemberProperty),
             loc: Loc::default(),
@@ -131,7 +131,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("prop"),
+        alloc.slice(b"prop"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberProperty(TSNamespaceMemberProperty),
             loc: Loc::default(),
@@ -139,7 +139,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("sub"),
+        alloc.slice(b"sub"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberNamespace(TSNamespaceMemberNamespace {
                 exported_members: ns1,
@@ -149,7 +149,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("num"),
+        alloc.slice(b"num"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberEnumNumber(TSNamespaceMemberEnumNumber { value: 0.0 }),
             loc: Loc::default(),
@@ -157,7 +157,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("str"),
+        alloc.slice(b"str"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberEnumString(TSNamespaceMemberEnumString { value: &[] }),
             loc: Loc::default(),
@@ -182,7 +182,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
 fn ast_with_ts_enum_val<'a>(alloc: Alloc<'a>) -> AST<'a> {
     let mut ast = ast_base(alloc);
     let mut inner = HashMap::new();
-    inner.insert(alloc.str("k"), TSEnumValue::default());
+    inner.insert(alloc.slice(b"k"), TSEnumValue::default());
     ast.ts_enums.insert(Ref::default(), inner);
     ast
 }
@@ -3989,7 +3989,7 @@ fn mutate_einlinedenum_comment() {
             E::EInlinedEnum(e) => &mut **e,
             _ => unreachable!(),
         };
-        target.comment = alloc.str("mutated");
+        target.comment = alloc.slice(b"mutated");
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating EInlinedEnum.comment did not change dump");
@@ -7050,7 +7050,7 @@ fn mutate_scope_members() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast.scopes[ScopeId(0)];
-        target.members.insert(alloc.str("mut_key"), ScopeMember::default());
+        target.members.insert(alloc.slice(b"mut_key"), ScopeMember::default());
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating Scope.members did not change dump");
@@ -7266,7 +7266,9 @@ fn mutate_tsnamespacescope_lazily_generated_propery_accesses() {
     assert_eq!(dump(&ast), base);
     {
         let target = ast.scopes[ScopeId(0)].ts_namespace.as_deref_mut().unwrap();
-        target.lazily_generated_propery_accesses.insert(alloc.str("mut_key"), Ref { source_index: 0, inner_index: 1 });
+        target
+            .lazily_generated_propery_accesses
+            .insert(alloc.slice(b"mut_key"), Ref { source_index: 0, inner_index: 1 });
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating TSNamespaceScope.lazily_generated_propery_accesses did not change dump");
@@ -7323,7 +7325,7 @@ fn mutate_tsnamespacemember_data() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = ast.scopes[TSNamespaceMembersId(0)].get_mut("prop").unwrap();
+        let target = ast.scopes[TSNamespaceMembersId(0)].get_mut(&b"prop"[..]).unwrap();
         target.data = TSNamespaceMemberData::TSNamespaceMemberEnumNumber(TSNamespaceMemberEnumNumber { value: 7.0 });
     }
     let mutated = dump(&ast);
@@ -7341,7 +7343,7 @@ fn mutate_tsnamespacemember_loc() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = ast.scopes[TSNamespaceMembersId(0)].get_mut("prop").unwrap();
+        let target = ast.scopes[TSNamespaceMembersId(0)].get_mut(&b"prop"[..]).unwrap();
         target.loc.start += 1;
     }
     let mutated = dump(&ast);
@@ -7359,7 +7361,7 @@ fn mutate_tsnamespacemember_is_enum_value() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = ast.scopes[TSNamespaceMembersId(0)].get_mut("prop").unwrap();
+        let target = ast.scopes[TSNamespaceMembersId(0)].get_mut(&b"prop"[..]).unwrap();
         target.is_enum_value = !target.is_enum_value;
     }
     let mutated = dump(&ast);
@@ -7377,7 +7379,7 @@ fn mutate_tsnamespacemembernamespace_exported_members() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut("sub").unwrap().data {
+        let target = match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(&b"sub"[..]).unwrap().data {
             TSNamespaceMemberData::TSNamespaceMemberNamespace(x) => x,
             _ => unreachable!(),
         };
@@ -7402,7 +7404,7 @@ fn mutate_tsnamespacememberenumnumber_value() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut("num").unwrap().data {
+        let target = match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(&b"num"[..]).unwrap().data {
             TSNamespaceMemberData::TSNamespaceMemberEnumNumber(x) => x,
             _ => unreachable!(),
         };
@@ -7423,7 +7425,7 @@ fn mutate_tsnamespacememberenumstring_value() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut("str").unwrap().data {
+        let target = match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(&b"str"[..]).unwrap().data {
             TSNamespaceMemberData::TSNamespaceMemberEnumString(x) => x,
             _ => unreachable!(),
         };
@@ -7716,7 +7718,7 @@ fn mutate_ast_ts_enums() {
     {
         let target = &mut ast;
         let mut m = HashMap::new();
-        m.insert(alloc.str("x"), TSEnumValue::default());
+        m.insert(alloc.slice(b"x"), TSEnumValue::default());
         target.ts_enums.insert(Ref::default(), m);
     }
     let mutated = dump(&ast);
@@ -7753,7 +7755,7 @@ fn mutate_ast_mangled_props() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast;
-        target.mangled_props.insert(alloc.str("mut_key"), Ref { source_index: 0, inner_index: 1 });
+        target.mangled_props.insert(alloc.slice(b"mut_key"), Ref { source_index: 0, inner_index: 1 });
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating AST.mangled_props did not change dump");
@@ -7771,7 +7773,7 @@ fn mutate_ast_reserved_props() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast;
-        target.reserved_props.insert(alloc.str("mut_key"), true);
+        target.reserved_props.insert(alloc.slice(b"mut_key"), true);
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating AST.reserved_props did not change dump");
@@ -8094,7 +8096,7 @@ fn mutate_tsenumvalue_string() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = ast.ts_enums.get_mut(&Ref::default()).unwrap().get_mut("k").unwrap();
+        let target = ast.ts_enums.get_mut(&Ref::default()).unwrap().get_mut(&b"k"[..]).unwrap();
         target.string = Some(alloc.slice(&[]));
     }
     let mutated = dump(&ast);
@@ -8112,7 +8114,7 @@ fn mutate_tsenumvalue_number() {
     let mut ast = load(&base, alloc);
     assert_eq!(dump(&ast), base);
     {
-        let target = ast.ts_enums.get_mut(&Ref::default()).unwrap().get_mut("k").unwrap();
+        let target = ast.ts_enums.get_mut(&Ref::default()).unwrap().get_mut(&b"k"[..]).unwrap();
         target.number = if target.number.to_bits() == 0 { -0.0 } else { 0.0 };
     }
     let mutated = dump(&ast);
@@ -8459,7 +8461,7 @@ fn mutate_part_import_symbol_property_uses() {
     {
         let target = &mut ast.parts[0];
         let mut m = HashMap::new();
-        m.insert(alloc.str("p"), SymbolUse { count_estimate: 1 });
+        m.insert(alloc.slice(b"p"), SymbolUse { count_estimate: 1 });
         target.import_symbol_property_uses.insert(Ref::default(), m);
     }
     let mutated = dump(&ast);
@@ -9150,7 +9152,7 @@ fn mutate_symbol_original_name() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast.symbols[0];
-        target.original_name = alloc.str("mutated");
+        target.original_name = alloc.slice(b"mutated");
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating Symbol.original_name did not change dump");

@@ -1258,6 +1258,9 @@ func TestZZOracle(t *testing.T) {
 		{[]string{"--color=false", "--log-limit=1"}, fs.MockUnix, "/work", "/work/val.json", `{"a": true, "b": 1, "c": null}`, true},
 		// Lone surrogate key on invalid value (tests Go %q on WTF-8 key)
 		{[]string{"--color=false"}, fs.MockUnix, "/work", "/work/surr.json", `{"\uD800": true}`, true},
+		// Lone surrogates in names that are kept (Go keeps them as bytes that aren't UTF-8)
+		{[]string{"--color=false"}, fs.MockUnix, "/work", "/work/surr.json", `{"\uD800": "x", "a\uDFFF": false, "b": "\uD83D", "\uD800\uD800": "\uDC00\uD800"}`, true},
+		{[]string{"--color=false"}, fs.MockUnix, "/work", "/work/surr.json", `{"\uD800": "1", "\uD801": "2", "\uFFFD": "3", "\uFFFD\uFFFD\uFFFD": "4"}`, true},
 	}
 	for _, tc := range mcParseCases {
 		files := map[string]string{}
@@ -1328,6 +1331,13 @@ func TestZZOracle(t *testing.T) {
 			[]string{},
 			ascii,
 		)
+	}
+
+	// Names with lone surrogates the way "helpers.UTF16ToString" writes them
+	for _, ascii := range []bool{false, true} {
+		emitPrintMC([][2]string{{"\xed\xa0\x80", "\xed\xbf\xbf"}, {"a\xed\xa0\x80", ""}, {"b", "x\xed\xa0\x80y"}}, []bool{false, true, false}, []string{"b", "\xed\xa0\x80"}, ascii)
+		emitPrintMC([][2]string{{"\xed\xa0\x80", "1"}, {"\xed\xa0\x81", "2"}, {"\ufffd", "3"}}, []bool{false, false, false}, []string{}, ascii)
+		emitPrintMC([][2]string{{"\xed\xa0\x80", "1"}, {"\xed\xa0\x81", "2"}}, []bool{false, false}, []string{"\xed\xa0\x81", "\xed\xa0\x80"}, ascii)
 	}
 
 	// 150 generated printMangleCache cases

@@ -29,6 +29,7 @@ fn scope_state(p: &Parser<'_>, b: &mut String) {
         let mut members: Vec<_> = s.members.iter().collect();
         members.sort_by_key(|(&name, _)| name);
         for (name, m) in members {
+            let name = std::str::from_utf8(name).unwrap();
             write!(b, "m{name}={}.{}@{}", m.r#ref.source_index, m.r#ref.inner_index, m.loc.start).unwrap();
         }
         for m in &s.replaced {
@@ -43,7 +44,7 @@ fn scope_state(p: &Parser<'_>, b: &mut String) {
         write!(
             b,
             "{}:{}:{}:{}:{}.{}",
-            s.original_name,
+            std::str::from_utf8(s.original_name).unwrap(),
             s.kind as u8,
             s.flags.0,
             s.use_count_estimate,
@@ -191,7 +192,7 @@ fn scopes_golden() {
                         _ => 37,
                     };
                     let size = if start >= 32 { 4 } else { 1 };
-                    let name = std::str::from_utf8(&source.contents[start..start + size]).unwrap();
+                    let name = &source.contents[start..start + size];
                     let r = p.declare_symbol(SYMBOLS[n()], Loc { start: start as i32 }, name);
                     write!(b, "d{}.{}", r.source_index, r.inner_index).unwrap();
                 }
@@ -254,7 +255,7 @@ fn scopes_golden() {
                     }
                 }
                 b'N' => {
-                    for (i, name) in ["x", "y", "z", "f"].into_iter().enumerate() {
+                    for (i, name) in [&b"x"[..], b"y", b"z", b"f"].into_iter().enumerate() {
                         let r = p.new_symbol(ast::SymbolOther, name);
                         p.symbols[r.inner_index as usize].flags = ast::SymbolFlags(i as u16);
                         p.symbols[r.inner_index as usize].use_count_estimate = i as u32 + 1;

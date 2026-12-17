@@ -1150,10 +1150,10 @@ fn golden_clone_mangle_cache() {
             if !f[2].is_empty() {
                 for item in f[2].split(';') {
                     let mut it = item.splitn(3, ':');
-                    let k = unhex_str(it.next().unwrap());
+                    let k = unhex(it.next().unwrap());
                     let tag = it.next().unwrap();
                     let val = it.next().unwrap();
-                    m.insert(k, if tag == "s" { Some(unhex_str(val)) } else { None });
+                    m.insert(k, if tag == "s" { Some(unhex(val)) } else { None });
                 }
             }
             Some(m)
@@ -1162,12 +1162,12 @@ fn golden_clone_mangle_cache() {
         let cloned = clone_mangle_cache(&log, input.as_ref());
         assert_eq!(cloned.is_none(), f[3] == "1", "{ctx}: is_none");
         let out_enc = if let Some(ref cloned) = cloned {
-            let mut keys: Vec<&String> = cloned.keys().collect();
+            let mut keys: Vec<&Vec<u8>> = cloned.keys().collect();
             keys.sort();
             keys.iter()
                 .map(|k| match &cloned[*k] {
-                    Some(s) => format!("{}:s:{}", hex_str(k), hex_str(s)),
-                    None => format!("{}:f:", hex_str(k)),
+                    Some(s) => format!("{}:s:{}", hex_bytes(k), hex_bytes(s)),
+                    None => format!("{}:f:", hex_bytes(k)),
                 })
                 .collect::<Vec<_>>()
                 .join(";")

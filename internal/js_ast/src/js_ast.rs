@@ -539,6 +539,12 @@ impl<'a> Expr<'a> {
 // a comment, JSX text, or the raw contents of a template). That isn't
 // necessarily valid UTF-8, so it's "&'a [u8]". A Go "[]uint16" is "&'a [u16]".
 //
+// The same goes for names that can come from a string literal (the name of a
+// property that is mangled, a member of a TypeScript enum, the comment of an
+// inlined enum value): Go writes a lone surrogate in a string literal as
+// three bytes that aren't valid UTF-8. Names that can only be identifiers
+// stay "&'a str".
+//
 // The Go version of this is an interface, and each expression is a pointer to
 // one of the types below. Here it's an enum with a variant for each of those
 // types. The name of a variant is the name of its type, so the Go type switch
@@ -1016,7 +1022,7 @@ pub struct ERegExp<'a> {
 #[derive(Default, Debug)]
 pub struct EInlinedEnum<'a> {
     pub value: Expr<'a>,
-    pub comment: &'a str,
+    pub comment: &'a [u8],
 }
 
 go_flags! {
@@ -1568,7 +1574,9 @@ pub struct Scope<'a> {
 
     pub parent: Option<ScopeId>,
     pub children: StdVec<ScopeId>,
-    pub members: HashMap<&'a str, ScopeMember>,
+    // Note: The keys are bytes, like the names of symbols (see the note on strings above "E"),
+    // so that looking up the name of a symbol doesn't have to convert it
+    pub members: HashMap<&'a [u8], ScopeMember>,
     pub replaced: StdVec<ScopeMember>,
     pub generated: StdVec<Ref>,
 
@@ -1668,7 +1676,7 @@ pub struct TSNamespaceScope<'a> {
     // generated proxy symbols that represent the property access "x3.y". This
     // map is unique per namespace block because "x3" is the argument symbol that
     // is specific to that particular namespace block.
-    pub lazily_generated_propery_accesses: HashMap<&'a str, Ref>,
+    pub lazily_generated_propery_accesses: HashMap<&'a [u8], Ref>,
 
     // This is specific to this namespace block. It's the argument of the
     // immediately-invoked function expression that the namespace block is
@@ -1711,7 +1719,7 @@ pub struct TSNamespaceScope<'a> {
     pub is_enum_scope: bool,
 }
 
-pub type TSNamespaceMembers<'a> = HashMap<&'a str, TSNamespaceMember<'a>>;
+pub type TSNamespaceMembers<'a> = HashMap<&'a [u8], TSNamespaceMember<'a>>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct TSNamespaceMember<'a> {
@@ -1868,7 +1876,7 @@ pub struct AST<'a> {
 
     // This contains all top-level exported TypeScript enum constants. It exists
     // to enable cross-module inlining of constant enums.
-    pub ts_enums: HashMap<Ref, HashMap<&'a str, TSEnumValue<'a>>>,
+    pub ts_enums: HashMap<Ref, HashMap<&'a [u8], TSEnumValue<'a>>>,
 
     // This contains the values of all detected inlinable constants. It exists
     // to enable cross-module inlining of these constants.
@@ -1876,11 +1884,11 @@ pub struct AST<'a> {
 
     // Properties in here are represented as symbols instead of strings, which
     // allows them to be renamed to smaller names.
-    pub mangled_props: HashMap<&'a str, Ref>,
+    pub mangled_props: HashMap<&'a [u8], Ref>,
 
     // Properties in here are existing non-mangled properties in the source code
     // and must not be used when generating mangled names to avoid a collision.
-    pub reserved_props: HashMap<&'a str, bool>,
+    pub reserved_props: HashMap<&'a [u8], bool>,
 
     // These are stored at the AST level instead of on individual AST nodes so
     // they can be manipulated efficiently without a full AST traversal
@@ -2071,7 +2079,7 @@ pub struct Part<'a> {
     // value or not. This is only known during linking. So we defer adding
     // a dependency on these imported symbols until we know whether the
     // property access is an inlined enum value or not.
-    pub import_symbol_property_uses: HashMap<Ref, HashMap<&'a str, SymbolUse>>,
+    pub import_symbol_property_uses: HashMap<Ref, HashMap<&'a [u8], SymbolUse>>,
 
     // The indices of the other parts in this file that are needed if this part
     // is needed.

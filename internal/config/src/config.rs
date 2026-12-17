@@ -497,8 +497,10 @@ impl CancelFlag {
 
 // Note: The validated mangle cache contains strings or false. A missing
 // mapping, a reserved name (false), and a disabled cache (nil) are distinct.
-pub type MangleCache = HashMap<String, Option<String>>;
-pub type MangleCacheCallback<'cb> = dyn FnMut(Option<&mut MangleCache>, &mut HashMap<String, bool>) + 'cb;
+// Note: The names are bytes and not strings because they can come from string literals with
+// lone surrogates (in the JSON file of the cache, or in the code), which Go keeps as bytes
+pub type MangleCache = HashMap<Vec<u8>, Option<Vec<u8>>>;
+pub type MangleCacheCallback<'cb> = dyn FnMut(Option<&mut MangleCache>, &mut HashMap<Vec<u8>, bool>) + 'cb;
 pub type ExclusiveMangleCacheUpdate = Arc<dyn Fn(&mut MangleCacheCallback<'_>) + Send + Sync>;
 
 #[derive(Default)]

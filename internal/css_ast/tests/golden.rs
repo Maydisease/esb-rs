@@ -43,7 +43,7 @@ impl Fixtures {
                 (ast::SymbolUnbound, "", Ref { source_index: 0, inner_index: 2 }),
                 (ast::SymbolUnbound, "", Ref { source_index: 1, inner_index: 3 }),
             ] {
-                let symbol = ast::Symbol { kind, original_name, ..Default::default() };
+                let symbol = ast::Symbol { kind, original_name: original_name.as_bytes(), ..Default::default() };
                 symbol.set_link(link);
                 row.push(symbol);
             }

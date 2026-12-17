@@ -180,7 +180,7 @@ impl<'a> Printer<'a> {
                     return Some(Expr {
                         loc,
                         data: E::EInlinedEnum(
-                            self.alloc.new_box(EInlinedEnum { value: inlined_value, comment: e.name }),
+                            self.alloc.new_box(EInlinedEnum { value: inlined_value, comment: e.name.as_bytes() }),
                         ),
                     });
                 }

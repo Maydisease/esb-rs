@@ -1073,19 +1073,19 @@ pub(crate) fn convert_errors_and_warnings_to_internal(errors: &[Message], warnin
 
 // Note: In Go, mangleCache is "map[string]interface{}" and values other than
 // string or false report "Expected %q in mangle cache to map to either a string
-// or false". Here MangleCache is typed as HashMap<String, Option<String>>
+// or false". Here MangleCache is typed as HashMap<Vec<u8>, Option<Vec<u8>>>
 // (with None representing false), so invalid value types are unrepresentable.
 pub(crate) fn clone_mangle_cache(log: &Log, mangle_cache: Option<&MangleCache>) -> Option<MangleCache> {
     let mangle_cache = mangle_cache?;
     let mut clone = HashMap::with_capacity(mangle_cache.len());
     for (k, v) in mangle_cache {
-        if v.as_deref() == Some("__proto__") {
+        if v.as_deref() == Some(&b"__proto__"[..]) {
             // This could cause problems for our binary serialization protocol. It's
             // also unnecessary because we already avoid mangling this property name.
             log.add_error(
                 None,
                 logger::Range::default(),
-                format!("Invalid identifier name {} in mangle cache", strconv::quote_str(k)),
+                format!("Invalid identifier name {} in mangle cache", strconv::quote(k)),
             );
         } else {
             clone.insert(k.clone(), v.clone());

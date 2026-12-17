@@ -88,10 +88,10 @@ pub(super) struct BinaryExprVisitor<'a> {
 
 impl<'a> Parser<'a> {
     // js_parser.go:12809, also needed when declaring symbols.
-    pub(super) fn check_for_unrepresentable_identifier(&mut self, loc: Loc, name: &'a str) {
+    pub(super) fn check_for_unrepresentable_identifier(&mut self, loc: Loc, name: &'a [u8]) {
         if self.options.ascii_only
             && self.options.unsupported_js_features.has(compat::UNICODE_ESCAPES)
-            && helpers::contains_non_bmp_code_point(name.as_bytes())
+            && helpers::contains_non_bmp_code_point(name)
             && self.unrepresentable_identifiers.insert(name)
         {
             let where_ = config::pretty_print_target_environment(
@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                 self.options.unsupported_js_feature_overrides_mask,
             );
             let r = js_lexer::range_of_identifier(self.source, loc);
-            self.log.add_error(Some(&mut self.tracker), r, format!("{} cannot be escaped in {where_} but you can set the charset to \"utf8\" to allow unescaped Unicode characters", go_std::strconv::quote(name.as_bytes())));
+            self.log.add_error(Some(&mut self.tracker), r, format!("{} cannot be escaped in {where_} but you can set the charset to \"utf8\" to allow unescaped Unicode characters", go_std::strconv::quote(name)));
         }
     }
 }

@@ -199,19 +199,19 @@ HARNESS = {
     ),
     "TSNamespaceMember": (
         "ast_with_ts_namespace(alloc)",
-        "ast.scopes[TSNamespaceMembersId(0)].get_mut(\"prop\").unwrap()",
+        "ast.scopes[TSNamespaceMembersId(0)].get_mut(&b\"prop\"[..]).unwrap()",
     ),
     "TSNamespaceMemberNamespace": (
         "ast_with_ts_namespace(alloc)",
-        "match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(\"sub\").unwrap().data { TSNamespaceMemberData::TSNamespaceMemberNamespace(x) => x, _ => unreachable!() }",
+        "match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(&b\"sub\"[..]).unwrap().data { TSNamespaceMemberData::TSNamespaceMemberNamespace(x) => x, _ => unreachable!() }",
     ),
     "TSNamespaceMemberEnumNumber": (
         "ast_with_ts_namespace(alloc)",
-        "match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(\"num\").unwrap().data { TSNamespaceMemberData::TSNamespaceMemberEnumNumber(x) => x, _ => unreachable!() }",
+        "match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(&b\"num\"[..]).unwrap().data { TSNamespaceMemberData::TSNamespaceMemberEnumNumber(x) => x, _ => unreachable!() }",
     ),
     "TSNamespaceMemberEnumString": (
         "ast_with_ts_namespace(alloc)",
-        "match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(\"str\").unwrap().data { TSNamespaceMemberData::TSNamespaceMemberEnumString(x) => x, _ => unreachable!() }",
+        "match &mut ast.scopes[TSNamespaceMembersId(0)].get_mut(&b\"str\"[..]).unwrap().data { TSNamespaceMemberData::TSNamespaceMemberEnumString(x) => x, _ => unreachable!() }",
     ),
     "ModuleTypeData": (
         "ast_base(alloc)",
@@ -223,7 +223,7 @@ HARNESS = {
     ),
     "TSEnumValue": (
         "ast_with_ts_enum_val(alloc)",
-        "ast.ts_enums.get_mut(&Ref::default()).unwrap().get_mut(\"k\").unwrap()",
+        "ast.ts_enums.get_mut(&Ref::default()).unwrap().get_mut(&b\"k\"[..]).unwrap()",
     ),
     "ConstValue": (
         "ast_with_const_val(alloc)",
@@ -530,26 +530,28 @@ def mutation_expr(struct_name: str, fname: str, ftype: str) -> str:
         return f"target.{fname}.insert(Loc {{ start: 7 }}, vec![alloc.slice(b\"/* c */\")]);"
     if t == "HashMap<Ref, StdVec<u32>>":
         return f"target.{fname}.insert(Ref {{ source_index: 0, inner_index: 9 }}, vec![1]);"
-    if t == "HashMap<Ref, HashMap<&'a str, TSEnumValue<'a>>>":
-        return f"let mut m = HashMap::new(); m.insert(alloc.str(\"x\"), TSEnumValue::default()); target.{fname}.insert(Ref::default(), m);"
+    if t == "HashMap<Ref, HashMap<&'a [u8], TSEnumValue<'a>>>":
+        return f"let mut m = HashMap::new(); m.insert(alloc.slice(b\"x\"), TSEnumValue::default()); target.{fname}.insert(Ref::default(), m);"
     if t == "HashMap<Ref, ConstValue<'a>>":
         return f"target.{fname}.insert(Ref::default(), ConstValue::default());"
     if t == "HashMap<&'a str, Ref>":
         return f"target.{fname}.insert(alloc.str(\"mut_key\"), Ref {{ source_index: 0, inner_index: 1 }});"
-    if t == "HashMap<&'a str, bool>":
-        return f"target.{fname}.insert(alloc.str(\"mut_key\"), true);"
+    if t == "HashMap<&'a [u8], Ref>":
+        return f"target.{fname}.insert(alloc.slice(b\"mut_key\"), Ref {{ source_index: 0, inner_index: 1 }});"
+    if t == "HashMap<&'a [u8], bool>":
+        return f"target.{fname}.insert(alloc.slice(b\"mut_key\"), true);"
     if t == "HashMap<Ref, NamedImport<'a>>":
         return f"target.{fname}.insert(Ref::default(), NamedImport::default());"
     if t == "HashMap<&'a str, NamedExport>":
         return f"target.{fname}.insert(alloc.str(\"mut_key\"), NamedExport::default());"
-    if t == "HashMap<&'a str, ScopeMember>":
-        return f"target.{fname}.insert(alloc.str(\"mut_key\"), ScopeMember::default());"
+    if t == "HashMap<&'a [u8], ScopeMember>":
+        return f"target.{fname}.insert(alloc.slice(b\"mut_key\"), ScopeMember::default());"
     if t == "HashMap<Ref, SymbolUse>":
         return f"target.{fname}.insert(Ref::default(), SymbolUse {{ count_estimate: 1 }});"
     if t == "HashMap<Ref, SymbolCallUse>":
         return f"target.{fname}.insert(Ref::default(), SymbolCallUse {{ call_count_estimate: 1, single_arg_non_spread_call_count_estimate: 0 }});"
-    if t == "HashMap<Ref, HashMap<&'a str, SymbolUse>>":
-        return f"let mut m = HashMap::new(); m.insert(alloc.str(\"p\"), SymbolUse {{ count_estimate: 1 }}); target.{fname}.insert(Ref::default(), m);"
+    if t == "HashMap<Ref, HashMap<&'a [u8], SymbolUse>>":
+        return f"let mut m = HashMap::new(); m.insert(alloc.slice(b\"p\"), SymbolUse {{ count_estimate: 1 }}); target.{fname}.insert(Ref::default(), m);"
     raise ValueError(f"Unhandled field type for {struct_name}.{fname}: {ftype}")
 
 
@@ -736,7 +738,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
     let ns0 = ast.scopes.new_ts_namespace_members();
     let ns1 = ast.scopes.new_ts_namespace_members();
     ast.scopes[ns1].insert(
-        alloc.str("inner"),
+        alloc.slice(b"inner"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberProperty(TSNamespaceMemberProperty),
             loc: Loc::default(),
@@ -744,7 +746,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("prop"),
+        alloc.slice(b"prop"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberProperty(TSNamespaceMemberProperty),
             loc: Loc::default(),
@@ -752,7 +754,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("sub"),
+        alloc.slice(b"sub"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberNamespace(TSNamespaceMemberNamespace {
                 exported_members: ns1,
@@ -762,7 +764,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("num"),
+        alloc.slice(b"num"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberEnumNumber(TSNamespaceMemberEnumNumber {
                 value: 0.0,
@@ -772,7 +774,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
         },
     );
     ast.scopes[ns0].insert(
-        alloc.str("str"),
+        alloc.slice(b"str"),
         TSNamespaceMember {
             data: TSNamespaceMemberData::TSNamespaceMemberEnumString(TSNamespaceMemberEnumString {
                 value: &[],
@@ -799,7 +801,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
 fn ast_with_ts_enum_val<'a>(alloc: Alloc<'a>) -> AST<'a> {
     let mut ast = ast_base(alloc);
     let mut inner = HashMap::new();
-    inner.insert(alloc.str("k"), TSEnumValue::default());
+    inner.insert(alloc.slice(b"k"), TSEnumValue::default());
     ast.ts_enums.insert(Ref::default(), inner);
     ast
 }

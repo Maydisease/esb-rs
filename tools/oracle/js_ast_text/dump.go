@@ -526,34 +526,34 @@ func assertOrWithKeywordName(k ast.AssertOrWithKeyword) string {
 
 func symbolKindName(k ast.SymbolKind) string {
 	names := [...]string{
-		ast.SymbolUnbound:                  "SymbolUnbound",
-		ast.SymbolHoisted:                  "SymbolHoisted",
-		ast.SymbolHoistedFunction:          "SymbolHoistedFunction",
-		ast.SymbolCatchIdentifier:          "SymbolCatchIdentifier",
-		ast.SymbolGeneratorOrAsyncFunction: "SymbolGeneratorOrAsyncFunction",
-		ast.SymbolArguments:                "SymbolArguments",
-		ast.SymbolClass:                    "SymbolClass",
+		ast.SymbolUnbound:                    "SymbolUnbound",
+		ast.SymbolHoisted:                    "SymbolHoisted",
+		ast.SymbolHoistedFunction:            "SymbolHoistedFunction",
+		ast.SymbolCatchIdentifier:            "SymbolCatchIdentifier",
+		ast.SymbolGeneratorOrAsyncFunction:   "SymbolGeneratorOrAsyncFunction",
+		ast.SymbolArguments:                  "SymbolArguments",
+		ast.SymbolClass:                      "SymbolClass",
 		ast.SymbolClassInComputedPropertyKey: "SymbolClassInComputedPropertyKey",
-		ast.SymbolPrivateField:             "SymbolPrivateField",
-		ast.SymbolPrivateMethod:            "SymbolPrivateMethod",
-		ast.SymbolPrivateGet:               "SymbolPrivateGet",
-		ast.SymbolPrivateSet:               "SymbolPrivateSet",
-		ast.SymbolPrivateGetSetPair:        "SymbolPrivateGetSetPair",
-		ast.SymbolPrivateStaticField:       "SymbolPrivateStaticField",
-		ast.SymbolPrivateStaticMethod:      "SymbolPrivateStaticMethod",
-		ast.SymbolPrivateStaticGet:         "SymbolPrivateStaticGet",
-		ast.SymbolPrivateStaticSet:         "SymbolPrivateStaticSet",
-		ast.SymbolPrivateStaticGetSetPair:  "SymbolPrivateStaticGetSetPair",
-		ast.SymbolLabel:                    "SymbolLabel",
-		ast.SymbolTSEnum:                   "SymbolTSEnum",
-		ast.SymbolTSNamespace:              "SymbolTSNamespace",
-		ast.SymbolImport:                   "SymbolImport",
-		ast.SymbolConst:                    "SymbolConst",
-		ast.SymbolInjected:                 "SymbolInjected",
-		ast.SymbolMangledProp:              "SymbolMangledProp",
-		ast.SymbolGlobalCSS:                "SymbolGlobalCSS",
-		ast.SymbolLocalCSS:                 "SymbolLocalCSS",
-		ast.SymbolOther:                    "SymbolOther",
+		ast.SymbolPrivateField:               "SymbolPrivateField",
+		ast.SymbolPrivateMethod:              "SymbolPrivateMethod",
+		ast.SymbolPrivateGet:                 "SymbolPrivateGet",
+		ast.SymbolPrivateSet:                 "SymbolPrivateSet",
+		ast.SymbolPrivateGetSetPair:          "SymbolPrivateGetSetPair",
+		ast.SymbolPrivateStaticField:         "SymbolPrivateStaticField",
+		ast.SymbolPrivateStaticMethod:        "SymbolPrivateStaticMethod",
+		ast.SymbolPrivateStaticGet:           "SymbolPrivateStaticGet",
+		ast.SymbolPrivateStaticSet:           "SymbolPrivateStaticSet",
+		ast.SymbolPrivateStaticGetSetPair:    "SymbolPrivateStaticGetSetPair",
+		ast.SymbolLabel:                      "SymbolLabel",
+		ast.SymbolTSEnum:                     "SymbolTSEnum",
+		ast.SymbolTSNamespace:                "SymbolTSNamespace",
+		ast.SymbolImport:                     "SymbolImport",
+		ast.SymbolConst:                      "SymbolConst",
+		ast.SymbolInjected:                   "SymbolInjected",
+		ast.SymbolMangledProp:                "SymbolMangledProp",
+		ast.SymbolGlobalCSS:                  "SymbolGlobalCSS",
+		ast.SymbolLocalCSS:                   "SymbolLocalCSS",
+		ast.SymbolOther:                      "SymbolOther",
 	}
 	return names[k]
 }
@@ -791,7 +791,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 			for _, k := range keys {
 				val := inner[k]
 				d.indent(3)
-				d.writeStr("TSEnums.Key", k)
+				d.writeBytes(k) // Not necessarily UTF-8: this can come from a string literal
 				d.sb.WriteByte(':')
 				wroteAny := false
 				if val.String != nil {
@@ -845,7 +845,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 		fmt.Fprintf(&d.sb, "mangled_props [%d]\n", len(keys))
 		for _, k := range keys {
 			d.indent(2)
-			d.writeStr("MangledProps.Key", k)
+			d.writeBytes(k) // Not necessarily UTF-8: this can come from a string literal
 			d.sb.WriteString(": ")
 			d.writeRef(tree.MangledProps[k])
 			d.sb.WriteByte('\n')
@@ -861,7 +861,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 		fmt.Fprintf(&d.sb, "reserved_props [%d]\n", len(keys))
 		for _, k := range keys {
 			d.indent(2)
-			d.writeStr("ReservedProps.Key", k)
+			d.writeBytes(k) // Not necessarily UTF-8: this can come from a string literal
 			fmt.Fprintf(&d.sb, ": %t\n", tree.ReservedProps[k])
 		}
 	}
@@ -932,7 +932,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 		sym := &tree.Symbols[i]
 		d.indent(2)
 		fmt.Fprintf(&d.sb, "%d: Symbol ", i)
-		d.writeStr("Symbol.OriginalName", sym.OriginalName)
+		d.writeBytes(sym.OriginalName) // Not necessarily UTF-8: this can come from a string literal
 		fmt.Fprintf(&d.sb, " kind=%s link=", symbolKindName(sym.Kind))
 		d.writeRef(sym.Link)
 		if sym.UseCountEstimate != 0 {
@@ -974,7 +974,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 			for _, k := range keys {
 				member := m[k]
 				d.indent(3)
-				d.writeStr("TSNamespaceMembers.Key", k)
+				d.writeBytes(k) // Not necessarily UTF-8: this can come from a string literal
 				d.sb.WriteString(": ")
 				switch data := member.Data.(type) {
 				case *js_ast.TSNamespaceMemberProperty, js_ast.TSNamespaceMemberProperty:
@@ -1064,7 +1064,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 			for _, k := range keys {
 				m := s.Members[k]
 				d.indent(4)
-				d.writeStr("Scope.Members.Key", k)
+				d.writeBytes(k) // Bytes, like the names of symbols
 				d.sb.WriteString(": ")
 				d.writeRef(m.Ref)
 				fmt.Fprintf(&d.sb, "@%d\n", m.Loc.Start)
@@ -1108,7 +1108,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 				fmt.Fprintf(&d.sb, "lazily_generated_propery_accesses [%d]\n", len(keys))
 				for _, k := range keys {
 					d.indent(5)
-					d.writeStr("LazilyGeneratedProperyAccesses.Key", k)
+					d.writeBytes(k) // Bytes, like the names of symbols
 					d.sb.WriteString(": ")
 					d.writeRef(ns.LazilyGeneratedProperyAccesses[k])
 					d.sb.WriteByte('\n')
@@ -1297,7 +1297,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 				fmt.Fprintf(&d.sb, " [%d]\n", len(keys))
 				for _, k := range keys {
 					d.indent(5)
-					d.writeStr("ImportSymbolPropertyUses.Key", k)
+					d.writeBytes(k) // Not necessarily UTF-8: this can come from a string literal
 					fmt.Fprintf(&d.sb, ": %d\n", inner[k].CountEstimate)
 				}
 			}
@@ -1998,7 +1998,7 @@ func (d *dumper) writeExprInline(indent int, expr js_ast.Expr) {
 		}
 	case *js_ast.EInlinedEnum:
 		fmt.Fprintf(&d.sb, "EInlinedEnum @%d ", expr.Loc.Start)
-		d.writeStr("EInlinedEnum.Comment", e.Comment)
+		d.writeBytes(e.Comment) // Not necessarily UTF-8: this can come from a string literal
 		d.sb.WriteByte('\n')
 		d.indent(indent + 1)
 		d.sb.WriteString("value: ")

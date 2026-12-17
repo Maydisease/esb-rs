@@ -42,20 +42,20 @@ fn const_x_equals_undefined() {
     assert_eq!(
         symbols,
         [
-            ("x", SymbolConst),
-            ("require", SymbolUnbound),
-            ("exports", SymbolHoisted),
-            ("module", SymbolHoisted),
-            ("undefined", SymbolUnbound),
-            ("require_stdin", SymbolOther),
+            (&b"x"[..], SymbolConst),
+            (b"require", SymbolUnbound),
+            (b"exports", SymbolHoisted),
+            (b"module", SymbolHoisted),
+            (b"undefined", SymbolUnbound),
+            (b"require_stdin", SymbolOther),
         ]
     );
 
     let scope = &tree.scopes[tree.module_scope];
     assert_eq!((scope.kind, scope.strict_mode, scope.parent), (ScopeEntry, SloppyMode, None));
     assert_eq!(scope.members.len(), 2);
-    assert_eq!(scope.members["x"], ScopeMember { r#ref: r(0), loc: Loc { start: 6 } });
-    assert_eq!(scope.members["undefined"], ScopeMember { r#ref: r(4), loc: Loc { start: -1 } });
+    assert_eq!(scope.members[&b"x"[..]], ScopeMember { r#ref: r(0), loc: Loc { start: 6 } });
+    assert_eq!(scope.members[&b"undefined"[..]], ScopeMember { r#ref: r(4), loc: Loc { start: -1 } });
 
     assert_eq!(tree.parts.len(), 2);
     assert!(tree.parts[0].can_be_removed_if_unused && tree.parts[0].stmts.is_empty());
