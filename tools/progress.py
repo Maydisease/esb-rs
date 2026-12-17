@@ -32,6 +32,8 @@ PORTED = {
     'internal/sourcemap': 'all',
     'internal/renamer': 'all',
     'internal/css_printer': 'all',
+    # The files about declarations (css_decls*.go, css_color_spaces.go, css_reduce_calc.go) are missing
+    'internal/css_parser': {'css_parser.go': 1.0, 'css_parser_selector.go': 1.0, 'css_parser_media.go': 1.0, 'css_nesting.go': 1.0},
     'internal/api_helpers': 'all',
     'internal/js_parser': {'json_parser.go': 1.0, 'sourcemap_parser.go': 1.0, 'global_name_parser.go': 1.0},
     'internal/resolver': {'dataurl.go': 1.0},

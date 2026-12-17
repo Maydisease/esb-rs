@@ -195,6 +195,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/renamer` | Done. |
 | `internal/css_printer` | Done, tested on trees built from text. The Go tests that parse CSS first come with `css_parser`. |
 | `internal/js_ast_text` | Not an esbuild package: a text form of a whole `js_ast::AST` that Go writes (`tools/oracle/js_ast_text/dump.go`) and Rust reads and writes. It lets the parser and the printer be compared with Go separately. Done. |
+| `internal/css_parser` | `css_parser.go`, `css_parser_selector.go`, `css_parser_media.go` and `css_nesting.go`. The files that process declarations (`css_decls*.go`, `css_color_spaces.go`, `css_reduce_calc.go`, 5,400 lines) aren't ported: what the parser calls from them is in `decls_seam.rs` and does nothing, so the parser only matches Go for input and options that don't get there (the oracle leaves those out). |
 | `internal/go_url` | Not an esbuild package: what esbuild uses of Go's `net/url`. Done. |
 | `internal/js_parser` | Only `json_parser.go`, `sourcemap_parser.go` and `global_name_parser.go`. |
 | `internal/resolver` | Only `dataurl.go` (with its own base64 and percent decoding, which can use `go_std` and `go_url` now). |
