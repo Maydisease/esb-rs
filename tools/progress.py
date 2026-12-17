@@ -62,6 +62,7 @@ PORTED = {
     'internal/xxhash': 'all',
     'internal/runtime': 'all',
     'internal/cli_helpers': 'all',
+    'internal/graph': 'all',
 }
 
 

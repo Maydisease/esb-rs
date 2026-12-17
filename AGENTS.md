@@ -138,7 +138,7 @@ In this order (the first two are the decisions below, and come before code that 
    Once those land, wire `cache_ast.rs::JSCache` and `yarnpnp.rs::try_to_extract_yarn_pnp_data_from_js`,
    compare whole trees with Go through `js_ast_text`, and port `js_parser_test.go`,
    `js_parser_lower_test.go`, `ts_parser_test.go`, and `js_printer_test.go`.
-2. Finish `internal/resolver` (`resolver.go`, replacing `seam_resolver.rs`) and port `internal/graph`.
+2. Finish `internal/resolver` (`resolver.go`, replacing `seam_resolver.rs`). (`internal/graph` is now done.)
 3. `internal/bundler`, `internal/linker`, the rest of `pkg/api` and `pkg/cli`, serve and watch,
    `cmd/esbuild`.
 4. Measure the parser against Go once `js_parser` can run both passes (`tools/run_bench.sh`
@@ -228,6 +228,7 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/cache` | `cache_fs.go`, `cache.go`, and `cache_ast.go` (`CSSCache`, `JSONCache`). `JSCache::parse` awaits `js_parser::parse`. |
 | `internal/js_parser` | `json_parser.go`, `sourcemap_parser.go`, `global_name_parser.go`, the entire parse pass (`js_parser.go:1–8656`, `ts_parser.go:1–1821`), the statement/class/expression visit passes (`js_parser.go:8657–16597`, cross-wired and verified with 91k+ oracle cases), `newParser`, `ParseDefineExpr`, and `whyESModule`. Next: `js_parser_lower.go`, `js_parser_lower_class.go`, `js_parser.go:16598–18846`, and `ts_parser.go:1822–2086`. |
 | `internal/resolver` | `dataurl.go`, `tsconfig_json.go`, `package_json.go`, and `yarnpnp.go` (except `tryToExtractYarnPnPDataFromJS`, awaiting `JSCache::parse`). Next: `resolver.go` (replacing `seam_resolver.rs`). |
+| `internal/graph` | Done (`input.go`, `meta.go`, `graph.go`, 1,678-case Go oracle, zero-copy `LinkerGraph<'g>` over `Arc<Frozen<CachedJS/CSS>>`, 0 `unsafe`). |
 | `internal/api_helpers` | Done. |
 | `cmd/esbuild` | Only `stdio_protocol.go` and `version.go`. |
 | `pkg/api` | The types of `api.go`, `api_js_table.go`, `favicon.go`, and from `api_impl.go` the option validation, message conversion, message formatting and metafile analysis (lines 1–900, 1201–1253, 2216–2591). Contexts, build, transform, plugins, serve and watch aren't ported. `seam.rs` has working copies of `resolver.IsPackagePath` and `bundler.DefaultExtensionToLoaderMap` until those packages exist. Uses `go_std::path::clean_str`. |
