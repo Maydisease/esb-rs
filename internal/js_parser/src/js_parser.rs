@@ -16,8 +16,13 @@ mod expr_tests;
 mod js_parser_decls;
 #[path = "js_parser_expr.rs"]
 mod js_parser_expr;
+#[path = "js_parser_lower_class.rs"]
+mod js_parser_lower_class;
 #[path = "js_parser_visit_expr.rs"]
 mod js_parser_visit_expr;
+#[cfg(test)]
+#[path = "lower_class_tests.rs"]
+mod lower_class_tests;
 #[path = "seam.rs"]
 mod seam;
 #[path = "seam_visit_expr.rs"]
