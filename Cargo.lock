@@ -269,6 +269,19 @@ dependencies = [
 [[package]]
 name = "esbuild_js_printer"
 version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_compat",
+ "esbuild_config",
+ "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_ast_text",
+ "esbuild_logger",
+ "esbuild_renamer",
+ "esbuild_sourcemap",
+]
 
 [[package]]
 name = "esbuild_logger"
