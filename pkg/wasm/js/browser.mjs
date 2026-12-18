@@ -1,0 +1,204 @@
+// Browser SDK for esbuild-2-rust `pkg/wasm` (zero-copy + multi-worker pool).
+// Drop-in compatible `initialize` / `transform` API, plus `transformBatch` for parallel multi-file builds.
+
+const LOADER_MAP = { js: 0, jsx: 1, ts: 2, tsx: 3 };
+const TARGET_MAP = { esnext: 0, es2022: 1, es2020: 2, es2018: 3, es2017: 4, es2015: 5 };
+const FORMAT_MAP = { preserve: 0, esm: 1, cjs: 2, iife: 3 };
+
+export function encodeFlags(opts = {}) {
+  let flags = LOADER_MAP[opts.loader || "js"] ?? 0;
+  const minifyAll = Boolean(opts.minify);
+  if (minifyAll || opts.minifyWhitespace) flags |= 1 << 3;
+  if (minifyAll || opts.minifyIdentifiers) flags |= 1 << 4;
+  if (minifyAll || opts.minifySyntax) flags |= 1 << 5;
+
+  if (opts.sourcemap === "inline" || opts.sourcemap === true) {
+    flags |= 1 << 6;
+  } else if (opts.sourcemap === "external") {
+    flags |= 2 << 6;
+  }
+
+  if (opts.jsx === "preserve") {
+    flags |= 1 << 8;
+  } else if (opts.jsx === "automatic") {
+    flags |= 2 << 8;
+  }
+  if (opts.jsxDev) flags |= 1 << 10;
+  if (opts.charset === "utf8") flags |= 1 << 11;
+  if (opts.keepNames) flags |= 1 << 12;
+
+  const target = typeof opts.target === "string" ? opts.target.toLowerCase() : "esnext";
+  flags |= (TARGET_MAP[target] ?? 0) << 13;
+
+  const format = typeof opts.format === "string" ? opts.format.toLowerCase() : "preserve";
+  flags |= (FORMAT_MAP[format] ?? 0) << 16;
+
+  return flags >>> 0;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+let compiledModule = null;
+let directExports = null;
+let pool = [];
+let nextId = 1;
+
+function pickWorker() {
+  let best = pool[0];
+  for (let i = 1; i < pool.length; i++) {
+    if (pool[i].inFlight < best.inFlight) best = pool[i];
+  }
+  return best;
+}
+
+/**
+ * Initialize the browser WASM transform engine.
+ * @param {object} options
+ * @param {string | URL | Response | ArrayBuffer} options.wasmURL - URL or buffer of `esbuild_wasm.wasm`
+ * @param {boolean} [options.worker=true] - Run in Web Worker(s) (false = run directly on calling thread)
+ * @param {number | "auto"} [options.workers=1] - Number of persistent Web Workers in pool
+ * @param {string | URL} [options.workerURL] - Optional explicit URL for `worker.mjs`
+ */
+export async function initialize(options = {}) {
+  const { wasmURL, worker = true, workers = 1, workerURL } = options;
+  if (!wasmURL) throw new Error("initialize() requires `wasmURL`");
+
+  if (wasmURL instanceof ArrayBuffer || ArrayBuffer.isView(wasmURL)) {
+    compiledModule = await WebAssembly.compile(wasmURL);
+  } else if (wasmURL instanceof Response) {
+    compiledModule = WebAssembly.compileStreaming
+      ? await WebAssembly.compileStreaming(wasmURL)
+      : await WebAssembly.compile(await wasmURL.arrayBuffer());
+  } else {
+    const resp = await fetch(wasmURL);
+    if (!resp.ok) throw new Error(`Failed to fetch WASM (${resp.status}): ${wasmURL}`);
+    compiledModule = WebAssembly.compileStreaming
+      ? await WebAssembly.compileStreaming(resp)
+      : await WebAssembly.compile(await resp.arrayBuffer());
+  }
+
+  stop();
+
+  if (!worker) {
+    const inst = new WebAssembly.Instance(compiledModule, {});
+    directExports = inst.exports;
+    return;
+  }
+
+  const count =
+    workers === "auto"
+      ? Math.max(1, Math.min(typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4, 8))
+      : Math.max(1, workers | 0);
+  const wUrl = workerURL || new URL("./worker.mjs", import.meta.url);
+
+  const readyPromises = [];
+  for (let i = 0; i < count; i++) {
+    const w = new Worker(wUrl, { type: "module" });
+    const slot = { worker: w, inFlight: 0, pending: new Map() };
+    pool.push(slot);
+
+    readyPromises.push(
+      new Promise((resolve, reject) => {
+        w.onmessage = (ev) => {
+          const msg = ev.data;
+          if (msg.type === "ready") {
+            resolve();
+            return;
+          }
+          if (msg.type === "init-error") {
+            reject(new Error(msg.error));
+            return;
+          }
+          const cb = slot.pending.get(msg.id);
+          if (!cb) return;
+          slot.pending.delete(msg.id);
+          slot.inFlight--;
+          if (msg.type === "result") {
+            cb.resolve(msg);
+          } else {
+            cb.reject(new Error(msg.error));
+          }
+        };
+        w.postMessage({ type: "init", module: compiledModule });
+      })
+    );
+  }
+  await Promise.all(readyPromises);
+}
+
+/**
+ * Transform a single JS/JSX/TS/TSX source string or Uint8Array.
+ */
+export async function transform(input, options = {}) {
+  const flags = encodeFlags(options);
+  const sourcefile = options.sourcefile || "";
+  const rawBytes = Boolean(options.rawBytes);
+
+  if (directExports) {
+    const ex = directExports;
+    const bytes = input instanceof Uint8Array ? input : encoder.encode(input);
+    const sfBytes = sourcefile ? encoder.encode(sourcefile) : new Uint8Array(0);
+    const inPtr = ex.prepare_input(bytes.length);
+    new Uint8Array(ex.memory.buffer, inPtr, bytes.length).set(bytes);
+    if (sfBytes.length > 0) {
+      const sfPtr = ex.prepare_sourcefile(sfBytes.length);
+      new Uint8Array(ex.memory.buffer, sfPtr, sfBytes.length).set(sfBytes);
+    }
+    const rc = ex.transform(bytes.length, sfBytes.length, flags);
+    if (rc !== 0) {
+      throw new Error(decoder.decode(new Uint8Array(ex.memory.buffer, ex.error_ptr(), ex.error_len())));
+    }
+    const codeView = new Uint8Array(ex.memory.buffer, ex.result_ptr(), ex.result_len());
+    const mapLen = ex.map_len();
+    const mapView = mapLen > 0 ? new Uint8Array(ex.memory.buffer, ex.map_ptr(), mapLen) : null;
+    if (rawBytes) {
+      return { codeBytes: codeView.slice(), mapBytes: mapView ? mapView.slice() : new Uint8Array(0), warnings: [] };
+    }
+    return {
+      code: decoder.decode(codeView),
+      map: mapView ? decoder.decode(mapView) : "",
+      warnings: [],
+    };
+  }
+
+  if (pool.length === 0) {
+    throw new Error("Call initialize() before transform()");
+  }
+
+  const slot = pickWorker();
+  const id = nextId++;
+  slot.inFlight++;
+  return new Promise((resolve, reject) => {
+    slot.pending.set(id, {
+      resolve: (msg) =>
+        resolve(
+          rawBytes
+            ? { codeBytes: msg.codeBytes, mapBytes: msg.mapBytes, warnings: [] }
+            : { code: msg.code, map: msg.map, warnings: [] }
+        ),
+      reject,
+    });
+    const payload = { type: "transform", id, inputBytes: input, sourcefile, flags, rawBytes };
+    if (input instanceof Uint8Array && options.transferInput) {
+      slot.worker.postMessage(payload, [input.buffer]);
+    } else {
+      slot.worker.postMessage(payload);
+    }
+  });
+}
+
+/**
+ * Transform multiple files in parallel across the entire Web Worker pool.
+ */
+export function transformBatch(items) {
+  return Promise.all(items.map((item) => transform(item.input, item.options)));
+}
+
+export function stop() {
+  for (const slot of pool) {
+    slot.worker.terminate();
+  }
+  pool = [];
+  directExports = null;
+}

@@ -1,0 +1,29 @@
+[package]
+name = "esbuild_wasm"
+description = "Ultra-fast zero-copy browser WebAssembly transform kernel for esbuild-2-rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["bump-nodes"]
+bump-nodes = ["arena/bump-nodes"]
+
+[dependencies]
+arena.workspace = true
+ast.workspace = true
+compat.workspace = true
+config.workspace = true
+go_std.workspace = true
+helpers.workspace = true
+js_ast.workspace = true
+js_parser.workspace = true
+js_printer.workspace = true
+logger.workspace = true
+renamer.workspace = true
+sourcemap.workspace = true

@@ -783,6 +783,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbuild_wasm"
+version = "0.0.0"
+dependencies = [
+ "esbuild_arena",
+ "esbuild_ast",
+ "esbuild_compat",
+ "esbuild_config",
+ "esbuild_go_std",
+ "esbuild_helpers",
+ "esbuild_js_ast",
+ "esbuild_js_parser",
+ "esbuild_js_printer",
+ "esbuild_logger",
+ "esbuild_renamer",
+ "esbuild_sourcemap",
+]
+
+[[package]]
 name = "esbuild_xxhash"
 version = "0.0.0"
 

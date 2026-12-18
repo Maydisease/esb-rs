@@ -25,6 +25,7 @@ members = [
     "internal/resolver",
     "pkg/api",
     "pkg/cli",
+    "pkg/wasm",
     "internal/css_printer",
     "internal/go_regexp",
     "internal/go_url",
@@ -119,4 +120,6 @@ opt-level = 3
 [profile.wasm-release.package.esbuild_go_std]
 opt-level = 3
 [profile.wasm-release.package.esbuild_logger]
+opt-level = 3
+[profile.wasm-release.package.esbuild_wasm]
 opt-level = 3
