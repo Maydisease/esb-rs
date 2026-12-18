@@ -1,6 +1,7 @@
 import { initialize, transform, supportsModernWasm } from "./wasm/browser.mjs";
 import { EXAMPLES } from "./examples.js";
 import { STRESS_PRESETS, generateStressPayload } from "./stress.js";
+import { mountMonacoEditor } from "./editor.js";
 
 const STRESS_TEMPLATE_ID = "stress-bench";
 const EDITOR_TRUNCATE_BYTES = 160 * 1024;
@@ -136,8 +137,10 @@ const state = {
 
 // DOM references
 const elExampleList = document.getElementById("example-list");
+const elMonacoHost = document.getElementById("monaco-host");
 const elEditor = document.getElementById("code-editor");
 const elLineNumbers = document.getElementById("line-numbers");
+var monacoEditor = null;
 const elEditorMeta = document.getElementById("editor-meta");
 const elErrorBar = document.getElementById("compile-error-bar");
 const elErrorText = document.getElementById("compile-error-text");
@@ -365,31 +368,40 @@ function updateEditorMeta() {
   elEditorMeta.textContent = lineCount.toLocaleString() + " " + t("lines") + " · " + formatSize(bytes);
 }
 
-function loadActiveFileIntoEditor() {
-  var fullText = state.files[state.activeFile] || "";
+function getDisplayTextForFile(fileKey) {
+  var fullText = state.files[fileKey] || "";
   if (fullText.length > EDITOR_TRUNCATE_BYTES) {
-    state.editorTruncated = true;
     var previewLines = fullText.split("\n").slice(0, 200).join("\n");
-    elEditor.value =
-      previewLines +
-      "\n\n// ... [Preview truncated at 200 lines for smooth DOM; full " +
-      formatSize(new TextEncoder().encode(fullText).length) +
-      " payload is sent to esb-rs WASM] ...";
-    elEditor.readOnly = true;
-  } else {
-    state.editorTruncated = false;
-    elEditor.value = fullText;
-    elEditor.readOnly = false;
+    return {
+      truncated: true,
+      text:
+        previewLines +
+        "\n\n// ... [Preview truncated at 200 lines for smooth DOM; full " +
+        formatSize(new TextEncoder().encode(fullText).length) +
+        " payload is sent to esb-rs WASM] ...",
+    };
   }
-  elEditor.scrollTop = 0;
-  updateLineNumbers();
+  return { truncated: false, text: fullText };
+}
+
+function loadActiveFileIntoEditor() {
+  var info = getDisplayTextForFile(state.activeFile);
+  state.editorTruncated = info.truncated;
+  if (monacoEditor) {
+    monacoEditor.setFile(state.activeFile, info.text, info.truncated);
+  } else {
+    elEditor.value = info.text;
+    elEditor.readOnly = info.truncated;
+    elEditor.scrollTop = 0;
+    updateLineNumbers();
+  }
   updateEditorMeta();
   renderStressBar();
 }
 
 function switchFileTab(fileKey) {
   if (!state.editorTruncated) {
-    state.files[state.activeFile] = elEditor.value;
+    state.files[state.activeFile] = monacoEditor ? monacoEditor.getValue() : elEditor.value;
   }
   state.activeFile = fileKey;
   document.getElementById("tab-tsx").classList.toggle("active", fileKey === "tsx");
@@ -415,6 +427,9 @@ function switchView(viewName) {
   elPlaygroundActions.classList.toggle("hidden", !isPlay);
   document.getElementById("nav-playground").classList.toggle("active", isPlay);
   document.getElementById("nav-overview").classList.toggle("active", !isPlay);
+  if (isPlay && monacoEditor) {
+    setTimeout(function () { monacoEditor.layout(); }, 0);
+  }
 }
 
 function clearConsole() {
@@ -481,7 +496,7 @@ function setRunButtonState(mode) {
 
 async function compileAndRun(manual) {
   if (!state.editorTruncated) {
-    state.files[state.activeFile] = elEditor.value;
+    state.files[state.activeFile] = monacoEditor ? monacoEditor.getValue() : elEditor.value;
   }
   if (!state.wasmReady) return;
 
@@ -767,6 +782,7 @@ window.addEventListener("mousemove", function (ev) {
   var pct = ((ev.clientX - rect.left) / rect.width) * 100;
   pct = Math.max(25, Math.min(75, pct));
   elEditorPane.style.width = pct + "%";
+  if (monacoEditor) monacoEditor.layout();
 });
 window.addEventListener("mouseup", function () {
   if (!isDragging) return;
@@ -775,12 +791,39 @@ window.addEventListener("mouseup", function () {
   elPreviewFrame.style.pointerEvents = "";
 });
 
+function pingPreviewFrame() {
+  if (state.previewReady) return;
+  try {
+    if (elPreviewFrame.contentWindow) {
+      elPreviewFrame.contentWindow.postMessage({ type: "preview-ping" }, "*");
+    }
+  } catch (e) {
+    // ignore
+  }
+}
+
+elPreviewFrame.addEventListener("load", function () {
+  pingPreviewFrame();
+});
+
+// Retry handshake briefly in case preview.html fired preview-ready before app.js attached its listener
+var pingAttempts = 0;
+var pingInterval = setInterval(function () {
+  pingAttempts += 1;
+  if (state.previewReady || pingAttempts > 20) {
+    clearInterval(pingInterval);
+    return;
+  }
+  pingPreviewFrame();
+}, 120);
+
 // Preview iframe messages
 window.addEventListener("message", function (ev) {
   var data = ev.data;
   if (!data || !data.type) return;
   if (data.type === "preview-ready") {
     state.previewReady = true;
+    clearInterval(pingInterval);
     if (state.pendingRender) {
       var p = state.pendingRender;
       state.pendingRender = null;
@@ -792,11 +835,46 @@ window.addEventListener("message", function (ev) {
     appendConsole("error", data.message || "Runtime error");
   }
 });
+pingPreviewFrame();
+
+// Upgrade editor progressively to Monaco (VS Code engine with React/JSX/CSS IntelliSense)
+function bootMonaco() {
+  var tsxInfo = getDisplayTextForFile("tsx");
+  var cssInfo = getDisplayTextForFile("css");
+  elMonacoHost.classList.remove("hidden");
+  mountMonacoEditor({
+    containerEl: elMonacoHost,
+    initialFiles: { tsx: tsxInfo.text, css: cssInfo.text },
+    activeFile: state.activeFile,
+    onChange: function (fileKey, nextValue) {
+      if (state.editorTruncated) return;
+      state.files[fileKey] = nextValue;
+      updateEditorMeta();
+      scheduleAutoRun();
+    },
+    onRun: function () {
+      compileAndRun(true);
+    },
+  })
+    .then(function (instance) {
+      monacoEditor = instance;
+      elLineNumbers.classList.add("hidden");
+      elEditor.classList.add("hidden");
+      // Sync latest state in case user edited/switched template while Monaco was loading
+      loadActiveFileIntoEditor();
+      monacoEditor.layout();
+    })
+    .catch(function () {
+      // Keep native textarea fallback cleanly if CDN is unreachable
+      elMonacoHost.classList.add("hidden");
+    });
+}
 
 // Boot esb-rs WASM kernel
 async function boot() {
   applyI18n();
   loadActiveFileIntoEditor();
+  bootMonaco();
 
   var t0 = nowMs();
   try {

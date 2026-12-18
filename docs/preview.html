@@ -152,7 +152,12 @@
 
     window.addEventListener("message", async function (ev) {
       var data = ev.data;
-      if (!data || data.type !== "preview-render") return;
+      if (!data) return;
+      if (data.type === "preview-ping") {
+        postToParent({ type: "preview-ready" });
+        return;
+      }
+      if (data.type !== "preview-render") return;
 
       var cssEl = document.getElementById("user-css");
       if (cssEl) cssEl.textContent = data.cssCode || "";
