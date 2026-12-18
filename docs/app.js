@@ -13,6 +13,8 @@ const I18N = {
     autoRun: "自动运行",
     btnReset: "↺ 重置",
     btnRun: "▶ 运行",
+    btnRunning: "⏳ 编译中...",
+    btnRanOk: "✓ 已运行",
     sidebarExamples: "示例模板",
     sidebarOptions: "编译选项",
     optMinify: "开启 Minify 压缩",
@@ -61,6 +63,8 @@ const I18N = {
     autoRun: "Auto-run",
     btnReset: "↺ Reset",
     btnRun: "▶ Run",
+    btnRunning: "⏳ Compiling...",
+    btnRanOk: "✓ Ran",
     sidebarExamples: "Examples",
     sidebarOptions: "Compiler Options",
     optMinify: "Minify Output",
@@ -438,7 +442,36 @@ function sendToPreview(jsCode, cssCode) {
 }
 
 var compileSeq = 0;
-async function compileAndRun() {
+var runCount = 0;
+var runFlashTimer = null;
+
+function setRunButtonState(mode) {
+  var span = elBtnRun.querySelector("span");
+  if (!span) return;
+  if (runFlashTimer) {
+    clearTimeout(runFlashTimer);
+    runFlashTimer = null;
+  }
+  elBtnRun.classList.remove("running", "flash-ok");
+  if (mode === "running") {
+    elBtnRun.classList.add("running");
+    elBtnRun.disabled = true;
+    span.textContent = t("btnRunning");
+  } else if (mode === "ok") {
+    elBtnRun.disabled = false;
+    elBtnRun.classList.add("flash-ok");
+    span.textContent = t("btnRanOk");
+    runFlashTimer = setTimeout(function () {
+      elBtnRun.classList.remove("flash-ok");
+      span.textContent = t("btnRun");
+    }, 900);
+  } else {
+    elBtnRun.disabled = false;
+    span.textContent = t("btnRun");
+  }
+}
+
+async function compileAndRun(manual) {
   if (!state.editorTruncated) {
     state.files[state.activeFile] = elEditor.value;
   }
@@ -451,6 +484,11 @@ async function compileAndRun() {
   var minify = state.minify;
 
   elPreviewMeta.textContent = "target: " + target + (minify ? " · minify" : "");
+  elWasmDot.className = "dot loading";
+  elTelemetryText.textContent = "⏳ " + t("btnRunning");
+  if (manual) {
+    setRunButtonState("running");
+  }
 
   try {
     var tJs0 = nowMs();
@@ -512,14 +550,24 @@ async function compileAndRun() {
     var outCssBytes = new TextEncoder().encode(cssCode).length;
     elStatCss.textContent = formatSize(origCssBytes) + " → " + formatSize(outCssBytes) + " · " + cssMs + " ms";
 
+    runCount += 1;
     var totalMs = roundMs(jsMs + cssMs);
     var totalInBytes = origJsBytes + origCssBytes;
     var mbPerSec = totalMs > 0 ? Math.round((totalInBytes / (1024 * 1024) / (totalMs / 1000)) * 10) / 10 : 0;
     elWasmDot.className = "dot";
     elTelemetryText.textContent =
       totalInBytes >= 100 * 1024
-        ? "🦀 " + t("compileDone") + " " + totalMs + " ms (" + mbPerSec + " MB/s) · " + formatSize(totalInBytes)
-        : "🦀 " + t("compileDone") + " " + totalMs + " ms · JS 772 KiB";
+        ? "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms (" + mbPerSec + " MB/s) · " + formatSize(totalInBytes)
+        : "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms · JS 772 KiB";
+
+    var pill = document.getElementById("telemetry-pill");
+    if (pill) {
+      pill.classList.add("flash");
+      setTimeout(function () { pill.classList.remove("flash"); }, 500);
+    }
+    if (manual) {
+      setRunButtonState("ok");
+    }
 
     sendToPreview(esmRes.code, cssCode);
   } catch (err) {
@@ -529,6 +577,9 @@ async function compileAndRun() {
     elErrorText.textContent = msg;
     elWasmDot.className = "dot error";
     elTelemetryText.textContent = "⚠️ " + t("compileErr");
+    if (manual) {
+      setRunButtonState("idle");
+    }
   }
 }
 
@@ -558,7 +609,7 @@ elEditor.addEventListener("scroll", function () {
 elEditor.addEventListener("keydown", function (ev) {
   if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
     ev.preventDefault();
-    compileAndRun();
+    compileAndRun(true);
     return;
   }
   if (ev.key === "Tab") {
@@ -590,7 +641,7 @@ document.getElementById("brand-link").addEventListener("click", function (ev) {
   switchView("playground");
 });
 
-elBtnRun.addEventListener("click", function () { compileAndRun(); });
+elBtnRun.addEventListener("click", function () { compileAndRun(true); });
 elBtnReset.addEventListener("click", function () { selectExample(state.exampleId); });
 elAutoRun.addEventListener("change", function () { state.autoRun = Boolean(elAutoRun.checked); });
 elSelectTarget.addEventListener("change", function () {

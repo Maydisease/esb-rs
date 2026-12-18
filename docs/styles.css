@@ -219,6 +219,20 @@ html, body {
   background: var(--accent-hover);
 }
 
+.btn-run.running {
+  background: #d97706;
+  cursor: wait;
+}
+
+.btn-run.flash-ok {
+  background: #059669;
+}
+
+.telemetry-pill.flash {
+  border-color: #34d399;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+}
+
 .btn-run kbd {
   font-family: var(--font-sans);
   font-size: 10px;
