@@ -459,15 +459,13 @@ html, body {
   font-weight: 600;
 }
 
-.kernel-val.ready {
-  color: #34d399;
+.kernel-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
 }
 
-.kernel-foot {
-  margin-top: 8px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: #fb923c;
+.kernel-val.ready {
+  color: #34d399;
 }
 
 /* ==================== Main Content Area ==================== */
