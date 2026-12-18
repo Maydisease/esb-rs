@@ -112,7 +112,7 @@ export function generateStressPayload(presetId) {
       "      <div className='st-card'>\n" +
       "        <div className='st-head'>\n" +
       "          <div>\n" +
-      "            <span className='st-pill'>🔥 压测档位 {PRESET_LABEL} · {tier}</span>\n" +
+      "            <span className='st-pill'>压测档位 {PRESET_LABEL} · {tier}</span>\n" +
       "            <h1>大文件实时编译压测已渲染成功</h1>\n" +
       "            <p className='st-sub'>\n" +
       "              本次由 esb-rs WASM 全量编译了 <strong>{GENERATED_MODULES.toLocaleString()}</strong> 个独立 TypeScript 模块块\n" +

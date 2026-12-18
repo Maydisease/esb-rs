@@ -3,7 +3,7 @@
 export const EXAMPLES = [
   {
     id: "todolist",
-    icon: "✅",
+    iconKey: "todo",
     titleZh: "TodoList 任务清单",
     titleEn: "TodoList App",
     descZh: "React TSX + 现代 CSS 嵌套",
@@ -77,7 +77,13 @@ export default function App() {
       <div className="todo-card">
         <header className="todo-header">
           <div>
-            <h1>✅ 任务清单</h1>
+            <h1 className="todo-heading">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ea580c" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="4" />
+                <path d="M8.5 12.2l2.4 2.4 4.8-5.2" />
+              </svg>
+              <span>任务清单</span>
+            </h1>
             <p className="todo-sub">由浏览器内 esb-rs WASM 毫秒级实时编译渲染</p>
           </div>
           <div className="todo-progress">
@@ -127,7 +133,7 @@ export default function App() {
 
         <ul className="todo-list">
           {visibleTodos.length === 0 ? (
-            <li className="todo-empty">当前筛选条件下暂无任务 🎉</li>
+            <li className="todo-empty">当前筛选条件下暂无任务</li>
           ) : (
             visibleTodos.map((item) => (
               <li key={item.id} className={item.done ? "todo-item done" : "todo-item"}>
@@ -147,7 +153,10 @@ export default function App() {
                     title="删除"
                     onClick={() => removeTodo(item.id)}
                   >
-                    ✕
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
                   </button>
                 </div>
               </li>
@@ -189,6 +198,9 @@ export default function App() {
     margin: 0;
     font-size: 20px;
     color: #0f172a;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
 
   & .todo-sub {
@@ -397,7 +409,7 @@ export default function App() {
   },
   {
     id: "dashboard",
-    icon: "📊",
+    iconKey: "chart",
     titleZh: "性能对比看板",
     titleEn: "Benchmark Widget",
     descZh: "交互式柱状图 + TS 泛型",
@@ -438,7 +450,7 @@ export default function App() {
       <div className="dash-card">
         <div className="dash-top">
           <div>
-            <h2>🦀 esb-rs vs 🐹 Go esbuild</h2>
+            <h2>esb-rs vs Go esbuild</h2>
             <p>Apple M2 Max · 全部指标均经 SHA-256 校验与实测</p>
           </div>
           <div className="dash-tabs">
@@ -590,7 +602,7 @@ export default function App() {
   },
   {
     id: "css-lab",
-    icon: "🎨",
+    iconKey: "palette",
     titleZh: "CSS 嵌套与降级",
     titleEn: "Modern CSS Lab",
     descZh: "按需懒加载 esbuild-css.wasm",
@@ -608,7 +620,7 @@ export default function App() {
         <p>
           左侧 <code>styles.css</code> 使用了原生 CSS Nesting（<code>&amp;</code> 嵌套）、
           <code>inset</code> 简写与 8 位十六进制透明度。切换左侧栏的 <strong>target</strong>
-          （<code>chrome80</code> vs <code>esnext</code>）再点「📦 编译产物」，可实时对比降级结果！
+          （<code>chrome80</code> vs <code>esnext</code>）再点「编译产物」，可实时对比降级结果。
         </p>
         <div className="actions">
           <button type="button" className="btn-primary" onClick={() => setDark(!dark)}>
@@ -702,7 +714,7 @@ export default function App() {
   },
   {
     id: "ts-lowering",
-    icon: "⚡",
+    iconKey: "zap",
     titleZh: "TS 语法降级",
     titleEn: "TS Lowering",
     descZh: "Enum / ?. / ?? / 类字段",
@@ -733,7 +745,7 @@ export default function App() {
   return (
     <div className="ts-box">
       <div className="ts-card">
-        <h3>⚡ TypeScript 特性降级演示</h3>
+        <h3>TypeScript 特性降级演示</h3>
         <p className="ts-out">{stats.describe(note ? { note } : undefined)}</p>
         <p className="ts-meta">当前枚举状态：<code>{status}</code></p>
         <input
@@ -743,7 +755,7 @@ export default function App() {
           placeholder="输入备注测试 ?. 与 ?? 降级行为..."
         />
         <p className="ts-tip">
-          💡 尝试在左侧栏把 <strong>target</strong> 切换为 <code>es2017</code> 并勾选 <strong>Minify</strong>，再切到「📦 编译产物」查看 <code>#secret</code> 私有字段、<code>enum</code>、<code>?.</code> 与 <code>??</code> 的完整降级代码！
+          提示：在左侧栏把 <strong>target</strong> 切换为 <code>es2017</code> 并勾选 <strong>Minify</strong>，再切到「编译产物」查看 <code>#secret</code> 私有字段、<code>enum</code>、<code>?.</code> 与 <code>??</code> 的完整降级代码。
         </p>
       </div>
     </div>

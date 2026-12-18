@@ -2,6 +2,7 @@ import { initialize, transform, supportsModernWasm } from "./wasm/browser.mjs";
 import { EXAMPLES } from "./examples.js";
 import { STRESS_PRESETS, generateStressPayload } from "./stress.js";
 import { mountMonacoEditor } from "./editor.js";
+import { ICONS } from "./icons.js";
 
 const STRESS_TEMPLATE_ID = "stress-bench";
 const EDITOR_TRUNCATE_BYTES = 160 * 1024;
@@ -9,34 +10,34 @@ const COMPILED_TRUNCATE_CHARS = 120 * 1024;
 
 const I18N = {
   zh: {
-    navPlayground: "⚡ 在线演练场",
-    navOverview: "🏠 官网 & 性能",
+    navPlayground: "在线演练场",
+    navOverview: "官网 & 性能",
     autoRun: "自动运行",
-    btnReset: "↺ 重置",
-    btnRun: "▶ 运行",
-    btnRunning: "⏳ 编译中...",
-    btnRanOk: "✓ 已运行",
+    btnReset: "重置",
+    btnRun: "运行",
+    btnRunning: "编译中...",
+    btnRanOk: "已运行",
     sidebarExamples: "示例模板",
     sidebarOptions: "编译选项",
     optMinify: "开启 Minify 压缩",
     sidebarKernel: "WASM 内核状态",
     kernelTrack: "运行轨",
     kernelFoot: "比 Go esbuild.wasm (11.36 MiB) 缩小 15.06×",
-    compileErrorTitle: "⚠️ 编译错误",
-    tabPreview: "🖥️ 实时渲染",
-    tabCompiled: "📦 编译产物",
-    tabConsole: "📟 控制台",
+    compileErrorTitle: "编译错误",
+    tabPreview: "实时渲染",
+    tabCompiled: "编译产物",
+    tabConsole: "控制台",
     btnCopy: "复制 JS",
     btnCopyCss: "复制 CSS",
-    copied: "已复制 ✓",
+    copied: "已复制",
     consoleHint: "捕获右侧预览页的 console.log / 报错信息",
     btnClear: "清空",
     consoleEmpty: "暂无日志输出（在 TodoList 中添加任务试试）",
     heroTitle: "纯 Rust 重写的 esbuild 与 772 KiB 浏览器编译内核",
     heroDesc:
       "全部 29 个 Go 包 100% 移植，原生 CLI 产物与 Go 0.28.2 字节级一致且提速 1.26×–1.61×；浏览器端模块化 WASM 仅 772 KiB（比 Go 缩小 15.06×），支持 Chrome 80+ 双轨渐进增强与零拷贝多核编译。",
-    heroBtnPlay: "⚡ 打开在线演练场",
-    heroBtnGithub: "查看 GitHub 源码 ↗",
+    heroBtnPlay: "打开在线演练场",
+    heroBtnGithub: "查看 GitHub 源码",
     kpiSizeTitle: "WASM 体积缩减",
     kpiCliTitle: "原生 CLI 提速",
     kpiColdTitle: "WASM 冷编译加速",
@@ -48,45 +49,45 @@ const I18N = {
     trackModern: "SIMD128 现代轨",
     trackCompat: "Chrome 80 兼容轨",
     cssLazy: "358 KiB (按需)",
-    cssReady: "358 KiB ✓",
+    cssReady: "358 KiB 就绪",
     wasmLoading: "WASM 初始化中...",
     compileDone: "编译",
     compileErr: "编译出错",
     lines: "行",
     stressTitle: "大文件压测",
     stressDesc: "100 KB ~ 20 MB 实时压测",
-    btnStressBench: "⚡ 多轮吞吐压测",
-    stressRunning: "⏳ 压测中...",
+    btnStressBench: "多轮吞吐压测",
+    stressRunning: "压测中...",
   },
   en: {
-    navPlayground: "⚡ Playground",
-    navOverview: "🏠 Overview & Benchmarks",
+    navPlayground: "Playground",
+    navOverview: "Overview & Benchmarks",
     autoRun: "Auto-run",
-    btnReset: "↺ Reset",
-    btnRun: "▶ Run",
-    btnRunning: "⏳ Compiling...",
-    btnRanOk: "✓ Ran",
+    btnReset: "Reset",
+    btnRun: "Run",
+    btnRunning: "Compiling...",
+    btnRanOk: "Ran",
     sidebarExamples: "Examples",
     sidebarOptions: "Compiler Options",
     optMinify: "Minify Output",
     sidebarKernel: "WASM Kernel",
     kernelTrack: "Track",
     kernelFoot: "15.06× smaller than Go esbuild.wasm (11.36 MiB)",
-    compileErrorTitle: "⚠️ Compile Error",
-    tabPreview: "🖥️ Preview",
-    tabCompiled: "📦 Compiled",
-    tabConsole: "📟 Console",
+    compileErrorTitle: "Compile Error",
+    tabPreview: "Preview",
+    tabCompiled: "Compiled",
+    tabConsole: "Console",
     btnCopy: "Copy JS",
     btnCopyCss: "Copy CSS",
-    copied: "Copied ✓",
+    copied: "Copied",
     consoleHint: "Captures console.log & runtime errors from the preview",
     btnClear: "Clear",
     consoleEmpty: "No logs yet — try adding a task in TodoList",
     heroTitle: "Pure-Rust esbuild & 772 KiB Browser WASM Kernel",
     heroDesc:
       "All 29 Go packages ported 1:1 with byte-for-byte native parity (1.26×–1.61× faster CLI) and a modular 772 KiB browser WASM compiler (15.06× smaller than Go) with Chrome 80+ dual-track fallback.",
-    heroBtnPlay: "⚡ Launch Live Playground",
-    heroBtnGithub: "View on GitHub ↗",
+    heroBtnPlay: "Launch Live Playground",
+    heroBtnGithub: "View on GitHub",
     kpiSizeTitle: "Smaller WASM",
     kpiCliTitle: "Faster Native CLI",
     kpiColdTitle: "Faster WASM Compile",
@@ -98,15 +99,15 @@ const I18N = {
     trackModern: "SIMD128 Modern",
     trackCompat: "Chrome 80 Compat",
     cssLazy: "358 KiB (Lazy)",
-    cssReady: "358 KiB ✓",
+    cssReady: "358 KiB Ready",
     wasmLoading: "Booting WASM...",
     compileDone: "Compiled",
     compileErr: "Compile error",
     lines: "Ln",
     stressTitle: "Large File Stress",
     stressDesc: "100 KB – 20 MB Benchmark",
-    btnStressBench: "⚡ Multi-Round Bench",
-    stressRunning: "⏳ Benchmarking...",
+    btnStressBench: "Multi-Round Bench",
+    stressRunning: "Benchmarking...",
   },
 };
 
@@ -240,7 +241,7 @@ function renderStressBar() {
     var m = state.stressMeta;
     elStressNote.textContent =
       state.lang === "zh"
-        ? "🔥 已生成 " +
+        ? "已生成 " +
           formatSize(m.tsxBytes) +
           " TSX（" +
           m.tsxLines.toLocaleString() +
@@ -249,8 +250,8 @@ function renderStressBar() {
           " 模块）+ " +
           formatSize(m.cssBytes) +
           " 嵌套 CSS" +
-          (state.editorTruncated ? "（为防 textarea DOM 卡顿，编辑器仅预览前 200 行，WASM 全量编译）" : "")
-        : "🔥 Generated " +
+          (state.editorTruncated ? "（为防 DOM 卡顿，编辑器仅预览前 200 行，WASM 全量编译）" : "")
+        : "Generated " +
           formatSize(m.tsxBytes) +
           " TSX (" +
           m.tsxLines.toLocaleString() +
@@ -292,7 +293,7 @@ function renderExampleList() {
     btn.setAttribute("data-id", ex.id);
     btn.innerHTML =
       '<span class="example-icon">' +
-      ex.icon +
+      (ICONS[ex.iconKey] || ICONS.todo) +
       '</span><span><span class="example-title">' +
       (state.lang === "zh" ? ex.titleZh : ex.titleEn) +
       '</span><span class="example-desc">' +
@@ -312,7 +313,9 @@ function renderExampleList() {
   stressBtn.className = "example-btn" + (state.exampleId === STRESS_TEMPLATE_ID ? " active" : "");
   stressBtn.setAttribute("data-id", STRESS_TEMPLATE_ID);
   stressBtn.innerHTML =
-    '<span class="example-icon">🔥</span><span><span class="example-title">' +
+    '<span class="example-icon">' +
+    ICONS.flame +
+    '</span><span><span class="example-title">' +
     t("stressTitle") +
     '</span><span class="example-desc">' +
     t("stressDesc") +
@@ -449,7 +452,7 @@ function appendConsole(level, text) {
 
   var row = document.createElement("div");
   row.className = "console-entry " + level;
-  var prefix = level === "error" ? "✖ " : level === "warn" ? "▲ " : "› ";
+  var prefix = level === "error" ? "[ERR] " : level === "warn" ? "[WARN] " : "> ";
   row.textContent = prefix + text;
   elConsoleList.appendChild(row);
   elConsoleList.scrollTop = elConsoleList.scrollHeight;
@@ -469,7 +472,8 @@ var runCount = 0;
 var runFlashTimer = null;
 
 function setRunButtonState(mode) {
-  var span = elBtnRun.querySelector("span");
+  var iconBox = document.getElementById("btn-run-icon");
+  var span = elBtnRun.querySelector(".btn-run-label");
   if (!span) return;
   if (runFlashTimer) {
     clearTimeout(runFlashTimer);
@@ -479,17 +483,21 @@ function setRunButtonState(mode) {
   if (mode === "running") {
     elBtnRun.classList.add("running");
     elBtnRun.disabled = true;
+    if (iconBox) iconBox.innerHTML = ICONS.spinner;
     span.textContent = t("btnRunning");
   } else if (mode === "ok") {
     elBtnRun.disabled = false;
     elBtnRun.classList.add("flash-ok");
+    if (iconBox) iconBox.innerHTML = ICONS.check;
     span.textContent = t("btnRanOk");
     runFlashTimer = setTimeout(function () {
       elBtnRun.classList.remove("flash-ok");
+      if (iconBox) iconBox.innerHTML = ICONS.play;
       span.textContent = t("btnRun");
     }, 900);
   } else {
     elBtnRun.disabled = false;
+    if (iconBox) iconBox.innerHTML = ICONS.play;
     span.textContent = t("btnRun");
   }
 }
@@ -508,7 +516,7 @@ async function compileAndRun(manual) {
 
   elPreviewMeta.textContent = "target: " + target + (minify ? " · minify" : "");
   elWasmDot.className = "dot loading";
-  elTelemetryText.textContent = "⏳ " + t("btnRunning");
+  elTelemetryText.textContent = t("btnRunning");
   if (manual) {
     setRunButtonState("running");
   }
@@ -582,8 +590,8 @@ async function compileAndRun(manual) {
     elWasmDot.className = "dot";
     elTelemetryText.textContent =
       totalInBytes >= 100 * 1024
-        ? "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms (" + mbPerSec + " MB/s) · " + formatSize(totalInBytes) + " · " + compiledAt
-        : "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms · " + compiledAt;
+        ? "#" + runCount + " " + t("compileDone") + " " + totalMs + " ms (" + mbPerSec + " MB/s) · " + formatSize(totalInBytes) + " · " + compiledAt
+        : "#" + runCount + " " + t("compileDone") + " " + totalMs + " ms · " + compiledAt;
 
     var pill = document.getElementById("telemetry-pill");
     if (pill) {
@@ -601,7 +609,7 @@ async function compileAndRun(manual) {
     elErrorBar.classList.remove("hidden");
     elErrorText.textContent = msg;
     elWasmDot.className = "dot error";
-    elTelemetryText.textContent = "⚠️ " + t("compileErr");
+    elTelemetryText.textContent = t("compileErr");
     if (manual) {
       setRunButtonState("idle");
     }
@@ -693,7 +701,8 @@ elBtnStressBench.addEventListener("click", async function () {
   var rounds = isHuge ? 5 : 10;
 
   elBtnStressBench.disabled = true;
-  elBtnStressBench.textContent = t("stressRunning");
+  var benchLabel = elBtnStressBench.querySelector(".stress-bench-label");
+  if (benchLabel) benchLabel.textContent = t("stressRunning");
   elStressBenchResult.classList.remove("hidden");
   elStressBenchResult.textContent =
     state.lang === "zh"
@@ -713,8 +722,8 @@ elBtnStressBench.addEventListener("click", async function () {
     for (var r = 0; r < rounds; r++) {
       elStressBenchResult.textContent =
         state.lang === "zh"
-          ? "⏳ 正在执行第 " + (r + 1) + " / " + rounds + " 轮压测（" + formatSize(totalBytes) + "）..."
-          : "⏳ Running round " + (r + 1) + " / " + rounds + " (" + formatSize(totalBytes) + ")...";
+          ? "正在执行第 " + (r + 1) + " / " + rounds + " 轮压测（" + formatSize(totalBytes) + "）..."
+          : "Running round " + (r + 1) + " / " + rounds + " (" + formatSize(totalBytes) + ")...";
       var t0 = nowMs();
       await transform(tsxSource, jsOpts);
       await transform(cssSource, cssOpts);
@@ -728,7 +737,6 @@ elBtnStressBench.addEventListener("click", async function () {
     var mbps = med > 0 ? Math.round((totalBytes / (1024 * 1024) / (med / 1000)) * 10) / 10 : 0;
 
     elStressBenchResult.textContent =
-      "⚡ " +
       rounds +
       " 轮实测 (" +
       formatSize(totalBytes) +
@@ -748,7 +756,7 @@ elBtnStressBench.addEventListener("click", async function () {
     elStressBenchResult.textContent = "Error: " + String(err && err.message ? err.message : err);
   } finally {
     elBtnStressBench.disabled = false;
-    elBtnStressBench.textContent = t("btnStressBench");
+    if (benchLabel) benchLabel.textContent = t("btnStressBench");
   }
 });
 document.getElementById("btn-clear-console").addEventListener("click", clearConsole);
@@ -890,7 +898,7 @@ async function boot() {
     });
     var bootMs = roundMs(nowMs() - t0);
     state.wasmReady = true;
-    elKernelJsStatus.textContent = "772 KiB ✓";
+    elKernelJsStatus.textContent = "772 KiB 就绪";
     elKernelJsStatus.title = "Initialized in " + bootMs + " ms";
     elKernelJsStatus.classList.add("ready");
     elWasmDot.className = "dot";
