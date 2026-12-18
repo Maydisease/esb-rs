@@ -434,18 +434,19 @@ integrations) MUST maintain **Chrome 80+ minimum compatibility** via **progressi
 modern browsers get full modern speed/features, while older browsers (Chrome 80–95) automatically fall
 back cleanly without runtime or `WebAssembly.CompileError` failures:
 
-1. **Dual-track WASM builds** (`tools/build_wasm.sh`):
-   - **Modern track (`esbuild-transform.wasm`)**: built with `+simd128` + default modern Rust WASM
+1. **Dual-track modular WASM builds** (`tools/build_wasm.sh`, full size/speed tuning guide in `pkg/wasm/README.md`):
+   - **Modern track (`esbuild-js.wasm` + lazy `esbuild-css.wasm`)**: built with `+simd128` + default modern Rust WASM
      features (`multivalue`, `reference-types`) for Chrome 96+ / Safari 16.4+ / Firefox 89+.
-   - **Chrome 80+ compat track (`esbuild-transform-compat.wasm`)**: built with
-     `-C target-cpu=mvp -C target-feature=-simd128,-multivalue,-reference-types,+bulk-memory,+mutable-globals,+nontrapping-float-to-int,+sign-ext`
-     and verified with `wasm-opt --print-features` to use **only** Chrome 75+/80+-supported WASM
-     proposals (no `simd`, no `multivalue` [Chrome 85+], no `reference-types` [Chrome 96+]).
+   - **Chrome 80+ compat track (`esbuild-js-compat.wasm` + lazy `esbuild-css-compat.wasm`)**: built with
+     `-C target-cpu=mvp -C target-feature=-simd128,-multivalue,-reference-types,+bulk-memory,+mutable-globals,+nontrapping-fptoint,+sign-ext`
+     and strictly gated by `wasm-opt --mvp-features --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals -O0 ... -o /dev/null`
+     to use **only** Chrome 75+/80+-supported WASM proposals (no `simd`, no `multivalue` [Chrome 85+], no `reference-types` [Chrome 96+]).
+   - **Size vs. speed presets**: `tools/build_wasm.sh` defaults to `WASM_MODE=tiny` (~772 KiB `esbuild-js.wasm`, 15.06x smaller than Go); set `WASM_MODE=balanced` or `WASM_MODE=fast` (or `WASM_UNIFIED=1`) to trade binary size for higher hot-compile throughput — see `pkg/wasm/README.md`.
 2. **Runtime feature detection (`supportsModernWasm()`)**:
    - Browser SDK (`pkg/wasm/js/browser.mjs`) and Service Workers MUST run a synchronous 0ms
      `WebAssembly.validate()` micro-probe checking SIMD128 + `reference-types` + `multivalue` support:
-     - Supported (Chrome 96+): load `wasmURL` (`esbuild-transform.wasm`).
-     - Unsupported (Chrome 80–95): automatically load `wasmCompatURL` (`esbuild-transform-compat.wasm`).
+     - Supported (Chrome 96+): load `wasmURL` (`esbuild-js.wasm`) and lazily `cssWasmURL` (`esbuild-css.wasm`).
+     - Unsupported (Chrome 80–95): automatically load `wasmCompatURL` (`esbuild-js-compat.wasm`) and lazily `cssWasmCompatURL` (`esbuild-css-compat.wasm`).
 3. **Browser JS / CSS / Module-loading progressive enhancement**:
    - Keep runtime JS in `pkg/wasm/js/` and browser loaders strictly Chrome 80+ safe (no ES2021+
      `??=`/`||=`/`&&=`, no `replaceAll`, `.at()`, `Object.hasOwn`, `structuredClone`, `randomUUID`,
