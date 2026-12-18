@@ -2,9 +2,11 @@
 // and automatic fallback to native <textarea> if offline (Chrome 80+ compatible).
 
 import { REACT_DTS } from "./vendor/react-types.js";
+import { SEMANTIC_LEGEND, computeTsxSemanticTokens } from "./highlighter.js";
 
 const MONACO_CDN_BASES = [
   "https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min",
+  "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min",
   "https://unpkg.com/monaco-editor@0.45.0/min",
 ];
 
@@ -214,18 +216,50 @@ export async function mountMonacoEditor(options) {
 
   registerReactSnippets(monaco);
 
-  // Custom theme matching the esb-rs Playground palette (#0b1120)
+  // Register semantic syntax highlighter for rich VS Code One Dark Pro JSX/TSX colors
+  monaco.languages.registerDocumentSemanticTokensProvider("typescript", {
+    getLegend: function () {
+      return SEMANTIC_LEGEND;
+    },
+    provideDocumentSemanticTokens: function (model) {
+      return {
+        data: computeTsxSemanticTokens(model),
+        resultId: null,
+      };
+    },
+    releaseDocumentSemanticTokens: function () {},
+  });
+
+  // Rich VS Code One Dark Pro inspired theme matching the esb-rs Playground palette (#0b1120)
   monaco.editor.defineTheme("esb-dark", {
     base: "vs-dark",
     inherit: true,
     rules: [
       { token: "comment", foreground: "64748b", fontStyle: "italic" },
-      { token: "keyword", foreground: "fb923c" },
-      { token: "string", foreground: "34d399" },
-      { token: "number", foreground: "f472b6" },
-      { token: "type.identifier", foreground: "38bdf8" },
-      { token: "tag", foreground: "38bdf8" },
-      { token: "attribute.name", foreground: "fcd34d" },
+      { token: "keyword", foreground: "c084fc" },
+      { token: "keyword.flow", foreground: "c084fc" },
+      { token: "delimiter", foreground: "94a3b8" },
+      { token: "delimiter.bracket", foreground: "cbd5e1" },
+      { token: "string", foreground: "4ade80" },
+      { token: "number", foreground: "fb923c" },
+      { token: "regexp", foreground: "f472b6" },
+      { token: "type.identifier", foreground: "2dd4bf" },
+      { token: "identifier", foreground: "e2e8f0" },
+      // Semantic token colors (JSX tags, components, props, functions, TS types)
+      { token: "jsxTag", foreground: "f87171" },
+      { token: "jsxComponent", foreground: "fbbf24" },
+      { token: "jsxAttr", foreground: "fcd34d", fontStyle: "italic" },
+      { token: "function", foreground: "60a5fa" },
+      { token: "type", foreground: "2dd4bf" },
+      { token: "property", foreground: "93c5fd" },
+      // CSS tokens
+      { token: "tag.css", foreground: "f87171" },
+      { token: "attribute.name.css", foreground: "60a5fa" },
+      { token: "attribute.value.css", foreground: "4ade80" },
+      { token: "attribute.value.number.css", foreground: "fb923c" },
+      { token: "attribute.value.unit.css", foreground: "fb923c" },
+      { token: "attribute.value.hex.css", foreground: "fcd34d" },
+      { token: "keyword.css", foreground: "c084fc" },
     ],
     colors: {
       "editor.background": "#0b1120",
@@ -255,6 +289,7 @@ export async function mountMonacoEditor(options) {
   var editor = monaco.editor.create(containerEl, {
     model: models[activeFile] || models.tsx,
     theme: "esb-dark",
+    "semanticHighlighting.enabled": true,
     fontSize: 13,
     lineHeight: 21,
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
