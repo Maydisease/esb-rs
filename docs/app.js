@@ -1,5 +1,10 @@
 import { initialize, transform, supportsModernWasm } from "./wasm/browser.mjs";
 import { EXAMPLES } from "./examples.js";
+import { STRESS_PRESETS, generateStressPayload } from "./stress.js";
+
+const STRESS_TEMPLATE_ID = "stress-bench";
+const EDITOR_TRUNCATE_BYTES = 160 * 1024;
+const COMPILED_TRUNCATE_CHARS = 120 * 1024;
 
 const I18N = {
   zh: {
@@ -45,6 +50,10 @@ const I18N = {
     compileDone: "编译",
     compileErr: "编译出错",
     lines: "行",
+    stressTitle: "大文件压测",
+    stressDesc: "100 KB ~ 5 MB 实时压测",
+    btnStressBench: "⚡ 10 轮吞吐压测",
+    stressRunning: "⏳ 压测中...",
   },
   en: {
     navPlayground: "⚡ Playground",
@@ -89,6 +98,10 @@ const I18N = {
     compileDone: "Compiled",
     compileErr: "Compile error",
     lines: "Ln",
+    stressTitle: "Large File Stress",
+    stressDesc: "100 KB – 5 MB Benchmark",
+    btnStressBench: "⚡ Run 10-Round Bench",
+    stressRunning: "⏳ Benchmarking...",
   },
 };
 
@@ -96,6 +109,9 @@ const state = {
   lang: "zh",
   view: "playground",
   exampleId: EXAMPLES[0].id,
+  stressPresetId: "1mb",
+  editorTruncated: false,
+  stressMeta: null,
   activeFile: "tsx",
   activeOutTab: "preview",
   files: {
@@ -145,6 +161,11 @@ const elViewPlayground = document.getElementById("view-playground");
 const elViewOverview = document.getElementById("view-overview");
 const elEditorPane = document.getElementById("editor-pane");
 const elSplitHandle = document.getElementById("split-handle");
+const elStressBar = document.getElementById("stress-bar");
+const elStressSizes = document.getElementById("stress-sizes");
+const elStressNote = document.getElementById("stress-note");
+const elStressBenchResult = document.getElementById("stress-bench-result");
+const elBtnStressBench = document.getElementById("btn-stress-bench");
 
 function t(key) {
   var dict = I18N[state.lang] || I18N.zh;
@@ -174,6 +195,78 @@ function applyI18n() {
   updateEditorMeta();
 }
 
+function formatSize(bytes) {
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + " MiB";
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + " KiB";
+  return bytes + " B";
+}
+
+function renderStressBar() {
+  var isStress = state.exampleId === STRESS_TEMPLATE_ID;
+  elStressBar.classList.toggle("hidden", !isStress);
+  if (!isStress) return;
+
+  elStressSizes.innerHTML = "";
+  for (var i = 0; i < STRESS_PRESETS.length; i++) {
+    var p = STRESS_PRESETS[i];
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stress-size-btn" + (p.id === state.stressPresetId ? " active" : "");
+    btn.textContent = p.label;
+    btn.addEventListener("click", (function (presetId) {
+      return function () {
+        selectStressPreset(presetId);
+      };
+    })(p.id));
+    elStressSizes.appendChild(btn);
+  }
+
+  if (state.stressMeta) {
+    var m = state.stressMeta;
+    elStressNote.textContent =
+      state.lang === "zh"
+        ? "🔥 已生成 " +
+          formatSize(m.tsxBytes) +
+          " TSX（" +
+          m.tsxLines.toLocaleString() +
+          " 行 / " +
+          m.moduleCount +
+          " 模块）+ " +
+          formatSize(m.cssBytes) +
+          " 嵌套 CSS" +
+          (state.editorTruncated ? "（为防 textarea DOM 卡顿，编辑器仅预览前 200 行，WASM 全量编译）" : "")
+        : "🔥 Generated " +
+          formatSize(m.tsxBytes) +
+          " TSX (" +
+          m.tsxLines.toLocaleString() +
+          " lines / " +
+          m.moduleCount +
+          " modules) + " +
+          formatSize(m.cssBytes) +
+          " nested CSS" +
+          (state.editorTruncated ? " (editor shows first 200 lines; full payload compiled by WASM)" : "");
+  }
+}
+
+function selectStressPreset(presetId) {
+  state.exampleId = STRESS_TEMPLATE_ID;
+  state.stressPresetId = presetId;
+  var gen = generateStressPayload(presetId);
+  state.files.tsx = gen.tsx;
+  state.files.css = gen.css;
+  state.stressMeta = gen;
+  elStressBenchResult.classList.add("hidden");
+  elStressBenchResult.textContent = "";
+  if (state.view !== "playground") {
+    switchView("playground");
+  }
+  loadActiveFileIntoEditor();
+  renderExampleList();
+  renderStressBar();
+  clearConsole();
+  compileAndRun();
+}
+
 function renderExampleList() {
   elExampleList.innerHTML = "";
   for (var i = 0; i < EXAMPLES.length; i++) {
@@ -197,9 +290,29 @@ function renderExampleList() {
     })(ex));
     elExampleList.appendChild(btn);
   }
+
+  // 5th item: Large File Stress Test
+  var stressBtn = document.createElement("button");
+  stressBtn.type = "button";
+  stressBtn.className = "example-btn" + (state.exampleId === STRESS_TEMPLATE_ID ? " active" : "");
+  stressBtn.setAttribute("data-id", STRESS_TEMPLATE_ID);
+  stressBtn.innerHTML =
+    '<span class="example-icon">🔥</span><span><span class="example-title">' +
+    t("stressTitle") +
+    '</span><span class="example-desc">' +
+    t("stressDesc") +
+    "</span></span>";
+  stressBtn.addEventListener("click", function () {
+    selectStressPreset(state.stressPresetId || "1mb");
+  });
+  elExampleList.appendChild(stressBtn);
 }
 
 function selectExample(id) {
+  if (id === STRESS_TEMPLATE_ID) {
+    selectStressPreset(state.stressPresetId || "1mb");
+    return;
+  }
   var found = null;
   for (var i = 0; i < EXAMPLES.length; i++) {
     if (EXAMPLES[i].id === id) {
@@ -209,6 +322,7 @@ function selectExample(id) {
   }
   if (!found) return;
   state.exampleId = found.id;
+  state.stressMeta = null;
   state.files.tsx = found.tsx;
   state.files.css = found.css;
   if (state.view !== "playground") {
@@ -216,6 +330,7 @@ function selectExample(id) {
   }
   loadActiveFileIntoEditor();
   renderExampleList();
+  renderStressBar();
   clearConsole();
   compileAndRun();
 }
@@ -232,21 +347,38 @@ function updateLineNumbers() {
 }
 
 function updateEditorMeta() {
-  var text = elEditor.value || "";
-  var lineCount = text.split("\n").length;
-  var bytes = new TextEncoder().encode(text).length;
-  elEditorMeta.textContent = lineCount + " " + t("lines") + " · " + bytes + " B";
+  var fullText = state.files[state.activeFile] || "";
+  var lineCount = fullText.split("\n").length;
+  var bytes = new TextEncoder().encode(fullText).length;
+  elEditorMeta.textContent = lineCount.toLocaleString() + " " + t("lines") + " · " + formatSize(bytes);
 }
 
 function loadActiveFileIntoEditor() {
-  elEditor.value = state.files[state.activeFile] || "";
+  var fullText = state.files[state.activeFile] || "";
+  if (fullText.length > EDITOR_TRUNCATE_BYTES) {
+    state.editorTruncated = true;
+    var previewLines = fullText.split("\n").slice(0, 200).join("\n");
+    elEditor.value =
+      previewLines +
+      "\n\n// ... [Preview truncated at 200 lines for smooth DOM; full " +
+      formatSize(new TextEncoder().encode(fullText).length) +
+      " payload is sent to esb-rs WASM] ...";
+    elEditor.readOnly = true;
+  } else {
+    state.editorTruncated = false;
+    elEditor.value = fullText;
+    elEditor.readOnly = false;
+  }
   elEditor.scrollTop = 0;
   updateLineNumbers();
   updateEditorMeta();
+  renderStressBar();
 }
 
 function switchFileTab(fileKey) {
-  state.files[state.activeFile] = elEditor.value;
+  if (!state.editorTruncated) {
+    state.files[state.activeFile] = elEditor.value;
+  }
   state.activeFile = fileKey;
   document.getElementById("tab-tsx").classList.toggle("active", fileKey === "tsx");
   document.getElementById("tab-css").classList.toggle("active", fileKey === "css");
@@ -307,7 +439,9 @@ function sendToPreview(jsCode, cssCode) {
 
 var compileSeq = 0;
 async function compileAndRun() {
-  state.files[state.activeFile] = elEditor.value;
+  if (!state.editorTruncated) {
+    state.files[state.activeFile] = elEditor.value;
+  }
   if (!state.wasmReady) return;
 
   var seq = ++compileSeq;
@@ -355,20 +489,37 @@ async function compileAndRun() {
 
     state.lastCompiledJs = esmRes.code;
     state.lastCompiledCss = cssCode;
-    elCompiledJs.textContent = esmRes.code;
-    elCompiledCss.textContent = cssCode || "/* (empty) */";
+    elCompiledJs.textContent =
+      esmRes.code.length > COMPILED_TRUNCATE_CHARS
+        ? esmRes.code.slice(0, COMPILED_TRUNCATE_CHARS) +
+          "\n\n/* ... truncated display (total " +
+          formatSize(new TextEncoder().encode(esmRes.code).length) +
+          "; click Copy to copy full output) ... */"
+        : esmRes.code;
+    elCompiledCss.textContent =
+      cssCode.length > COMPILED_TRUNCATE_CHARS
+        ? cssCode.slice(0, COMPILED_TRUNCATE_CHARS) +
+          "\n\n/* ... truncated display (total " +
+          formatSize(new TextEncoder().encode(cssCode).length) +
+          ") ... */"
+        : cssCode || "/* (empty) */";
 
     var origJsBytes = new TextEncoder().encode(tsxSource).length;
     var outJsBytes = new TextEncoder().encode(esmRes.code).length;
-    elStatJs.textContent = origJsBytes + " B → " + outJsBytes + " B · " + jsMs + " ms";
+    elStatJs.textContent = formatSize(origJsBytes) + " → " + formatSize(outJsBytes) + " · " + jsMs + " ms";
 
     var origCssBytes = new TextEncoder().encode(cssSource).length;
     var outCssBytes = new TextEncoder().encode(cssCode).length;
-    elStatCss.textContent = origCssBytes + " B → " + outCssBytes + " B · " + cssMs + " ms";
+    elStatCss.textContent = formatSize(origCssBytes) + " → " + formatSize(outCssBytes) + " · " + cssMs + " ms";
 
     var totalMs = roundMs(jsMs + cssMs);
+    var totalInBytes = origJsBytes + origCssBytes;
+    var mbPerSec = totalMs > 0 ? Math.round((totalInBytes / (1024 * 1024) / (totalMs / 1000)) * 10) / 10 : 0;
     elWasmDot.className = "dot";
-    elTelemetryText.textContent = "🦀 " + t("compileDone") + " " + totalMs + " ms · JS 772 KiB";
+    elTelemetryText.textContent =
+      totalInBytes >= 100 * 1024
+        ? "🦀 " + t("compileDone") + " " + totalMs + " ms (" + mbPerSec + " MB/s) · " + formatSize(totalInBytes)
+        : "🦀 " + t("compileDone") + " " + totalMs + " ms · JS 772 KiB";
 
     sendToPreview(esmRes.code, cssCode);
   } catch (err) {
@@ -393,6 +544,7 @@ function scheduleAutoRun() {
 
 // Editor keyboard & scroll handlers
 elEditor.addEventListener("input", function () {
+  if (state.editorTruncated) return;
   state.files[state.activeFile] = elEditor.value;
   updateLineNumbers();
   updateEditorMeta();
@@ -452,6 +604,67 @@ elCheckMinify.addEventListener("change", function () {
 elBtnLang.addEventListener("click", function () {
   state.lang = state.lang === "zh" ? "en" : "zh";
   applyI18n();
+  renderStressBar();
+});
+
+elBtnStressBench.addEventListener("click", async function () {
+  if (!state.wasmReady) return;
+  var tsxSource = state.files.tsx;
+  var cssSource = state.files.css;
+  var totalBytes = new TextEncoder().encode(tsxSource).length + new TextEncoder().encode(cssSource).length;
+
+  elBtnStressBench.disabled = true;
+  elBtnStressBench.textContent = t("stressRunning");
+  elStressBenchResult.classList.remove("hidden");
+  elStressBenchResult.textContent =
+    state.lang === "zh"
+      ? "正在预热 2 轮并连续编译 10 轮（总输入 " + formatSize(totalBytes) + "）..."
+      : "Warming up (2 runs) and benchmarking 10 rounds (" + formatSize(totalBytes) + ")...";
+
+  try {
+    var jsOpts = { loader: "tsx", format: "esm", target: state.target, minify: state.minify, sourcefile: "App.tsx" };
+    var cssOpts = { loader: "css", target: state.target, minify: state.minify, sourcefile: "styles.css" };
+
+    // 2 warmups
+    for (var w = 0; w < 2; w++) {
+      await transform(tsxSource, jsOpts);
+      await transform(cssSource, cssOpts);
+    }
+
+    var times = [];
+    for (var r = 0; r < 10; r++) {
+      var t0 = nowMs();
+      await transform(tsxSource, jsOpts);
+      await transform(cssSource, cssOpts);
+      times.push(nowMs() - t0);
+    }
+    times.sort(function (a, b) { return a - b; });
+    var best = roundMs(times[0]);
+    var med = roundMs((times[4] + times[5]) / 2);
+    var p95 = roundMs(times[9]);
+    var mbps = med > 0 ? Math.round((totalBytes / (1024 * 1024) / (med / 1000)) * 10) / 10 : 0;
+
+    elStressBenchResult.textContent =
+      "⚡ 10 轮实测 (" +
+      formatSize(totalBytes) +
+      " · target=" +
+      state.target +
+      (state.minify ? " · minify" : "") +
+      ") → Best: " +
+      best +
+      " ms | Median: " +
+      med +
+      " ms | p95: " +
+      p95 +
+      " ms | 吞吐: " +
+      mbps +
+      " MB/s";
+  } catch (err) {
+    elStressBenchResult.textContent = "Error: " + String(err && err.message ? err.message : err);
+  } finally {
+    elBtnStressBench.disabled = false;
+    elBtnStressBench.textContent = t("btnStressBench");
+  }
 });
 document.getElementById("btn-clear-console").addEventListener("click", clearConsole);
 

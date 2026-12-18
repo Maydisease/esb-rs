@@ -118,6 +118,18 @@
           <div class="editor-meta" id="editor-meta">0 行 · 0 B</div>
         </div>
 
+        <!-- 大文件压测工具条（仅选中「🔥 大文件压测」时显示） -->
+        <div class="stress-bar hidden" id="stress-bar">
+          <div class="stress-bar-top">
+            <div class="stress-sizes" id="stress-sizes"></div>
+            <button type="button" class="btn-stress-bench" id="btn-stress-bench" data-i18n="btnStressBench">
+              ⚡ 10 轮吞吐压测
+            </button>
+          </div>
+          <div class="stress-note" id="stress-note"></div>
+          <div class="stress-bench-result hidden" id="stress-bench-result"></div>
+        </div>
+
         <div class="editor-wrap">
           <pre class="line-numbers" id="line-numbers" aria-hidden="true">1</pre>
           <textarea
