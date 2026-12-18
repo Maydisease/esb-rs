@@ -2,8 +2,9 @@
 
 `pkg/wasm` 将 `esbuild-2-rust` 的 JS/JSX/TS/TSX/CSS 单文件编译（`transform`）能力封装为极简零拷贝 WebAssembly 内核，提供：
 
-- **模块化拆核**：首屏仅加载 `esbuild-js.wasm`（**772.3 KB Raw / 332.0 KB Gzip**，相比 Go `esbuild.wasm` 11.36 MB 缩小 **15.06x**），CSS 内核 `esbuild-css.wasm`（**358.3 KB Raw / 168.6 KB Gzip**）仅在编译 CSS 时按需懒加载。
+- **模块化拆核**：首屏仅加载 `esbuild-js.wasm`（**772.8 KiB Raw / ~332 KiB Gzip**，相比 Go `esbuild.wasm` 11.36 MiB 缩小 **15.05x**），CSS 内核 `esbuild-css.wasm`（**359.0 KiB Raw / ~169 KiB Gzip**）仅在编译 CSS 时按需懒加载。
 - **Chrome 80+ 渐进增强双轨兼容**：自动通过 0ms `WebAssembly.validate()` 微探针在 Chrome 96+ 走 SIMD128 现代轨，在 Chrome 80–95 自动降级至 `*-compat.wasm`（通过严格字节码门禁，不含 `simd` / `multivalue` / `reference-types`）。
+- **编译期 AST `importMap` 重写**：支持在 `initialize({ importMap })` 或单次 `transform(src, { importMap })` 中传入标准映射表（兼容精确匹配与最长 `/` 前缀匹配），直接在 Rust `ast.import_records` 层改写静态 `import`、`export ... from`、动态 `import()`、`<runtime>` 辅助模块与 CSS `@import`，让编译产物直接成为 **Chrome 61+/80+ 原生可执行的标准 URL-ESM**（无需运行时 `<script type="importmap">` 或 `es-module-shims`，内网纯 HTTP 也可稳定运行，微秒级零额外开销）。
 - **零拷贝 + 多 Worker 池**：通过 `pkg/wasm/js/browser.mjs` 与 `worker.mjs` 直接写入 WASM 线性内存并支持多核并行。
 
 ---
@@ -101,6 +102,12 @@ await initialize({
   cssWasmCompatURL: "/platform/vendor/esbuild-rust-wasm/esbuild-css-compat.wasm",
   worker: true,
   workers: 1, // 或 "auto" 开启多核 Worker 池
+  // 编译期 AST 级 importMap 重写：直接产出 Chrome 61+/80+ 原生 URL-ESM（零运行时 importmap / shim）
+  importMap: {
+    react: "/vendor/react.mjs",
+    "react-dom/client": "/vendor/react.mjs",
+    "<runtime>": "/vendor/runtime.mjs",
+  },
 });
 
 const jsRes = await transform(tsxSource, { loader: "tsx", target: "chrome80", sourcemap: "inline" });

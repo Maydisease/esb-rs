@@ -97,6 +97,7 @@ thread_local! {
 #[derive(Default)]
 struct ExtraConfig<'a> {
     targets: Vec<&'a str>,
+    import_map: Vec<(&'a str, &'a str)>,
     #[cfg(feature = "js")]
     defines: Vec<(&'a str, &'a str)>,
     #[cfg(feature = "js")]
@@ -109,6 +110,7 @@ struct ExtraConfig<'a> {
 
 /// Parses a NUL-separated config buffer:
 /// - `T<target>` (e.g. `Tchrome80`, `Tes2020`, `Tchrome80,firefox78`)
+/// - `M<specifier>=<url>` (compile-time AST importMap rewrite; exact or trailing-`/` longest-prefix match)
 /// - `D<key>=<value>` (e.g. `Dimport.meta.url="http://localhost:3000/app.tsx"`)
 /// - `F<jsxFactory>`
 /// - `G<jsxFragment>`
@@ -136,6 +138,15 @@ fn parse_extra_config(buf: &[u8]) -> ExtraConfig<'_> {
                     }
                 }
             }
+            b'M' => {
+                if let Some(eq) = rest.find('=') {
+                    let key = &rest[..eq];
+                    let val = &rest[eq + 1..];
+                    if !key.is_empty() && !val.is_empty() {
+                        cfg.import_map.push((key, val));
+                    }
+                }
+            }
             #[cfg(feature = "js")]
             b'D' => {
                 if let Some(eq) = rest.find('=') {
@@ -152,6 +163,51 @@ fn parse_extra_config(buf: &[u8]) -> ExtraConfig<'_> {
         }
     }
     cfg
+}
+
+/// Rewrites module specifiers in `import_records` using WHATWG Import Map resolution rules:
+/// 1. Exact match (`specifier == key`) wins over prefix matches.
+/// 2. Trailing-slash prefix match (`key.ends_with('/') && specifier.starts_with(key)`),
+///    where the longest matching prefix wins, replaces the prefix with `value`.
+///
+/// Only rewrites module/at-rule imports (never CSS `url(...)` asset paths) and never touches
+/// ordinary JS string literals or comments.
+#[cfg(any(feature = "js", feature = "css"))]
+fn rewrite_import_records(records: &mut [ast::ImportRecord], import_map: &[(&str, &str)]) {
+    if import_map.is_empty() || records.is_empty() {
+        return;
+    }
+    for record in records.iter_mut() {
+        if record.kind == ast::ImportURL {
+            continue;
+        }
+        let Ok(spec) = std::str::from_utf8(&record.path.text) else {
+            continue;
+        };
+        let mut exact: Option<&str> = None;
+        let mut best_prefix: Option<(&str, &str)> = None;
+        for &(key, val) in import_map {
+            if spec == key {
+                exact = Some(val);
+                break;
+            }
+            if key.ends_with('/') && spec.starts_with(key) {
+                match best_prefix {
+                    Some((prev_k, _)) if key.len() <= prev_k.len() => {}
+                    _ => best_prefix = Some((key, val)),
+                }
+            }
+        }
+        if let Some(target) = exact {
+            record.path.text = target.as_bytes().to_vec();
+        } else if let Some((prefix, target)) = best_prefix {
+            let suffix = &spec[prefix.len()..];
+            let mut out = Vec::with_capacity(target.len() + suffix.len());
+            out.extend_from_slice(target.as_bytes());
+            out.extend_from_slice(suffix.as_bytes());
+            record.path.text = out;
+        }
+    }
 }
 
 fn parse_single_target(raw: &str) -> Option<(compat::Engine, compat::Semver)> {
@@ -428,6 +484,7 @@ pub fn transform_bytes_ex(input: &[u8], sourcefile: &str, config_buf: &[u8], fla
             if log.has_errors() {
                 return TransformOutput { code: Vec::new(), map: Vec::new(), error: format_log_errors(log), ok: false };
             }
+            rewrite_import_records(&mut ast.import_records, &extra.import_map);
             let symbols = SymbolMap { symbols_for_source: vec![Vec::new(), std::mem::take(&mut ast.symbols)] };
             let line_offset_tables = if want_sm {
                 sourcemap::generate_line_offset_tables(&source.contents, ast.approximate_line_count)
@@ -558,6 +615,9 @@ pub fn transform_bytes_ex(input: &[u8], sourcefile: &str, config_buf: &[u8], fla
         if !ok || log.has_errors() {
             return TransformOutput { code: Vec::new(), map: Vec::new(), error: format_log_errors(log), ok: false };
         }
+
+        // Compile-time AST importMap rewrite for zero-importmap Chrome 61+ / 80+ native ESM.
+        rewrite_import_records(&mut ast.import_records, &extra.import_map);
 
         // Merge adjacent local statements when syntax minification is enabled (matches linker).
         if minify_syntax {
@@ -889,5 +949,63 @@ mod tests {
         assert!(rendered.contains(".kpi-grid .kpi-card:hover"), "hover nesting must be lowered: {rendered}");
         assert!(rendered.contains("top: 0;"), "inset must be lowered for chrome80: {rendered}");
         assert!(!rendered.contains("& "), "no raw & nesting should remain: {rendered}");
+    }
+
+    #[cfg(feature = "js")]
+    #[test]
+    fn transform_js_compile_time_import_map_ast_rewrite() {
+        let src = br#"
+            import React, { useState } from "react";
+            import { createRoot } from "react-dom/client";
+            import { helper } from "pkg/sub/util.js";
+            export { x } from "pkg/reexport.js";
+            export const literal = "react";
+            export const loadDyn = () => import("react");
+            export class SecretBox {
+                #secret = 42;
+                read() { return this.#secret; }
+            }
+            export const App = () => {
+                const [n] = useState(0);
+                return <div>{n}{helper()}{String(Boolean(createRoot))}</div>;
+            };
+        "#;
+        let cfg = concat!(
+            "Tchrome80\0",
+            "Mreact=/platform/dist/react.mjs?v=4\0",
+            "Mreact-dom/client=/platform/dist/react.mjs?v=4\0",
+            "Mpkg/=/cdn/pkg/\0",
+            "Mpkg/sub/=/cdn/override-sub/\0",
+            "M<runtime>=/platform/dist/runtime.mjs"
+        );
+        let out = transform_bytes_ex(src, "App.tsx", cfg.as_bytes(), LOADER_TSX | FORMAT_ESM | JSX_TRANSFORM);
+        assert!(out.ok, "err: {}", String::from_utf8_lossy(&out.error));
+        let js = String::from_utf8(out.code).unwrap();
+        assert!(js.contains("from \"/platform/dist/react.mjs?v=4\""), "exact match failed: {js}");
+        assert!(js.contains("from \"/cdn/override-sub/util.js\""), "longest prefix match failed: {js}");
+        assert!(js.contains("from \"/cdn/pkg/reexport.js\""), "prefix match failed: {js}");
+        assert!(js.contains("import(\"/platform/dist/react.mjs?v=4\")"), "dynamic import rewrite failed: {js}");
+        assert!(js.contains("from \"/platform/dist/runtime.mjs\""), "<runtime> rewrite failed: {js}");
+        assert!(js.contains("const literal = \"react\";"), "string literal must NOT be rewritten: {js}");
+        assert!(!js.contains("from \"react\""), "bare react import should not remain: {js}");
+        assert!(!js.contains("from \"<runtime>\""), "bare <runtime> import should not remain: {js}");
+    }
+
+    #[cfg(feature = "css")]
+    #[test]
+    fn transform_css_import_map_rewrites_at_import_only() {
+        let css = br#"
+            @import "theme/tokens.css";
+            .hero { background: url("theme/bg.png"); }
+        "#;
+        let cfg = b"Tchrome80\0Mtheme/=/assets/theme/";
+        let out = transform_bytes_ex(css, "app.css", cfg, LOADER_CSS);
+        assert!(out.ok, "err: {}", String::from_utf8_lossy(&out.error));
+        let rendered = String::from_utf8(out.code).unwrap();
+        assert!(rendered.contains("@import \"/assets/theme/tokens.css\";"), "CSS @import rewrite failed: {rendered}");
+        assert!(
+            rendered.contains("url(\"theme/bg.png\")") || rendered.contains("url(theme/bg.png)"),
+            "CSS url() must NOT be rewritten: {rendered}"
+        );
     }
 }

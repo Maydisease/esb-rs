@@ -61,6 +61,8 @@ await initialize({
   cssWasmCompatURL: "./dist/wasm/esbuild-css-compat.wasm",
   worker: true,
   workers: "auto",
+  // 可选编译期 AST importMap 重写：直接产出 Chrome 61+/80+ 原生 URL-ESM（无需运行时 importmap / shim）
+  importMap: { react: "/vendor/react.mjs", "<runtime>": "/vendor/runtime.mjs" },
 });
 
 const { code } = await transform(tsxSource, { loader: "tsx", target: "chrome80", sourcemap: "inline" });

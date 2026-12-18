@@ -63,7 +63,21 @@ export function encodeFlags(opts = {}) {
   return flags >>> 0;
 }
 
-export function encodeConfig(opts = {}) {
+function normalizeImportMap(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw.imports && typeof raw.imports === "object" ? raw.imports : raw;
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(src)) {
+    if (typeof k === "string" && k.length > 0 && typeof v === "string" && v.length > 0) {
+      out[k] = v;
+      count++;
+    }
+  }
+  return count > 0 ? out : null;
+}
+
+export function encodeConfig(opts = {}, fallbackImportMap = null) {
   const parts = [];
   if (Array.isArray(opts.target)) {
     const joined = opts.target.filter(Boolean).join(",");
@@ -88,6 +102,18 @@ export function encodeConfig(opts = {}) {
   if (opts.jsxImportSource) {
     parts.push(`I${opts.jsxImportSource}`);
   }
+  if (opts.importMap !== false) {
+    const callMap = normalizeImportMap(opts.importMap);
+    const merged =
+      fallbackImportMap && callMap
+        ? Object.assign({}, fallbackImportMap, callMap)
+        : callMap || fallbackImportMap;
+    if (merged) {
+      for (const [k, v] of Object.entries(merged)) {
+        parts.push(`M${k}=${v}`);
+      }
+    }
+  }
   return parts.length > 0 ? parts.join("\0") : "";
 }
 
@@ -99,6 +125,7 @@ let directExports = null;
 let cssSourceOption = null;
 let cssModulePromise = null;
 let directCssExports = null;
+let defaultImportMap = null;
 let pool = [];
 let nextId = 1;
 
@@ -195,9 +222,19 @@ function runDirectTransform(ex, input, sourcefile, config, flags, rawBytes) {
  * @param {boolean} [options.worker=true] - Run in Web Worker(s) (false = run directly on calling thread)
  * @param {number | "auto"} [options.workers=1] - Number of persistent Web Workers in pool
  * @param {string | URL} [options.workerURL] - Optional explicit URL for `worker.mjs`
+ * @param {Record<string, string> | { imports: Record<string, string> }} [options.importMap] - Optional default compile-time AST importMap
  */
 export async function initialize(options = {}) {
-  const { wasmURL, wasmCompatURL, cssWasmURL, cssWasmCompatURL, worker = true, workers = 1, workerURL } = options;
+  const {
+    wasmURL,
+    wasmCompatURL,
+    cssWasmURL,
+    cssWasmCompatURL,
+    worker = true,
+    workers = 1,
+    workerURL,
+    importMap,
+  } = options;
   const isModern = supportsModernWasm();
   const chosenWasm = !isModern && wasmCompatURL ? wasmCompatURL : wasmURL;
   if (!chosenWasm) throw new Error("initialize() requires `wasmURL`");
@@ -206,6 +243,7 @@ export async function initialize(options = {}) {
 
   stop();
   cssSourceOption = !isModern && cssWasmCompatURL ? cssWasmCompatURL : (cssWasmURL || null);
+  defaultImportMap = normalizeImportMap(importMap);
 
   if (!worker) {
     const inst = new WebAssembly.Instance(compiledModule, {});
@@ -259,6 +297,14 @@ export async function initialize(options = {}) {
 }
 
 /**
+ * Update or clear the default compile-time AST importMap used by subsequent `transform()` calls.
+ * @param {Record<string, string> | { imports: Record<string, string> } | null} map
+ */
+export function setImportMap(map) {
+  defaultImportMap = normalizeImportMap(map);
+}
+
+/**
  * Transform a single JS/JSX/TS/TSX/CSS source string or Uint8Array.
  */
 export async function transform(input, options = {}) {
@@ -268,7 +314,7 @@ export async function transform(input, options = {}) {
     await ensureCssReady();
   }
   const sourcefile = options.sourcefile || "";
-  const config = encodeConfig(options);
+  const config = encodeConfig(options, defaultImportMap);
   const rawBytes = Boolean(options.rawBytes);
 
   if (directExports) {
@@ -318,4 +364,5 @@ export function stop() {
   directCssExports = null;
   cssModulePromise = null;
   cssSourceOption = null;
+  defaultImportMap = null;
 }

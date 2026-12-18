@@ -46,8 +46,6 @@
 
     const React = ReactNamespace.default || ReactNamespace;
     const createRoot = ReactNamespace.createRoot;
-    const reactModuleUrl = new URL("./vendor/react.mjs", window.location.href).href;
-    const runtimeModuleUrl = new URL("./vendor/runtime.mjs", window.location.href).href;
     const rootEl = document.getElementById("root");
     let reactRoot = null;
     let renderSeq = 0;
@@ -114,17 +112,6 @@
       }
     }
 
-    function rewriteSandboxImports(esmCode) {
-      // Rewrite bare specifiers ("react", "react-dom/client", "<runtime>") in compiled ESM to offline vendor bundles
-      return esmCode.replace(
-        /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(react|react-dom(?:\/client)?|<runtime>)\2/g,
-        function (_match, prefix, quote, spec) {
-          var targetUrl = spec === "<runtime>" ? runtimeModuleUrl : reactModuleUrl;
-          return prefix + quote + targetUrl + quote;
-        }
-      );
-    }
-
     function renderErrorDom(msg) {
       if (reactRoot) {
         try {
@@ -164,8 +151,8 @@
 
       var blobUrl = "";
       try {
-        var rewritten = rewriteSandboxImports(data.jsCode || "");
-        var blob = new Blob([rewritten], { type: "text/javascript; charset=utf-8" });
+        // Compiled ESM already has URL imports rewritten at AST level by esb-rs WASM (Chrome 61+/80+ native!)
+        var blob = new Blob([data.jsCode || ""], { type: "text/javascript; charset=utf-8" });
         blobUrl = URL.createObjectURL(blob);
         var mod = await import(blobUrl);
         URL.revokeObjectURL(blobUrl);

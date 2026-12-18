@@ -885,6 +885,8 @@ async function boot() {
   var t0 = nowMs();
   try {
     var base = new URL("./", window.location.href);
+    var reactVendorUrl = new URL("./vendor/react.mjs", base).href;
+    var runtimeVendorUrl = new URL("./vendor/runtime.mjs", base).href;
     await initialize({
       wasmURL: new URL("./wasm/esbuild-js.wasm", base).href,
       wasmCompatURL: new URL("./wasm/esbuild-js-compat.wasm", base).href,
@@ -893,10 +895,17 @@ async function boot() {
       worker: true,
       workers: 1,
       workerURL: new URL("./wasm/worker.mjs", base).href,
+      // Compile-time AST importMap rewrite: outputs Chrome 61+/80+ native URL-ESM directly (zero importmap / shim needed!)
+      importMap: {
+        react: reactVendorUrl,
+        "react-dom": reactVendorUrl,
+        "react-dom/client": reactVendorUrl,
+        "<runtime>": runtimeVendorUrl,
+      },
     });
     var bootMs = roundMs(nowMs() - t0);
     state.wasmReady = true;
-    elKernelJsStatus.textContent = "772 KiB 就绪";
+    elKernelJsStatus.textContent = "773 KiB 就绪";
     elKernelJsStatus.title = "Initialized in " + bootMs + " ms";
     elKernelJsStatus.classList.add("ready");
     elWasmDot.className = "dot";
