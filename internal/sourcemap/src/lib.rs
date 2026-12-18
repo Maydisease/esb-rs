@@ -61,6 +61,37 @@ impl SourceMap {
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+// Advance `i` past contiguous ASCII bytes excluding '\r' and '\n'.
+#[inline]
+fn skip_ascii_no_newline(bytes: &[u8], mut i: usize) -> usize {
+    let n = bytes.len();
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let zero = i8x16_splat(0);
+        let cr = u8x16_splat(b'\r');
+        let lf = u8x16_splat(b'\n');
+        while i + 16 <= n {
+            // SAFETY: `i + 16 <= n` guarantees 16 readable bytes at `bytes.as_ptr().add(i)`.
+            let v = unsafe { v128_load(bytes.as_ptr().add(i) as *const v128) };
+            let bad = v128_or(i8x16_lt(v, zero), v128_or(u8x16_eq(v, cr), u8x16_eq(v, lf)));
+            let mask = u8x16_bitmask(bad);
+            if mask != 0 {
+                return i + mask.trailing_zeros() as usize;
+            }
+            i += 16;
+        }
+    }
+    while i < n {
+        let b = bytes[i];
+        if b >= 0x80 || b == b'\r' || b == b'\n' {
+            break;
+        }
+        i += 1;
+    }
+    i
+}
+
 // A single base 64 digit can contain 6 bits of data. For the base 64 variable
 // length quantities we use in the source map spec, the first bit is the sign,
 // the next four bits are the actual value, and the 6th bit is the continuation
@@ -200,14 +231,7 @@ impl LineColumnOffset {
             if b < 0x80 {
                 if b != b'\n' && b != b'\r' {
                     let start = i;
-                    i += 1;
-                    while i < n {
-                        let b2 = bytes[i];
-                        if b2 >= 0x80 || b2 == b'\n' || b2 == b'\r' {
-                            break;
-                        }
-                        i += 1;
-                    }
+                    i = skip_ascii_no_newline(bytes, i + 1);
                     columns = columns.wrapping_add((i - start) as isize);
                     continue;
                 }
@@ -546,14 +570,7 @@ pub fn generate_line_offset_tables(contents: &[u8], approximate_line_count: i32)
         if b < 0x80 && columns_for_non_ascii.is_none() {
             if b != b'\r' && b != b'\n' {
                 let start = i;
-                i += 1;
-                while i < n {
-                    let b2 = contents[i];
-                    if b2 >= 0x80 || b2 == b'\r' || b2 == b'\n' {
-                        break;
-                    }
-                    i += 1;
-                }
+                i = skip_ascii_no_newline(contents, i + 1);
                 column = column.wrapping_add((i - start) as i32);
                 continue;
             }
@@ -811,14 +828,7 @@ impl ChunkBuilder<'_> {
             if b < 0x80 {
                 if b != b'\r' && b != b'\n' {
                     let start = i;
-                    i += 1;
-                    while i < n {
-                        let b2 = slice[i];
-                        if b2 >= 0x80 || b2 == b'\r' || b2 == b'\n' {
-                            break;
-                        }
-                        i += 1;
-                    }
+                    i = skip_ascii_no_newline(slice, i + 1);
                     self.generated_column += (i - start) as isize;
                     continue;
                 }

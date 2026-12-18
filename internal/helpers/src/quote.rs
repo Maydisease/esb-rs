@@ -20,6 +20,34 @@ const SAFE_ASCII: [bool; 256] = {
 };
 
 #[inline]
+fn skip_safe_ascii(text: &[u8], mut i: usize) -> usize {
+    let n = text.len();
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let min_v = u8x16_splat(0x20);
+        let max_v = u8x16_splat(0x7E);
+        let bs_v = u8x16_splat(b'\\');
+        let qt_v = u8x16_splat(b'"');
+        while i + 16 <= n {
+            // SAFETY: `i + 16 <= n` guarantees 16 readable bytes at `text.as_ptr().add(i)`.
+            let v = unsafe { v128_load(text.as_ptr().add(i) as *const v128) };
+            let bad =
+                v128_or(v128_or(u8x16_lt(v, min_v), u8x16_gt(v, max_v)), v128_or(u8x16_eq(v, bs_v), u8x16_eq(v, qt_v)));
+            let mask = u8x16_bitmask(bad);
+            if mask != 0 {
+                return i + mask.trailing_zeros() as usize;
+            }
+            i += 16;
+        }
+    }
+    while i < n && SAFE_ASCII[text[i] as usize] {
+        i += 1;
+    }
+    i
+}
+
+#[inline]
 fn can_print_without_escape(c: u32, ascii_only: bool) -> bool {
     if c <= LAST_ASCII {
         c >= FIRST_ASCII && c != '\\' as u32 && c != '"' as u32
@@ -52,9 +80,7 @@ fn internal_quote(text: &[u8], ascii_only: bool, quote_char: u8) -> Vec<u8> {
     while i < n {
         // Fast path: scan a contiguous run of safe ASCII bytes in one memcpy
         let ascii_start = i;
-        while i < n && SAFE_ASCII[text[i] as usize] {
-            i += 1;
-        }
+        i = skip_safe_ascii(text, i);
         if i > ascii_start {
             bytes.extend_from_slice(&text[ascii_start..i]);
             if i == n {

@@ -256,6 +256,67 @@ const ASCII_IDENT_CONTINUE: [bool; 256] = {
     table
 };
 
+#[inline]
+fn skip_ascii_ws(contents: &[u8], mut i: usize) -> usize {
+    let n = contents.len();
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let sp = u8x16_splat(b' ');
+        let tab = u8x16_splat(b'\t');
+        while i + 16 <= n {
+            // SAFETY: `i + 16 <= n` guarantees 16 readable bytes at `contents.as_ptr().add(i)`.
+            let v = unsafe { v128_load(contents.as_ptr().add(i) as *const v128) };
+            let ok = v128_or(u8x16_eq(v, sp), u8x16_eq(v, tab));
+            let mask = u8x16_bitmask(v128_not(ok));
+            if mask != 0 {
+                return i + mask.trailing_zeros() as usize;
+            }
+            i += 16;
+        }
+    }
+    while i < n && matches!(contents[i], b' ' | b'\t') {
+        i += 1;
+    }
+    i
+}
+
+#[inline]
+fn skip_ascii_string_bytes(contents: &[u8], mut i: usize, quote_byte: u8, min_byte: u8) -> usize {
+    let n = contents.len();
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let zero = i8x16_splat(0);
+        let min_v = u8x16_splat(min_byte);
+        let qt_v = u8x16_splat(quote_byte);
+        let bs_v = u8x16_splat(b'\\');
+        let lf_v = u8x16_splat(b'\n');
+        let cr_v = u8x16_splat(b'\r');
+        while i + 16 <= n {
+            // SAFETY: `i + 16 <= n` guarantees 16 readable bytes at `contents.as_ptr().add(i)`.
+            let v = unsafe { v128_load(contents.as_ptr().add(i) as *const v128) };
+            let bad = v128_or(
+                v128_or(i8x16_lt(v, zero), u8x16_lt(v, min_v)),
+                v128_or(v128_or(u8x16_eq(v, qt_v), u8x16_eq(v, bs_v)), v128_or(u8x16_eq(v, lf_v), u8x16_eq(v, cr_v))),
+            );
+            let mask = u8x16_bitmask(bad);
+            if mask != 0 {
+                return i + mask.trailing_zeros() as usize;
+            }
+            i += 16;
+        }
+    }
+    while i < n {
+        let b = contents[i];
+        if b >= 0x80 || b < min_byte || b == quote_byte || b == b'\\' || b == b'\n' || b == b'\r' {
+            break;
+        }
+        i += 1;
+    }
+    i
+}
+
 /// This represents a string that is maybe a substring of the current file's
 /// "source.contents" string. The point of doing this is that if it is a
 /// substring (the common case), then we can represent it more efficiently.
@@ -989,13 +1050,7 @@ impl<'a> Lexer<'a> {
 
                 Some('\t' | ' ') => {
                     // Fast path: skip runs of ASCII spaces and tabs (e.g. indentation)
-                    let contents = self.contents;
-                    let n = contents.len();
-                    let mut i = self.current;
-                    while i < n && matches!(contents[i], b' ' | b'\t') {
-                        i += 1;
-                    }
-                    self.current = i;
+                    self.current = skip_ascii_ws(self.contents, self.current);
                     self.step();
                     continue;
                 }
@@ -1244,13 +1299,7 @@ impl<'a> Lexer<'a> {
 
                 Some('\t' | ' ') => {
                     // Fast path: skip runs of ASCII spaces and tabs (e.g. indentation)
-                    let contents = self.contents;
-                    let n = contents.len();
-                    let mut i = self.current;
-                    while i < n && matches!(contents[i], b' ' | b'\t') {
-                        i += 1;
-                    }
-                    self.current = i;
+                    self.current = skip_ascii_ws(self.contents, self.current);
                     self.step();
                     continue;
                 }
@@ -1719,23 +1768,8 @@ impl<'a> Lexer<'a> {
                                     && cu != b'\n' as u32
                                     && cu != b'\r' as u32
                                 {
-                                    let contents = self.contents;
-                                    let n = contents.len();
-                                    let mut i = self.current;
-                                    while i < n {
-                                        let b = contents[i];
-                                        if b >= 0x80
-                                            || b < min_byte
-                                            || b == quote_byte
-                                            || b == b'\\'
-                                            || b == b'\n'
-                                            || b == b'\r'
-                                        {
-                                            break;
-                                        }
-                                        i += 1;
-                                    }
-                                    self.current = i;
+                                    self.current =
+                                        skip_ascii_string_bytes(self.contents, self.current, quote_byte, min_byte);
                                     self.step();
                                     continue;
                                 }

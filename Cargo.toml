@@ -93,3 +93,30 @@ debug = false
 [profile.bench]
 inherits = "release"
 debug = true
+
+# Hybrid WASM production profile: opt-level="z" + strip + panic="abort" for minimal
+# binary size, with opt-level=3 preserved for hot JS/sourcemap/lexer/parser/printer crates.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+strip = true
+panic = "abort"
+
+[profile.wasm-release.package.esbuild_js_lexer]
+opt-level = 3
+[profile.wasm-release.package.esbuild_js_parser]
+opt-level = 3
+[profile.wasm-release.package.esbuild_js_printer]
+opt-level = 3
+[profile.wasm-release.package.esbuild_sourcemap]
+opt-level = 3
+[profile.wasm-release.package.esbuild_helpers]
+opt-level = 3
+[profile.wasm-release.package.esbuild_ast]
+opt-level = 3
+[profile.wasm-release.package.esbuild_renamer]
+opt-level = 3
+[profile.wasm-release.package.esbuild_go_std]
+opt-level = 3
+[profile.wasm-release.package.esbuild_logger]
+opt-level = 3
