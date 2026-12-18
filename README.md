@@ -1,5 +1,7 @@
 # esb-rs
 
+**English** | [简体中文](./README.zh-CN.md)
+
 **A 1:1 pure-Rust port of [esbuild](https://github.com/evanw/esbuild) — byte-for-byte compatible CLI/bundler + a 772 KiB (15.06× smaller) zero-copy browser WebAssembly compiler.**
 
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](https://www.rust-lang.org/)
