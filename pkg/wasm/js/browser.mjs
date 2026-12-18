@@ -1,7 +1,7 @@
 // Browser SDK for esbuild-2-rust `pkg/wasm` (zero-copy + multi-worker pool).
 // Drop-in compatible `initialize` / `transform` API, plus `transformBatch` for parallel multi-file builds.
 
-const LOADER_MAP = { js: 0, jsx: 1, ts: 2, tsx: 3 };
+const LOADER_MAP = { js: 0, jsx: 1, ts: 2, tsx: 3, css: 4 };
 const TARGET_MAP = { esnext: 0, es2022: 1, es2020: 2, es2018: 3, es2017: 4, es2015: 5 };
 const FORMAT_MAP = { preserve: 0, esm: 1, cjs: 2, iife: 3 };
 
@@ -36,6 +36,34 @@ export function encodeFlags(opts = {}) {
   return flags >>> 0;
 }
 
+export function encodeConfig(opts = {}) {
+  const parts = [];
+  if (Array.isArray(opts.target)) {
+    const joined = opts.target.filter(Boolean).join(",");
+    if (joined) parts.push(`T${joined}`);
+  } else if (typeof opts.target === "string" && opts.target.trim()) {
+    const lower = opts.target.trim().toLowerCase();
+    if (!(lower in TARGET_MAP)) {
+      parts.push(`T${lower}`);
+    }
+  }
+  if (opts.define && typeof opts.define === "object") {
+    for (const [k, v] of Object.entries(opts.define)) {
+      parts.push(`D${k}=${v}`);
+    }
+  }
+  if (opts.jsxFactory && opts.jsxFactory !== "React.createElement") {
+    parts.push(`F${opts.jsxFactory}`);
+  }
+  if (opts.jsxFragment && opts.jsxFragment !== "React.Fragment") {
+    parts.push(`G${opts.jsxFragment}`);
+  }
+  if (opts.jsxImportSource) {
+    parts.push(`I${opts.jsxImportSource}`);
+  }
+  return parts.length > 0 ? parts.join("\0") : "";
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -55,7 +83,7 @@ function pickWorker() {
 /**
  * Initialize the browser WASM transform engine.
  * @param {object} options
- * @param {string | URL | Response | ArrayBuffer} options.wasmURL - URL or buffer of `esbuild_wasm.wasm`
+ * @param {string | URL | Response | ArrayBuffer} options.wasmURL - URL or buffer of `esbuild-transform.wasm`
  * @param {boolean} [options.worker=true] - Run in Web Worker(s) (false = run directly on calling thread)
  * @param {number | "auto"} [options.workers=1] - Number of persistent Web Workers in pool
  * @param {string | URL} [options.workerURL] - Optional explicit URL for `worker.mjs`
@@ -128,24 +156,30 @@ export async function initialize(options = {}) {
 }
 
 /**
- * Transform a single JS/JSX/TS/TSX source string or Uint8Array.
+ * Transform a single JS/JSX/TS/TSX/CSS source string or Uint8Array.
  */
 export async function transform(input, options = {}) {
   const flags = encodeFlags(options);
   const sourcefile = options.sourcefile || "";
+  const config = encodeConfig(options);
   const rawBytes = Boolean(options.rawBytes);
 
   if (directExports) {
     const ex = directExports;
     const bytes = input instanceof Uint8Array ? input : encoder.encode(input);
     const sfBytes = sourcefile ? encoder.encode(sourcefile) : new Uint8Array(0);
+    const cfgBytes = config ? encoder.encode(config) : new Uint8Array(0);
     const inPtr = ex.prepare_input(bytes.length);
     new Uint8Array(ex.memory.buffer, inPtr, bytes.length).set(bytes);
     if (sfBytes.length > 0) {
       const sfPtr = ex.prepare_sourcefile(sfBytes.length);
       new Uint8Array(ex.memory.buffer, sfPtr, sfBytes.length).set(sfBytes);
     }
-    const rc = ex.transform(bytes.length, sfBytes.length, flags);
+    if (cfgBytes.length > 0) {
+      const cfgPtr = ex.prepare_config(cfgBytes.length);
+      new Uint8Array(ex.memory.buffer, cfgPtr, cfgBytes.length).set(cfgBytes);
+    }
+    const rc = ex.transform_ex(bytes.length, sfBytes.length, cfgBytes.length, flags);
     if (rc !== 0) {
       throw new Error(decoder.decode(new Uint8Array(ex.memory.buffer, ex.error_ptr(), ex.error_len())));
     }
@@ -179,7 +213,7 @@ export async function transform(input, options = {}) {
         ),
       reject,
     });
-    const payload = { type: "transform", id, inputBytes: input, sourcefile, flags, rawBytes };
+    const payload = { type: "transform", id, inputBytes: input, sourcefile, config, flags, rawBytes };
     if (input instanceof Uint8Array && options.transferInput) {
       slot.worker.postMessage(payload, [input.buffer]);
     } else {

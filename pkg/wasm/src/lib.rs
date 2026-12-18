@@ -1,11 +1,13 @@
 //! Ultra-fast, zero-copy WebAssembly transform kernel for browsers.
 //!
-//! Bypasses WASI, CLI flag parsing, MockFS, bundler, linker, CSS, and RPC
+//! Bypasses WASI, CLI flag parsing, MockFS, bundler, linker, and RPC
 //! serialization to invoke `js_parser -> renamer -> js_printer -> sourcemap`
-//! directly on persistent reusable WASM linear-memory buffers.
+//! (and `css_parser -> css_printer` for CSS) directly on persistent reusable
+//! WASM linear-memory buffers.
 
 use std::cell::RefCell;
 use std::collections::HashMap as StdHashMap;
+use std::sync::Arc;
 
 use arena::Arena;
 use ast::SymbolMap;
@@ -18,6 +20,7 @@ pub const LOADER_JS: u32 = 0;
 pub const LOADER_JSX: u32 = 1;
 pub const LOADER_TS: u32 = 2;
 pub const LOADER_TSX: u32 = 3;
+pub const LOADER_CSS: u32 = 4;
 
 /// Minification flags (bits 3..=5).
 pub const FLAG_MINIFY_WHITESPACE: u32 = 1 << 3;
@@ -44,7 +47,7 @@ pub const FLAG_JSX_DEV: u32 = 1 << 10;
 pub const FLAG_CHARSET_UTF8: u32 = 1 << 11;
 pub const FLAG_KEEP_NAMES: u32 = 1 << 12;
 
-/// JS target version (bits 13..=15).
+/// Legacy ES target version (bits 13..=15) used when no `T<target>` entry is present in config.
 pub const TARGET_SHIFT: u32 = 13;
 pub const TARGET_MASK: u32 = 0b111 << TARGET_SHIFT;
 pub const TARGET_ESNEXT: u32 = 0 << TARGET_SHIFT;
@@ -73,6 +76,7 @@ pub struct TransformOutput {
 struct ScratchState {
     input: Vec<u8>,
     sourcefile: Vec<u8>,
+    config: Vec<u8>,
     code: Vec<u8>,
     map: Vec<u8>,
     error: Vec<u8>,
@@ -82,19 +86,170 @@ thread_local! {
     static STATE: RefCell<ScratchState> = RefCell::new(ScratchState::default());
 }
 
-fn unsupported_features_for_target(target_bits: u32) -> compat::JSFeature {
+#[derive(Default)]
+struct ExtraConfig<'a> {
+    targets: Vec<&'a str>,
+    defines: Vec<(&'a str, &'a str)>,
+    jsx_factory: Option<&'a str>,
+    jsx_fragment: Option<&'a str>,
+    jsx_import_source: Option<&'a str>,
+}
+
+/// Parses a NUL-separated config buffer:
+/// - `T<target>` (e.g. `Tchrome80`, `Tes2020`, `Tchrome80,firefox78`)
+/// - `D<key>=<value>` (e.g. `Dimport.meta.url="http://localhost:3000/app.tsx"`)
+/// - `F<jsxFactory>`
+/// - `G<jsxFragment>`
+/// - `I<jsxImportSource>`
+fn parse_extra_config(buf: &[u8]) -> ExtraConfig<'_> {
+    let mut cfg = ExtraConfig::default();
+    if buf.is_empty() {
+        return cfg;
+    }
+    let Ok(text) = std::str::from_utf8(buf) else {
+        return cfg;
+    };
+    for entry in text.split('\0') {
+        if entry.is_empty() {
+            continue;
+        }
+        let tag = entry.as_bytes()[0];
+        let rest = &entry[1..];
+        match tag {
+            b'T' => {
+                for t in rest.split(',') {
+                    let t = t.trim();
+                    if !t.is_empty() {
+                        cfg.targets.push(t);
+                    }
+                }
+            }
+            b'D' => {
+                if let Some(eq) = rest.find('=') {
+                    cfg.defines.push((&rest[..eq], &rest[eq + 1..]));
+                }
+            }
+            b'F' if !rest.is_empty() => cfg.jsx_factory = Some(rest),
+            b'G' if !rest.is_empty() => cfg.jsx_fragment = Some(rest),
+            b'I' if !rest.is_empty() => cfg.jsx_import_source = Some(rest),
+            _ => {}
+        }
+    }
+    cfg
+}
+
+fn parse_single_target(raw: &str) -> Option<(compat::Engine, compat::Semver)> {
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower == "esnext" {
+        return None;
+    }
+    if lower == "es6" {
+        return Some((compat::ES, compat::Semver { parts: vec![2015], ..Default::default() }));
+    }
+    let prefixes: &[(&str, compat::Engine)] = &[
+        ("chrome", compat::Chrome),
+        ("firefox", compat::Firefox),
+        ("safari", compat::Safari),
+        ("edge", compat::Edge),
+        ("opera", compat::Opera),
+        ("node", compat::Node),
+        ("deno", compat::Deno),
+        ("hermes", compat::Hermes),
+        ("rhino", compat::Rhino),
+        ("ios", compat::IOS),
+        ("ie", compat::IE),
+        ("es", compat::ES),
+    ];
+    for &(prefix, engine) in prefixes {
+        if let Some(ver) = lower.strip_prefix(prefix) {
+            if ver.is_empty() {
+                return None;
+            }
+            let (nums, pre_release) = match ver.find('-') {
+                Some(i) => (&ver[..i], ver[i..].to_string()),
+                None => (ver, String::new()),
+            };
+            let mut parts = Vec::new();
+            for p in nums.split('.') {
+                let n = p.parse::<isize>().ok()?;
+                parts.push(n);
+            }
+            if parts.is_empty() {
+                return None;
+            }
+            return Some((engine, compat::Semver { parts, pre_release }));
+        }
+    }
+    None
+}
+
+fn build_constraints(target_bits: u32, extra_targets: &[&str]) -> StdHashMap<compat::Engine, compat::Semver> {
+    let mut constraints = StdHashMap::new();
+    if !extra_targets.is_empty() {
+        for &t in extra_targets {
+            if let Some((engine, ver)) = parse_single_target(t) {
+                constraints.insert(engine, ver);
+            }
+        }
+        return constraints;
+    }
     let year = match target_bits {
-        TARGET_ESNEXT => return compat::JSFeature(0),
+        TARGET_ESNEXT => return constraints,
         TARGET_ES2022 => 2022,
         TARGET_ES2020 => 2020,
         TARGET_ES2018 => 2018,
         TARGET_ES2017 => 2017,
         TARGET_ES2015 => 2015,
-        _ => return compat::JSFeature(0),
+        _ => return constraints,
     };
-    let mut constraints = StdHashMap::with_capacity(1);
     constraints.insert(compat::ES, compat::Semver { parts: vec![year], ..Default::default() });
-    compat::unsupported_js_features(&constraints)
+    constraints
+}
+
+fn map_key_for_define(parts: &[String]) -> Vec<u8> {
+    let mut sb = Vec::new();
+    for part in parts {
+        sb.extend_from_slice(&(part.len() as u32).to_le_bytes());
+        sb.extend_from_slice(part.as_bytes());
+    }
+    sb
+}
+
+fn build_defines<'a>(
+    alloc: arena::Alloc<'a>,
+    log: &logger::Log,
+    pairs: &[(&str, &str)],
+) -> Arc<config::ProcessedDefines<'a>> {
+    if pairs.is_empty() {
+        return config::process_defines(&[]);
+    }
+    let mut raw_defines: StdHashMap<Vec<u8>, config::DefineData<'a>> = StdHashMap::new();
+    for &(key, value) in pairs {
+        let key_source = logger::Source {
+            key_path: logger::Path { text: b"(define name)".to_vec(), ..Default::default() },
+            pretty_paths: logger::PrettyPaths { abs: "(define name)".into(), rel: "(define name)".into() },
+            contents: SharedBytes::from(key.as_bytes()),
+            ..Default::default()
+        };
+        let (raw_parts, ok) = js_parser::parse_global_name(log.clone(), &key_source);
+        if !ok {
+            continue;
+        }
+        let key_parts: Vec<String> = raw_parts
+            .into_iter()
+            .map(|p| String::from_utf8(p).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+            .collect();
+        let (define_expr, _inject_expr) = js_parser::parse_define_expr(alloc, value.as_bytes());
+        if define_expr.constant.is_some() || !define_expr.parts.is_empty() {
+            let map_key = map_key_for_define(&key_parts);
+            raw_defines.insert(
+                map_key,
+                config::DefineData { key_parts, define_expr: Some(Arc::new(define_expr)), ..Default::default() },
+            );
+        }
+    }
+    let defines_array: Vec<config::DefineData<'a>> = raw_defines.into_values().collect();
+    config::process_defines(&defines_array)
 }
 
 fn merge_adjacent_local_stmts<'a>(alloc: arena::Alloc<'a>, stmts: &mut arena::Vec<'a, Stmt<'a>>) {
@@ -116,11 +271,56 @@ fn merge_adjacent_local_stmts<'a>(alloc: arena::Alloc<'a>, stmts: &mut arena::Ve
     stmts.truncate(end);
 }
 
-/// Pure Rust single-file JS/JSX/TS/TSX transform entry point.
+fn format_log_errors(log: logger::Log) -> Vec<u8> {
+    let msgs = log.done();
+    let mut err = Vec::new();
+    let out_opts = logger::OutputOptions::default();
+    for msg in msgs {
+        if msg.kind == logger::Error {
+            err.extend_from_slice(&msg.to_bytes(&out_opts, logger::TerminalInfo::default()));
+        }
+    }
+    err
+}
+
+fn build_sourcemap_json(
+    chunk: &sourcemap::Chunk,
+    sourcefile: &str,
+    source_contents: &[u8],
+    ascii_only: bool,
+) -> Vec<u8> {
+    let sm_source = if sourcefile.is_empty() { b"<stdin>".as_slice() } else { sourcefile.as_bytes() };
+    let quoted_source = helpers::quote_for_json(sm_source, ascii_only);
+    let quoted_content = helpers::quote_for_json(source_contents, ascii_only);
+
+    let mut sm = Vec::with_capacity(
+        quoted_source.len() + quoted_content.len() + chunk.buffer.data.len() + chunk.quoted_names.len() * 12 + 128,
+    );
+    sm.extend_from_slice(b"{\n  \"version\": 3,\n  \"sources\": [");
+    sm.extend_from_slice(&quoted_source);
+    sm.extend_from_slice(b"],\n  \"sourcesContent\": [");
+    sm.extend_from_slice(&quoted_content);
+    sm.extend_from_slice(b"],\n  \"mappings\": \"");
+    sm.extend_from_slice(&chunk.buffer.data);
+    sm.extend_from_slice(b"\",\n  \"names\": [");
+    for (i, qname) in chunk.quoted_names.iter().enumerate() {
+        if i != 0 {
+            sm.extend_from_slice(b", ");
+        }
+        sm.extend_from_slice(qname);
+    }
+    sm.extend_from_slice(b"]\n}\n");
+    sm
+}
+
+/// Pure Rust single-file JS/JSX/TS/TSX/CSS transform entry point (legacy 3-arg form).
 pub fn transform_bytes(input: &[u8], sourcefile: &str, flags: u32) -> TransformOutput {
+    transform_bytes_ex(input, sourcefile, &[], flags)
+}
+
+/// Pure Rust single-file JS/JSX/TS/TSX/CSS transform entry point with extended config buffer.
+pub fn transform_bytes_ex(input: &[u8], sourcefile: &str, config_buf: &[u8], flags: u32) -> TransformOutput {
     let loader = flags & LOADER_MASK;
-    let is_ts = matches!(loader, LOADER_TS | LOADER_TSX);
-    let is_jsx = matches!(loader, LOADER_JSX | LOADER_TSX);
     let minify_whitespace = (flags & FLAG_MINIFY_WHITESPACE) != 0;
     let minify_identifiers = (flags & FLAG_MINIFY_IDENTIFIERS) != 0;
     let minify_syntax = (flags & FLAG_MINIFY_SYNTAX) != 0;
@@ -135,6 +335,9 @@ pub fn transform_bytes(input: &[u8], sourcefile: &str, flags: u32) -> TransformO
         FORMAT_IIFE => config::FormatIIFE,
         _ => config::FormatPreserve,
     };
+
+    let extra = parse_extra_config(config_buf);
+    let constraints = build_constraints(flags & TARGET_MASK, &extra.targets);
 
     // Note: Source index 0 is reserved for esbuild's internal runtime (`runtime::SOURCE_INDEX`),
     // so user input uses index 1 to ensure parser heuristics (like `char_freq`) run identically.
@@ -151,55 +354,130 @@ pub fn transform_bytes(input: &[u8], sourcefile: &str, flags: u32) -> TransformO
         identifier_name: js_ast::ensure_valid_identifier(display_name),
     };
 
+    let source_map = match sourcemap_mode {
+        SOURCEMAP_INLINE => config::SourceMapInline,
+        SOURCEMAP_EXTERNAL => config::SourceMapExternalWithoutComment,
+        _ => config::SourceMapNone,
+    };
+    let want_sm = sourcemap_mode != SOURCEMAP_NONE;
+
+    let log = logger::new_defer_log(logger::DeferLogNoVerboseOrDebug, logger::Overrides::default());
+    let arena = Arena::new();
+    let alloc = arena.alloc();
+
+    if loader == LOADER_CSS {
+        let unsupported_css = compat::unsupported_css_features(&constraints);
+        let css_prefix_data = compat::css_prefix_data(&constraints);
+        let cfg = config::Options {
+            mode: config::ModePassThrough,
+            unsupported_css_features: unsupported_css,
+            css_prefix_data,
+            minify_whitespace,
+            minify_identifiers,
+            minify_syntax,
+            ascii_only,
+            source_map,
+            ..Default::default()
+        };
+        let parse_opts = css_parser::options_from_config(config::LoaderCSS, &cfg);
+        let mut ast = css_parser::parse(alloc, &log, &source, parse_opts);
+        if log.has_errors() {
+            return TransformOutput { code: Vec::new(), map: Vec::new(), error: format_log_errors(log), ok: false };
+        }
+        let symbols = SymbolMap { symbols_for_source: vec![Vec::new(), std::mem::take(&mut ast.symbols)] };
+        let line_offset_tables = if want_sm {
+            sourcemap::generate_line_offset_tables(&source.contents, ast.approximate_line_count)
+        } else {
+            Vec::new()
+        };
+        let mut printed = css_printer::print(
+            &ast,
+            &symbols,
+            css_printer::Options {
+                line_offset_tables: &line_offset_tables,
+                unsupported_features: unsupported_css,
+                minify_whitespace,
+                ascii_only,
+                source_map,
+                add_source_mappings: want_sm,
+                ..Default::default()
+            },
+        );
+        if minify_whitespace && !printed.css.is_empty() && !printed.css.ends_with(b"\n") {
+            printed.css.push(b'\n');
+        }
+        let mut map_bytes = Vec::new();
+        if want_sm {
+            let sm = build_sourcemap_json(&printed.source_map_chunk, sourcefile, &source.contents, ascii_only);
+            if sourcemap_mode == SOURCEMAP_INLINE {
+                if !printed.css.is_empty() && !printed.css.ends_with(b"\n") {
+                    printed.css.push(b'\n');
+                }
+                let b64 = go_std::base64::std_encode_to_string(&sm);
+                printed.css.extend_from_slice(b"/*# sourceMappingURL=data:application/json;base64,");
+                printed.css.extend_from_slice(b64.as_bytes());
+                printed.css.extend_from_slice(b" */\n");
+            } else {
+                map_bytes = sm;
+            }
+        }
+        return TransformOutput { code: printed.css, map: map_bytes, error: Vec::new(), ok: true };
+    }
+
+    let is_ts = matches!(loader, LOADER_TS | LOADER_TSX);
+    let is_jsx = matches!(loader, LOADER_JSX | LOADER_TSX);
+
+    let defines = build_defines(alloc, &log, &extra.defines);
+    let jsx_factory = match extra.jsx_factory {
+        Some(f) => js_parser::parse_define_expr(alloc, f.as_bytes()).0,
+        None => config::DefineExpr { parts: vec!["React".into(), "createElement".into()], ..Default::default() },
+    };
+    let jsx_fragment = match extra.jsx_fragment {
+        Some(g) => js_parser::parse_define_expr(alloc, g.as_bytes()).0,
+        None => config::DefineExpr { parts: vec!["React".into(), "Fragment".into()], ..Default::default() },
+    };
+    let jsx_import_source = match extra.jsx_import_source {
+        Some(s) => s.to_string(),
+        None if jsx_mode == JSX_AUTOMATIC => "react".into(),
+        None => String::new(),
+    };
+
     let mut cfg = config::Options {
         mode: config::ModePassThrough,
         output_format,
-        unsupported_js_features: unsupported_features_for_target(flags & TARGET_MASK),
+        unsupported_js_features: compat::unsupported_js_features(&constraints),
         minify_whitespace,
         minify_identifiers,
         minify_syntax,
         ascii_only,
         keep_names,
-        defines: Some(config::process_defines(&[])),
+        defines: Some(defines),
         ts: config::TSOptions { parse: is_ts, ..Default::default() },
         jsx: config::JSXOptions {
             parse: is_jsx,
             preserve: jsx_mode == JSX_PRESERVE,
             automatic_runtime: jsx_mode == JSX_AUTOMATIC,
             development: jsx_dev,
-            factory: config::DefineExpr { parts: vec!["React".into(), "createElement".into()], ..Default::default() },
-            fragment: config::DefineExpr { parts: vec!["React".into(), "Fragment".into()], ..Default::default() },
-            import_source: if jsx_mode == JSX_AUTOMATIC { "react".into() } else { String::new() },
+            factory: jsx_factory,
+            fragment: jsx_fragment,
+            import_source: jsx_import_source,
             ..Default::default()
         },
-        source_map: match sourcemap_mode {
-            SOURCEMAP_INLINE => config::SourceMapInline,
-            SOURCEMAP_EXTERNAL => config::SourceMapExternalWithoutComment,
-            _ => config::SourceMapNone,
-        },
+        source_map,
         ..Default::default()
     };
-    if is_jsx && jsx_mode == JSX_AUTOMATIC {
+    if is_jsx && jsx_mode == JSX_AUTOMATIC && extra.jsx_factory.is_none() {
         cfg.jsx.factory.parts.clear();
+    }
+    if is_jsx && jsx_mode == JSX_AUTOMATIC && extra.jsx_fragment.is_none() {
         cfg.jsx.fragment.parts.clear();
     }
 
-    let log = logger::new_defer_log(logger::DeferLogNoVerboseOrDebug, logger::Overrides::default());
-    let arena = Arena::new();
-    let alloc = arena.alloc();
     let parse_opts = js_parser::options_from_config(&cfg);
     let (mut ast, ok) = js_parser::parse(alloc, log.clone(), &source, parse_opts);
 
     if !ok || log.has_errors() {
-        let msgs = log.done();
-        let mut err = Vec::new();
-        let out_opts = logger::OutputOptions::default();
-        for msg in msgs {
-            if msg.kind == logger::Error {
-                err.extend_from_slice(&msg.to_bytes(&out_opts, logger::TerminalInfo::default()));
-            }
-        }
-        return TransformOutput { code: Vec::new(), map: Vec::new(), error: err, ok: false };
+        return TransformOutput { code: Vec::new(), map: Vec::new(), error: format_log_errors(log), ok: false };
     }
 
     // Merge adjacent local statements when syntax minification is enabled (matches linker).
@@ -305,7 +583,6 @@ pub fn transform_bytes(input: &[u8], sourcefile: &str, flags: u32) -> TransformO
         Box::new(r)
     };
 
-    let want_sm = sourcemap_mode != SOURCEMAP_NONE;
     let line_offset_tables = if want_sm {
         sourcemap::generate_line_offset_tables(&source.contents, ast.approximate_line_count)
     } else {
@@ -343,29 +620,7 @@ pub fn transform_bytes(input: &[u8], sourcefile: &str, flags: u32) -> TransformO
 
     let mut map_bytes = Vec::new();
     if want_sm {
-        let chunk = &printed.source_map_chunk;
-        let sm_source = if sourcefile.is_empty() { b"<stdin>".as_slice() } else { sourcefile.as_bytes() };
-        let quoted_source = helpers::quote_for_json(sm_source, ascii_only);
-        let quoted_content = helpers::quote_for_json(&source.contents, ascii_only);
-
-        let mut sm = Vec::with_capacity(
-            quoted_source.len() + quoted_content.len() + chunk.buffer.data.len() + chunk.quoted_names.len() * 12 + 128,
-        );
-        sm.extend_from_slice(b"{\n  \"version\": 3,\n  \"sources\": [");
-        sm.extend_from_slice(&quoted_source);
-        sm.extend_from_slice(b"],\n  \"sourcesContent\": [");
-        sm.extend_from_slice(&quoted_content);
-        sm.extend_from_slice(b"],\n  \"mappings\": \"");
-        sm.extend_from_slice(&chunk.buffer.data);
-        sm.extend_from_slice(b"\",\n  \"names\": [");
-        for (i, qname) in chunk.quoted_names.iter().enumerate() {
-            if i != 0 {
-                sm.extend_from_slice(b", ");
-            }
-            sm.extend_from_slice(qname);
-        }
-        sm.extend_from_slice(b"]\n}\n");
-
+        let sm = build_sourcemap_json(&printed.source_map_chunk, sourcefile, &source.contents, ascii_only);
         if sourcemap_mode == SOURCEMAP_INLINE {
             if !printed.js.is_empty() && !printed.js.ends_with(b"\n") {
                 printed.js.push(b'\n');
@@ -407,13 +662,29 @@ pub extern "C" fn prepare_sourcefile(len: usize) -> *mut u8 {
 }
 
 #[no_mangle]
+pub extern "C" fn prepare_config(len: usize) -> *mut u8 {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.config.clear();
+        s.config.resize(len, 0);
+        s.config.as_mut_ptr()
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn transform(input_len: usize, sourcefile_len: usize, flags: u32) -> i32 {
+    transform_ex(input_len, sourcefile_len, 0, flags)
+}
+
+#[no_mangle]
+pub extern "C" fn transform_ex(input_len: usize, sourcefile_len: usize, config_len: usize, flags: u32) -> i32 {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let input_len = input_len.min(s.input.len());
         let sf_len = sourcefile_len.min(s.sourcefile.len());
+        let cfg_len = config_len.min(s.config.len());
         let sf = std::str::from_utf8(&s.sourcefile[..sf_len]).unwrap_or("");
-        let out = transform_bytes(&s.input[..input_len], sf, flags);
+        let out = transform_bytes_ex(&s.input[..input_len], sf, &s.config[..cfg_len], flags);
         s.code = out.code;
         s.map = out.map;
         s.error = out.error;
@@ -488,5 +759,50 @@ mod tests {
         assert!(out.ok);
         let js = String::from_utf8(out.code).unwrap();
         assert!(js.contains("//# sourceMappingURL=data:application/json;base64,"));
+    }
+
+    #[test]
+    fn transform_tsx_chrome80_with_define_import_meta_url() {
+        let src = br#"
+            export const load = (x?: { a?: number }) => {
+                let v = x?.a ?? 1;
+                v ??= 2;
+                return <><span>{v}</span><span>{import.meta.url}</span></>;
+            };
+        "#;
+        let cfg = b"Tchrome80\0Dimport.meta.url=\"http://localhost:3000/pages/asset-discovery-api/index.tsx\"";
+        let out = transform_bytes_ex(
+            src,
+            "/pages/asset-discovery-api/index.tsx",
+            cfg,
+            LOADER_TSX | FORMAT_ESM | JSX_TRANSFORM | SOURCEMAP_INLINE,
+        );
+        assert!(out.ok, "err: {}", String::from_utf8_lossy(&out.error));
+        let js = String::from_utf8(out.code).unwrap();
+        assert!(js.contains("React.createElement(React.Fragment"));
+        assert!(js.contains("\"http://localhost:3000/pages/asset-discovery-api/index.tsx\""));
+        assert!(!js.contains("??="), "logical assignment must be lowered for chrome80: {js}");
+        assert!(js.contains("//# sourceMappingURL=data:application/json;base64,"));
+    }
+
+    #[test]
+    fn transform_css_nesting_chrome80() {
+        let css = br#"
+            .kpi-grid {
+                display: grid;
+                & .kpi-card {
+                    inset: 0;
+                    &:hover { color: red; }
+                    &.tone-primary .kpi-val { color: blue; }
+                }
+            }
+        "#;
+        let out = transform_bytes_ex(css, "/pages/asset-discovery-api/index.css", b"Tchrome80", LOADER_CSS);
+        assert!(out.ok, "err: {}", String::from_utf8_lossy(&out.error));
+        let rendered = String::from_utf8(out.code).unwrap();
+        assert!(rendered.contains(".kpi-grid .kpi-card"), "nesting must be lowered for chrome80: {rendered}");
+        assert!(rendered.contains(".kpi-grid .kpi-card:hover"), "hover nesting must be lowered: {rendered}");
+        assert!(rendered.contains("top: 0;"), "inset must be lowered for chrome80: {rendered}");
+        assert!(!rendered.contains("& "), "no raw & nesting should remain: {rendered}");
     }
 }

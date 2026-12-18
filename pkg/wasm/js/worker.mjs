@@ -17,10 +17,11 @@ self.onmessage = (ev) => {
   }
 
   if (msg.type === "transform") {
-    const { id, inputBytes, sourcefile, flags, rawBytes } = msg;
+    const { id, inputBytes, sourcefile, config, flags, rawBytes } = msg;
     try {
       const bytes = inputBytes instanceof Uint8Array ? inputBytes : encoder.encode(inputBytes);
       const sfBytes = sourcefile ? encoder.encode(sourcefile) : new Uint8Array(0);
+      const cfgBytes = config ? encoder.encode(config) : new Uint8Array(0);
 
       const inPtr = ex.prepare_input(bytes.length);
       new Uint8Array(ex.memory.buffer, inPtr, bytes.length).set(bytes);
@@ -30,7 +31,12 @@ self.onmessage = (ev) => {
         new Uint8Array(ex.memory.buffer, sfPtr, sfBytes.length).set(sfBytes);
       }
 
-      const rc = ex.transform(bytes.length, sfBytes.length, flags);
+      if (cfgBytes.length > 0) {
+        const cfgPtr = ex.prepare_config(cfgBytes.length);
+        new Uint8Array(ex.memory.buffer, cfgPtr, cfgBytes.length).set(cfgBytes);
+      }
+
+      const rc = ex.transform_ex(bytes.length, sfBytes.length, cfgBytes.length, flags);
       if (rc !== 0) {
         const errSlice = new Uint8Array(ex.memory.buffer, ex.error_ptr(), ex.error_len());
         throw new Error(decoder.decode(errSlice));
