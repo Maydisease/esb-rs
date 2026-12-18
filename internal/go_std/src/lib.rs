@@ -19,5 +19,6 @@ pub mod strconv;
 pub mod strings;
 pub mod utf8;
 
+pub use memchr;
 pub use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 pub use shared_bytes::SharedBytes;

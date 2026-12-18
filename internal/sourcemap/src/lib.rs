@@ -1,8 +1,6 @@
 //! Port of esbuild's Go package "internal/sourcemap".
 
-use std::collections::HashMap;
-
-use go_std::utf8;
+use go_std::{utf8, FxHashMap as HashMap};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mapping {
@@ -74,14 +72,16 @@ const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 //   |    |
 //   V    V
 //   101011
-fn encode_vlq(encoded: &mut Vec<u8>, value: isize) {
+#[inline]
+fn encode_vlq_to_buf(buf: &mut [u8; 64], len: &mut usize, value: isize) {
     // Note: Use an unsigned shift so that when the sign bit is set by
     // doubling the magnitude, the loop terminates. Go loops forever then.
     let mut vlq = (value.unsigned_abs() << 1) | usize::from(value < 0);
 
     // Handle the common case
     if (vlq >> 5) == 0 {
-        encoded.push(BASE64[vlq]);
+        buf[*len] = BASE64[vlq];
+        *len += 1;
         return;
     }
 
@@ -94,12 +94,20 @@ fn encode_vlq(encoded: &mut Vec<u8>, value: isize) {
         if vlq != 0 {
             digit |= 32;
         }
-        encoded.push(BASE64[digit]);
+        buf[*len] = BASE64[digit];
+        *len += 1;
 
         if vlq == 0 {
             break;
         }
     }
+}
+
+fn encode_vlq(encoded: &mut Vec<u8>, value: isize) {
+    let mut buf = [0u8; 64];
+    let mut len = 0;
+    encode_vlq_to_buf(&mut buf, &mut len, value);
+    encoded.extend_from_slice(&buf[..len]);
 }
 
 #[inline]
@@ -185,19 +193,39 @@ impl LineColumnOffset {
 
     pub fn advance_bytes(&mut self, bytes: &[u8]) {
         let mut columns = self.columns;
-        for (i, c) in utf8::runes(bytes) {
-            match c {
-                '\r' | '\n' | '\u{2028}' | '\u{2029}' => {
-                    // Handle Windows-specific "\r\n" newlines
-                    if c == '\r' && bytes.get(i + 1) == Some(&b'\n') {
-                        columns = columns.wrapping_add(1);
-                        continue;
+        let mut i = 0;
+        let n = bytes.len();
+        while i < n {
+            let b = bytes[i];
+            if b < 0x80 {
+                if b != b'\n' && b != b'\r' {
+                    let start = i;
+                    i += 1;
+                    while i < n {
+                        let b2 = bytes[i];
+                        if b2 >= 0x80 || b2 == b'\n' || b2 == b'\r' {
+                            break;
+                        }
+                        i += 1;
                     }
-
+                    columns = columns.wrapping_add((i - start) as isize);
+                    continue;
+                }
+                if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+                    columns = columns.wrapping_add(1);
+                    i += 1;
+                    continue;
+                }
+                self.lines = self.lines.wrapping_add(1);
+                columns = 0;
+                i += 1;
+            } else {
+                let (c, width) = utf8::decode_rune(&bytes[i..]);
+                i += width;
+                if matches!(c, '\u{2028}' | '\u{2029}') {
                     self.lines = self.lines.wrapping_add(1);
                     columns = 0;
-                }
-                _ => {
+                } else {
                     // Mozilla's "source-map" library counts columns using UTF-16 code units
                     columns = columns.wrapping_add(c.len_utf16() as isize);
                 }
@@ -448,26 +476,32 @@ fn append_mapping_to_buffer(
     current_state: SourceMapState,
     omit_source: bool,
 ) -> ast::Index32 {
+    // Note: Stage one mapping into a small stack buffer to avoid per-byte Vec growth checks.
+    let mut tmp = [0u8; 64];
+    let mut len = 0;
+
     // Put commas in between mappings
     if !matches!(last_byte, 0 | b';' | b'"') {
-        buffer.push(b',');
+        tmp[len] = b',';
+        len += 1;
     }
 
     // Record the mapping (note that the generated line is recorded using ';' elsewhere)
-    encode_vlq(buffer, current_state.generated_column.wrapping_sub(prev_state.generated_column));
+    encode_vlq_to_buf(&mut tmp, &mut len, current_state.generated_column.wrapping_sub(prev_state.generated_column));
     if !omit_source {
-        encode_vlq(buffer, current_state.source_index.wrapping_sub(prev_state.source_index));
-        encode_vlq(buffer, current_state.original_line.wrapping_sub(prev_state.original_line));
-        encode_vlq(buffer, current_state.original_column.wrapping_sub(prev_state.original_column));
+        encode_vlq_to_buf(&mut tmp, &mut len, current_state.source_index.wrapping_sub(prev_state.source_index));
+        encode_vlq_to_buf(&mut tmp, &mut len, current_state.original_line.wrapping_sub(prev_state.original_line));
+        encode_vlq_to_buf(&mut tmp, &mut len, current_state.original_column.wrapping_sub(prev_state.original_column));
     }
 
     // Record the optional original name
     let mut name_offset = ast::Index32::default();
     if current_state.has_original_name {
-        name_offset = ast::make_index32(buffer.len() as u32);
-        encode_vlq(buffer, current_state.original_name.wrapping_sub(prev_state.original_name));
+        name_offset = ast::make_index32((buffer.len() + len) as u32);
+        encode_vlq_to_buf(&mut tmp, &mut len, current_state.original_name.wrapping_sub(prev_state.original_name));
     }
 
+    buffer.extend_from_slice(&tmp[..len]);
     name_offset
 }
 
@@ -499,11 +533,46 @@ pub fn generate_line_offset_tables(contents: &[u8], approximate_line_count: i32)
     // Preallocate the top-level table using the approximate line count from the lexer
     let mut line_offset_tables = Vec::with_capacity(approximate_line_count as usize);
 
-    for (i, c) in utf8::runes(contents) {
+    let mut i = 0;
+    let n = contents.len();
+    while i < n {
         // Mark the start of the next line
         if column == 0 {
             line_byte_offset = i;
         }
+
+        // Fast path for ASCII bytes on lines that haven't seen non-ASCII yet
+        let b = contents[i];
+        if b < 0x80 && columns_for_non_ascii.is_none() {
+            if b != b'\r' && b != b'\n' {
+                let start = i;
+                i += 1;
+                while i < n {
+                    let b2 = contents[i];
+                    if b2 >= 0x80 || b2 == b'\r' || b2 == b'\n' {
+                        break;
+                    }
+                    i += 1;
+                }
+                column = column.wrapping_add((i - start) as i32);
+                continue;
+            }
+            if b == b'\r' && contents.get(i + 1) == Some(&b'\n') {
+                column = column.wrapping_add(1);
+                i += 1;
+                continue;
+            }
+            line_offset_tables.push(LineOffsetTable {
+                byte_offset_to_start_of_line: line_byte_offset as i32,
+                byte_offset_to_first_non_ascii: 0,
+                columns_for_non_ascii: None,
+            });
+            column = 0;
+            i += 1;
+            continue;
+        }
+
+        let (c, width) = utf8::decode_rune(&contents[i..]);
 
         // Start the mapping if this character is non-ASCII
         if !c.is_ascii() && columns_for_non_ascii.is_none() {
@@ -525,6 +594,7 @@ pub fn generate_line_offset_tables(contents: &[u8], approximate_line_count: i32)
                 // Handle Windows-specific "\r\n" newlines
                 if c == '\r' && contents.get(i + 1) == Some(&b'\n') {
                     column = column.wrapping_add(1);
+                    i += width;
                     continue;
                 }
 
@@ -543,6 +613,7 @@ pub fn generate_line_offset_tables(contents: &[u8], approximate_line_count: i32)
                 column = column.wrapping_add(c.len_utf16() as i32);
             }
         }
+        i += width;
     }
 
     // Mark the start of the next line
@@ -602,6 +673,7 @@ pub struct ChunkBuilder<'a> {
     generated_column: isize,
     prev_generated_len: usize,
     prev_original_loc: logger::Loc,
+    last_line_index: usize,
     first_name_offset: ast::Index32,
     has_prev_state: bool,
     ascii_only: bool,
@@ -660,9 +732,22 @@ impl ChunkBuilder<'_> {
         self.prev_original_name.clear();
         self.prev_original_name.extend_from_slice(original_name);
 
-        // Binary search to find the line
-        let original_line =
-            self.line_offset_tables.partition_point(|line| line.byte_offset_to_start_of_line <= original_loc.start) - 1;
+        // Check the last line and the following line before binary searching the whole table
+        let tables = self.line_offset_tables;
+        let loc_start = original_loc.start;
+        let hint = self.last_line_index;
+        let original_line = if hint < tables.len() && tables[hint].byte_offset_to_start_of_line <= loc_start {
+            if hint + 1 == tables.len() || loc_start < tables[hint + 1].byte_offset_to_start_of_line {
+                hint
+            } else if hint + 2 == tables.len() || loc_start < tables[hint + 2].byte_offset_to_start_of_line {
+                hint + 1
+            } else {
+                tables.partition_point(|line| line.byte_offset_to_start_of_line <= loc_start) - 1
+            }
+        } else {
+            tables.partition_point(|line| line.byte_offset_to_start_of_line <= loc_start) - 1
+        };
+        self.last_line_index = original_line;
 
         // Use the line to compute the column
         let line = &self.line_offset_tables[original_line];
@@ -718,17 +803,47 @@ impl ChunkBuilder<'_> {
     // Scan over the printed text since the last source mapping and update the
     // generated line and column numbers
     fn update_generated_line_and_column(&mut self, output: &[u8]) {
-        for (i, c) in utf8::runes(&output[self.last_generated_update..]) {
-            match c {
-                '\r' | '\n' | '\u{2028}' | '\u{2029}' => {
-                    // Handle Windows-specific "\r\n" newlines
-                    if c == '\r' {
-                        let newline_check = self.last_generated_update + i + 1;
-                        if output.get(newline_check) == Some(&b'\n') {
-                            continue;
+        let slice = &output[self.last_generated_update..];
+        let mut i = 0;
+        let n = slice.len();
+        while i < n {
+            let b = slice[i];
+            if b < 0x80 {
+                if b != b'\r' && b != b'\n' {
+                    let start = i;
+                    i += 1;
+                    while i < n {
+                        let b2 = slice[i];
+                        if b2 >= 0x80 || b2 == b'\r' || b2 == b'\n' {
+                            break;
                         }
+                        i += 1;
                     }
+                    self.generated_column += (i - start) as isize;
+                    continue;
+                }
+                if b == b'\r' && slice.get(i + 1) == Some(&b'\n') {
+                    i += 1;
+                    continue;
+                }
+                i += 1;
+                // If we're about to move to the next line and the previous line didn't have
+                // any mappings, add a mapping at the start of the previous line.
+                if self.cover_lines_without_mappings && !self.line_starts_with_mapping && self.has_prev_state {
+                    self.repeat_previous_mapping();
+                }
 
+                self.prev_state.generated_line += 1;
+                self.prev_state.generated_column = 0;
+                self.generated_column = 0;
+                self.source_map.push(b';');
+
+                // This new line doesn't have a mapping yet
+                self.line_starts_with_mapping = false;
+            } else {
+                let (c, width) = utf8::decode_rune(&slice[i..]);
+                i += width;
+                if matches!(c, '\u{2028}' | '\u{2029}') {
                     // If we're about to move to the next line and the previous line didn't have
                     // any mappings, add a mapping at the start of the previous line.
                     if self.cover_lines_without_mappings && !self.line_starts_with_mapping && self.has_prev_state {
@@ -742,8 +857,7 @@ impl ChunkBuilder<'_> {
 
                     // This new line doesn't have a mapping yet
                     self.line_starts_with_mapping = false;
-                }
-                _ => {
+                } else {
                     // Mozilla's "source-map" library counts columns using UTF-16 code units
                     self.generated_column += c.len_utf16() as isize;
                 }

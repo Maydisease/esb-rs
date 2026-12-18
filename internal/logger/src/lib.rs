@@ -1451,7 +1451,52 @@ impl LineColumnTracker {
 
         // Scan forward
         if i < offset {
-            loop {
+            let n = contents.len() as i32;
+            let limit = offset.min(n);
+            // Fast SIMD scan over bytes before the final UTF-8 character boundary.
+            // Only '\n', '\r', and 0xE2 (lead byte of U+2028/U+2029) can end a line.
+            let mut fast_end = limit as usize;
+            if fast_end > i as usize && fast_end < contents.len() && (contents[fast_end] & 0xC0) == 0x80 {
+                // Step back to the start of the multi-byte UTF-8 sequence straddling `limit`
+                let min_pos = (i as usize).max(fast_end.saturating_sub(3));
+                while fast_end > min_pos && (contents[fast_end] & 0xC0) == 0x80 {
+                    fast_end -= 1;
+                }
+            }
+            while (i as usize) < fast_end {
+                let slice = &contents[i as usize..fast_end];
+                let Some(rel) = go_std::memchr::memchr3(b'\n', b'\r', 0xE2, slice) else {
+                    i = fast_end as i32;
+                    break;
+                };
+                i += rel as i32;
+                let b = contents[i as usize];
+                if b == b'\n' {
+                    i += 1;
+                    self.has_line_start = true;
+                    self.has_line_end = false;
+                    self.line_start = i;
+                    if i == 1 || contents[(i - 2) as usize] != b'\r' {
+                        self.line += 1;
+                    }
+                } else if b == b'\r' {
+                    i += 1;
+                    self.has_line_start = true;
+                    self.has_line_end = false;
+                    self.line_start = i;
+                    self.line += 1;
+                } else {
+                    let (r, size) = utf8::decode_rune(&contents[i as usize..]);
+                    i += size as i32;
+                    if matches!(r, '\u{2028}' | '\u{2029}') {
+                        self.has_line_start = true;
+                        self.has_line_end = false;
+                        self.line_start = i;
+                        self.line += 1;
+                    }
+                }
+            }
+            while i < offset {
                 let (r, size) = utf8::decode_rune(&contents[i as usize..]);
                 let size = size as i32;
                 i += size;
@@ -1479,11 +1524,12 @@ impl LineColumnTracker {
                 // Note: The Go code loops forever if the offset is past the end
                 // of the file. Stopping at the end of the file is the only
                 // deliberate difference here.
-                if i >= offset || size == 0 {
-                    self.offset = i;
-                    return;
+                if size == 0 {
+                    break;
                 }
             }
+            self.offset = i;
+            return;
         }
 
         // Scan backward

@@ -839,21 +839,67 @@ impl Default for CharFreq {
     }
 }
 
+// Lookup table mapping bytes to CharFreq slots (0..64), or 64 for ignored bytes.
+// Matches the order in "DefaultNameMinifier".
+const CHAR_FREQ_INDEX: [u8; 256] = {
+    let mut table = [64u8; 256];
+    let mut c = b'a' as usize;
+    while c <= b'z' as usize {
+        table[c] = (c - b'a' as usize) as u8;
+        c += 1;
+    }
+    let mut c = b'A' as usize;
+    while c <= b'Z' as usize {
+        table[c] = (c - b'A' as usize + 26) as u8;
+        c += 1;
+    }
+    let mut c = b'0' as usize;
+    while c <= b'9' as usize {
+        table[c] = (c - b'0' as usize + 52) as u8;
+        c += 1;
+    }
+    table[b'_' as usize] = 62;
+    table[b'$' as usize] = 63;
+    table
+};
+
 impl CharFreq {
     pub fn scan(&mut self, text: impl AsRef<[u8]>, delta: i32) {
         if delta == 0 {
             return;
         }
+        let bytes = text.as_ref();
 
-        // This matches the order in "DefaultNameMinifier"
-        for &c in text.as_ref() {
-            match c {
-                b'a'..=b'z' => self.0[(c - b'a') as usize] += delta,
-                b'A'..=b'Z' => self.0[(c - (b'A' - 26)) as usize] += delta,
-                b'0'..=b'9' => self.0[(c + (52 - b'0')) as usize] += delta,
-                b'_' => self.0[62] += delta,
-                b'$' => self.0[63] += delta,
-                _ => {}
+        // For larger slices (e.g. full source files), unroll 4 ways into local
+        // histograms to avoid branch mispredictions and store-to-load stalls.
+        if bytes.len() >= 64 {
+            let mut c0 = [0i32; 65];
+            let mut c1 = [0i32; 65];
+            let mut c2 = [0i32; 65];
+            let mut c3 = [0i32; 65];
+            let chunks = bytes.chunks_exact(4);
+            let rem = chunks.remainder();
+            for chunk in chunks {
+                c0[CHAR_FREQ_INDEX[chunk[0] as usize] as usize] += 1;
+                c1[CHAR_FREQ_INDEX[chunk[1] as usize] as usize] += 1;
+                c2[CHAR_FREQ_INDEX[chunk[2] as usize] as usize] += 1;
+                c3[CHAR_FREQ_INDEX[chunk[3] as usize] as usize] += 1;
+            }
+            for &b in rem {
+                c0[CHAR_FREQ_INDEX[b as usize] as usize] += 1;
+            }
+            for i in 0..64 {
+                let count = c0[i].wrapping_add(c1[i]).wrapping_add(c2[i]).wrapping_add(c3[i]);
+                self.0[i] = self.0[i].wrapping_add(count.wrapping_mul(delta));
+            }
+            return;
+        }
+
+        // Branchless lookup for short identifier names
+        for &c in bytes {
+            let idx = CHAR_FREQ_INDEX[c as usize] as usize;
+            if idx < 64 {
+                self.0[idx] += delta;
             }
         }
     }
