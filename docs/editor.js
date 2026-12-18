@@ -4,11 +4,7 @@
 import { REACT_DTS } from "./vendor/react-types.js";
 import { SEMANTIC_LEGEND, computeTsxSemanticTokens } from "./highlighter.js";
 
-const MONACO_CDN_BASES = [
-  "https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min",
-  "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min",
-  "https://unpkg.com/monaco-editor@0.45.0/min",
-];
+const LOCAL_MONACO_BASE = new URL("./vendor/monaco", import.meta.url).href.replace(/\/$/, "");
 
 function loadScript(src, timeoutMs) {
   return new Promise(function (resolve, reject) {
@@ -21,7 +17,7 @@ function loadScript(src, timeoutMs) {
         done = true;
         reject(new Error("Timeout loading " + src));
       }
-    }, timeoutMs || 8000);
+    }, timeoutMs || 15000);
     s.onload = function () {
       if (!done) {
         done = true;
@@ -41,48 +37,35 @@ function loadScript(src, timeoutMs) {
 }
 
 async function loadMonacoAmd() {
-  var lastErr = null;
-  for (var i = 0; i < MONACO_CDN_BASES.length; i++) {
-    var base = MONACO_CDN_BASES[i];
-    try {
-      await loadScript(base + "/vs/loader.js", 7000);
-      if (typeof window.require !== "function") {
-        throw new Error("AMD loader missing");
-      }
-
-      // Cross-origin Web Worker bootstrapper (required on GitHub Pages & localhost)
-      window.MonacoEnvironment = {
-        getWorkerUrl: function () {
-          var code =
-            "self.MonacoEnvironment = { baseUrl: '" +
-            base +
-            "/' };" +
-            "importScripts('" +
-            base +
-            "/vs/base/worker/workerMain.js');";
-          return "data:text/javascript;charset=utf-8," + encodeURIComponent(code);
-        },
-      };
-
-      window.require.config({ paths: { vs: base + "/vs" } });
-
-      var monaco = await new Promise(function (resolve, reject) {
-        window.require(
-          ["vs/editor/editor.main"],
-          function (m) {
-            resolve(m || window.monaco);
-          },
-          function (err) {
-            reject(err);
-          }
-        );
-      });
-      if (monaco) return monaco;
-    } catch (err) {
-      lastErr = err;
-    }
+  var base = LOCAL_MONACO_BASE;
+  await loadScript(base + "/vs/loader.js", 15000);
+  if (typeof window.require !== "function") {
+    throw new Error("AMD loader missing");
   }
-  throw lastErr || new Error("Failed to load Monaco Editor");
+
+  // Direct same-origin Web Worker — zero external CDN, zero data: URL wrapper!
+  window.MonacoEnvironment = {
+    baseUrl: base + "/",
+    getWorkerUrl: function () {
+      return base + "/vs/base/worker/workerMain.js";
+    },
+  };
+
+  window.require.config({ paths: { vs: base + "/vs" } });
+
+  var monaco = await new Promise(function (resolve, reject) {
+    window.require(
+      ["vs/editor/editor.main"],
+      function (m) {
+        resolve(m || window.monaco);
+      },
+      function (err) {
+        reject(err);
+      }
+    );
+  });
+  if (!monaco) throw new Error("Failed to initialize local Monaco Editor");
+  return monaco;
 }
 
 function registerReactSnippets(monaco) {
