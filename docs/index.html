@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>esb-rs — Pure-Rust esbuild &amp; 772 KiB Browser WASM Playground</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- 固定顶栏 -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand" href="#playground" id="brand-link">
+        <span class="brand-icon">🦀</span>
+        <span class="brand-name">esb-rs</span>
+        <span class="brand-ver">v0.28.2</span>
+      </a>
+      <nav class="top-nav" aria-label="Main navigation">
+        <button type="button" class="nav-tab active" data-view="playground" id="nav-playground">
+          <span data-i18n="navPlayground">⚡ 在线演练场</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="overview" id="nav-overview">
+          <span data-i18n="navOverview">🏠 官网 &amp; 性能</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="topbar-right">
+      <div class="telemetry-pill" id="telemetry-pill" title="esb-rs WASM 实时编译耗时">
+        <span class="dot loading" id="wasm-dot"></span>
+        <span id="telemetry-text">WASM 初始化中...</span>
+      </div>
+
+      <div class="playground-actions" id="playground-actions">
+        <label class="autorun-toggle" title="输入停止 280ms 后自动编译运行">
+          <input type="checkbox" id="autorun-checkbox" checked />
+          <span data-i18n="autoRun">自动运行</span>
+        </label>
+        <button type="button" class="btn-ghost" id="btn-reset" data-i18n="btnReset">↺ 重置</button>
+        <button type="button" class="btn-run" id="btn-run">
+          <span data-i18n="btnRun">▶ 运行</span>
+          <kbd>⌘↵</kbd>
+        </button>
+      </div>
+
+      <button type="button" class="btn-ghost btn-lang" id="btn-lang" title="Switch Language">EN</button>
+      <a
+        class="btn-github"
+        href="https://github.com/Maydisease/esb-rs"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        GitHub ↗
+      </a>
+    </div>
+  </header>
+
+  <!-- 固定左侧栏 -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-heading" data-i18n="sidebarExamples">示例模板</div>
+      <div class="example-list" id="example-list"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-heading" data-i18n="sidebarOptions">编译选项</div>
+      <div class="option-group">
+        <label class="option-label" for="select-target">Target</label>
+        <select id="select-target" class="option-select">
+          <option value="chrome80" selected>chrome80</option>
+          <option value="es2020">es2020</option>
+          <option value="es2017">es2017</option>
+          <option value="es2015">es2015</option>
+          <option value="esnext">esnext</option>
+        </select>
+      </div>
+      <label class="option-check">
+        <input type="checkbox" id="check-minify" />
+        <span data-i18n="optMinify">开启 Minify 压缩</span>
+      </label>
+    </div>
+
+    <div class="sidebar-section sidebar-wasm-box">
+      <div class="sidebar-heading" data-i18n="sidebarKernel">WASM 内核状态</div>
+      <div class="kernel-row">
+        <span class="kernel-label" data-i18n="kernelTrack">运行轨</span>
+        <span class="kernel-val" id="kernel-track">检测中...</span>
+      </div>
+      <div class="kernel-row">
+        <span class="kernel-label">esbuild-js.wasm</span>
+        <span class="kernel-val" id="kernel-js-status">772 KiB</span>
+      </div>
+      <div class="kernel-row">
+        <span class="kernel-label">esbuild-css.wasm</span>
+        <span class="kernel-val" id="kernel-css-status">358 KiB (按需)</span>
+      </div>
+      <div class="kernel-foot">
+        <span data-i18n="kernelFoot">比 Go esbuild.wasm (11.36 MiB) 缩小 15.06×</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 主内容区 -->
+  <main class="main-shell">
+    <!-- 视图 1：在线演练场（默认） -->
+    <section class="playground-view" id="view-playground">
+      <!-- 左侧代码编辑器 -->
+      <div class="pane editor-pane" id="editor-pane">
+        <div class="pane-header">
+          <div class="file-tabs">
+            <button type="button" class="file-tab active" data-file="tsx" id="tab-tsx">
+              <span class="file-dot tsx"></span>App.tsx
+            </button>
+            <button type="button" class="file-tab" data-file="css" id="tab-css">
+              <span class="file-dot css"></span>styles.css
+            </button>
+          </div>
+          <div class="editor-meta" id="editor-meta">0 行 · 0 B</div>
+        </div>
+
+        <div class="editor-wrap">
+          <pre class="line-numbers" id="line-numbers" aria-hidden="true">1</pre>
+          <textarea
+            id="code-editor"
+            class="code-editor"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            aria-label="Source code editor"
+          ></textarea>
+        </div>
+
+        <div class="compile-error-bar hidden" id="compile-error-bar">
+          <div class="compile-error-head" data-i18n="compileErrorTitle">⚠️ 编译错误</div>
+          <pre class="compile-error-text" id="compile-error-text"></pre>
+        </div>
+      </div>
+
+      <!-- 拖拽分栏条 -->
+      <div class="split-handle" id="split-handle" title="拖拽调整左右宽度"></div>
+
+      <!-- 右侧预览 & 编译产物面板 -->
+      <div class="pane preview-pane" id="preview-pane">
+        <div class="pane-header">
+          <div class="file-tabs">
+            <button type="button" class="file-tab active" data-out="preview" id="out-tab-preview">
+              <span data-i18n="tabPreview">🖥️ 实时渲染</span>
+            </button>
+            <button type="button" class="file-tab" data-out="compiled" id="out-tab-compiled">
+              <span data-i18n="tabCompiled">📦 编译产物</span>
+            </button>
+            <button type="button" class="file-tab" data-out="console" id="out-tab-console">
+              <span data-i18n="tabConsole">📟 控制台</span>
+              <span class="console-badge hidden" id="console-badge">0</span>
+            </button>
+          </div>
+          <div class="preview-meta" id="preview-meta">target: chrome80</div>
+        </div>
+
+        <!-- 实时渲染 iframe -->
+        <div class="out-panel active" id="panel-preview">
+          <iframe
+            id="preview-frame"
+            class="preview-frame"
+            src="./preview.html"
+            title="Live rendered preview"
+          ></iframe>
+        </div>
+
+        <!-- 编译产物检查器 -->
+        <div class="out-panel compiled-panel" id="panel-compiled">
+          <div class="compiled-block">
+            <div class="compiled-bar">
+              <div>
+                <strong>App.tsx → JavaScript (ESM)</strong>
+                <span class="compiled-stat" id="stat-js">-</span>
+              </div>
+              <button type="button" class="btn-mini" id="copy-js" data-i18n="btnCopy">复制 JS</button>
+            </div>
+            <pre class="compiled-code" id="compiled-js"></pre>
+          </div>
+          <div class="compiled-block">
+            <div class="compiled-bar">
+              <div>
+                <strong>styles.css → CSS</strong>
+                <span class="compiled-stat" id="stat-css">-</span>
+              </div>
+              <button type="button" class="btn-mini" id="copy-css" data-i18n="btnCopyCss">复制 CSS</button>
+            </div>
+            <pre class="compiled-code" id="compiled-css"></pre>
+          </div>
+        </div>
+
+        <!-- 控制台输出 -->
+        <div class="out-panel console-panel" id="panel-console">
+          <div class="console-toolbar">
+            <span data-i18n="consoleHint">捕获右侧预览页的 console.log / 报错信息</span>
+            <button type="button" class="btn-mini" id="btn-clear-console" data-i18n="btnClear">清空</button>
+          </div>
+          <div class="console-list" id="console-list">
+            <div class="console-empty" data-i18n="consoleEmpty">暂无日志输出（在 TodoList 中添加任务试试）</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 2：官网概览 & 性能基准 -->
+    <section class="overview-view hidden" id="view-overview">
+      <div class="overview-inner">
+        <div class="hero-card">
+          <div class="hero-eyebrow">1:1 Pure-Rust Port of esbuild v0.28.2</div>
+          <h1 class="hero-title" data-i18n="heroTitle">纯 Rust 重写的 esbuild 与 772 KiB 浏览器编译内核</h1>
+          <p class="hero-desc" data-i18n="heroDesc">
+            全部 29 个 Go 包 100% 移植，原生 CLI 产物与 Go 0.28.2 字节级一致且提速 1.26×–1.61×；浏览器端模块化 WASM 仅 772 KiB（比 Go 缩小 15.06×），支持 Chrome 80+ 双轨渐进增强与零拷贝多核编译。
+          </p>
+          <div class="hero-actions">
+            <button type="button" class="btn-hero-primary" id="hero-go-playground" data-i18n="heroBtnPlay">
+              ⚡ 打开在线演练场
+            </button>
+            <a
+              class="btn-hero-secondary"
+              href="https://github.com/Maydisease/esb-rs"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="heroBtnGithub"
+            >
+              查看 GitHub 源码 ↗
+            </a>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-num">15.06×</div>
+            <div class="kpi-title" data-i18n="kpiSizeTitle">WASM 体积缩减</div>
+            <div class="kpi-sub">772 KiB vs Go 11.36 MiB (Gzip 332 KiB)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-num">1.61×</div>
+            <div class="kpi-title" data-i18n="kpiCliTitle">原生 CLI 提速</div>
+            <div class="kpi-sub">269.8 ms vs 434.1 ms (SHA-256 100% 一致)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-num">10.88×</div>
+            <div class="kpi-title" data-i18n="kpiColdTitle">WASM 冷编译加速</div>
+            <div class="kpi-sub">1.12 ms vs Go 12.21 ms (V8 15 轮中位数)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-num">7.24×</div>
+            <div class="kpi-title" data-i18n="kpiTsxTitle">V8 TSX 编译加速</div>
+            <div class="kpi-sub">1.21 ms vs Go 8.78 ms (CSS 达 18.81×)</div>
+          </div>
+        </div>
+
+        <div class="bench-section">
+          <h2 data-i18n="benchTitle">严谨性能对比（Apple M2 Max · Rust 1.89 vs Go 1.26.1）</h2>
+          <div class="bench-cards">
+            <div class="bench-card">
+              <h3 data-i18n="benchWasmSub">浏览器 WASM（同 V8 引擎 / Chrome 实测）</h3>
+              <div class="bbar">
+                <div class="bbar-head"><span>WASM Raw 体积</span><span class="bpill">15.06× 更小</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:7%"></div></div><span class="bnum">772 KiB</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">11.36 MiB</span></div>
+              </div>
+              <div class="bbar">
+                <div class="bbar-head"><span>React TSX 编译（14 KB, chrome80）</span><span class="bpill">7.24× 更快</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:14%"></div></div><span class="bnum">1.21 ms</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">8.78 ms</span></div>
+              </div>
+              <div class="bbar">
+                <div class="bbar-head"><span>9.14 MB typescript.js（V8 单核）</span><span class="bpill">4.03× 更快</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:25%"></div></div><span class="bnum">421.1 ms</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">1,698.8 ms</span></div>
+              </div>
+              <div class="bbar">
+                <div class="bbar-head"><span>Chrome 16× 并发批处理（4 Worker vs 1 Worker）</span><span class="bpill">11.03× 更快</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:9%"></div></div><span class="bnum">9.4 ms</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">103.7 ms</span></div>
+              </div>
+            </div>
+
+            <div class="bench-card">
+              <h3 data-i18n="benchCliSub">原生 CLI（typescript.js 9.14 MB，15 轮中位数，SHA-256 100% 一致）</h3>
+              <div class="bbar">
+                <div class="bbar-head"><span>transform 默认</span><span class="bpill">1.41× 更快</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:71%"></div></div><span class="bnum">214.9 ms</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">302.3 ms</span></div>
+              </div>
+              <div class="bbar">
+                <div class="bbar-head"><span>transform --minify</span><span class="bpill">1.43× 更快</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:70%"></div></div><span class="bnum">197.6 ms</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">282.4 ms</span></div>
+              </div>
+              <div class="bbar">
+                <div class="bbar-head"><span>transform --minify --sourcemap</span><span class="bpill">1.61× 更快</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:62%"></div></div><span class="bnum">269.8 ms</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">434.1 ms</span></div>
+              </div>
+              <div class="bbar">
+                <div class="bbar-head"><span>bundle --platform=node --minify</span><span class="bpill">1.26× 更快</span></div>
+                <div class="bbar-line"><span class="btag r">esb-rs</span><div class="btrack"><div class="bfill r" style="width:80%"></div></div><span class="bnum">226.9 ms</span></div>
+                <div class="bbar-line"><span class="btag g">Go</span><div class="btrack"><div class="bfill g" style="width:100%"></div></div><span class="bnum">284.9 ms</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="quickstart-card">
+          <h2 data-i18n="quickStartTitle">快速集成</h2>
+          <pre class="qs-code"><code># 1. 构建原生 CLI（启用 mimalloc）
+cargo build --release -p esbuild_cmd --features mimalloc
+
+# 2. 构建模块化浏览器 WASM（tiny / balanced / fast 三档预设）
+tools/build_wasm.sh dist/wasm
+WASM_MODE=fast tools/build_wasm.sh dist/wasm</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

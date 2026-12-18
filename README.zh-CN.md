@@ -7,7 +7,9 @@
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](https://www.rust-lang.org/)
 [![esbuild 0.28.2](https://img.shields.io/badge/esbuild_parity-0.28.2-brightgreen.svg)](https://github.com/evanw/esbuild)
 [![WASM Size](https://img.shields.io/badge/esbuild--js.wasm-772_KiB_(15.1x_smaller)-blue.svg)](pkg/wasm/README.md)
-[![Chrome 80+](https://img.shields.io/badge/browser-Chrome_80%2B-teal.svg)](pkg/wasm/README.md)
+[![在线演练场](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E6%BC%94%E7%BB%83%E5%9C%BA-GitHub_Pages-ea580c.svg)](https://maydisease.github.io/esb-rs/)
+
+> **在线体验**：访问 **[maydisease.github.io/esb-rs](https://maydisease.github.io/esb-rs/)** 体验基于 772 KiB Rust WASM 驱动的浏览器端 React TSX / CSS 实时演练场与官网。
 
 ---
 

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>esb-rs Playground Preview</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    #root {
+      min-height: 100vh;
+    }
+    .preview-error-card {
+      margin: 20px;
+      padding: 16px 18px;
+      border-radius: 10px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .preview-error-title {
+      font-weight: 700;
+      margin-bottom: 6px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+  </style>
+  <style id="user-css"></style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import * as ReactNamespace from "./vendor/react.mjs";
+
+    const React = ReactNamespace.default || ReactNamespace;
+    const createRoot = ReactNamespace.createRoot;
+    const reactModuleUrl = new URL("./vendor/react.mjs", window.location.href).href;
+    const rootEl = document.getElementById("root");
+    let reactRoot = null;
+    let renderSeq = 0;
+
+    // Expose React globally for classic JSX transform (`React.createElement`) even if user omits default import
+    window.React = React;
+
+    function postToParent(payload) {
+      try {
+        window.parent.postMessage(payload, "*");
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    function formatArg(arg) {
+      if (typeof arg === "string") return arg;
+      if (arg instanceof Error) return arg.stack || arg.message || String(arg);
+      try {
+        return JSON.stringify(arg, null, 2);
+      } catch (e) {
+        return String(arg);
+      }
+    }
+
+    // Proxy iframe console methods so ESM user code's console.log/warn/error appear in parent Console tab
+    ["log", "info", "warn", "error"].forEach(function (level) {
+      var orig = console[level] ? console[level].bind(console) : function () {};
+      console[level] = function () {
+        var args = Array.prototype.slice.call(arguments);
+        orig.apply(console, args);
+        postToParent({
+          type: "preview-console",
+          level: level,
+          text: args.map(formatArg).join(" "),
+        });
+      };
+    });
+
+    class PreviewErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null };
+      }
+      static getDerivedStateFromError(error) {
+        return { error: error };
+      }
+      componentDidCatch(error) {
+        postToParent({
+          type: "preview-runtime-error",
+          message: String(error && error.message ? error.message : error),
+        });
+      }
+      render() {
+        if (this.state.error) {
+          return React.createElement(
+            "div",
+            { className: "preview-error-card" },
+            React.createElement("div", { className: "preview-error-title" }, "Runtime Render Error"),
+            String(this.state.error && this.state.error.message ? this.state.error.message : this.state.error)
+          );
+        }
+        return this.props.children;
+      }
+    }
+
+    function rewriteReactImports(esmCode) {
+      // Rewrite bare specifiers ("react", "react-dom", "react-dom/client") in compiled ESM to our offline React 18 bundle
+      return esmCode.replace(
+        /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(react|react-dom(?:\/client)?)\2/g,
+        function (_match, prefix, quote) {
+          return prefix + quote + reactModuleUrl + quote;
+        }
+      );
+    }
+
+    function renderErrorDom(msg) {
+      if (reactRoot) {
+        try {
+          reactRoot.unmount();
+        } catch (e) {
+          // ignore
+        }
+        reactRoot = null;
+      }
+      rootEl.innerHTML = "";
+      var card = document.createElement("div");
+      card.className = "preview-error-card";
+      var title = document.createElement("div");
+      title.className = "preview-error-title";
+      title.textContent = "Execution Error";
+      var body = document.createTextNode(msg);
+      card.appendChild(title);
+      card.appendChild(body);
+      rootEl.appendChild(card);
+    }
+
+    window.addEventListener("error", function (ev) {
+      postToParent({ type: "preview-runtime-error", message: String(ev.message || "Unknown error") });
+    });
+
+    window.addEventListener("message", async function (ev) {
+      var data = ev.data;
+      if (!data || data.type !== "preview-render") return;
+
+      var cssEl = document.getElementById("user-css");
+      if (cssEl) cssEl.textContent = data.cssCode || "";
+
+      var blobUrl = "";
+      try {
+        var rewritten = rewriteReactImports(data.jsCode || "");
+        var blob = new Blob([rewritten], { type: "text/javascript; charset=utf-8" });
+        blobUrl = URL.createObjectURL(blob);
+        var mod = await import(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+        blobUrl = "";
+
+        var Comp = (mod && mod.default) || (mod && mod.App) || null;
+        if (!Comp) {
+          throw new Error("Please export a default React component: export default function App() { ... }");
+        }
+
+        if (!reactRoot) {
+          rootEl.innerHTML = "";
+          reactRoot = createRoot(rootEl);
+        }
+        renderSeq += 1;
+        reactRoot.render(
+          React.createElement(
+            PreviewErrorBoundary,
+            { key: "eb-" + renderSeq },
+            React.createElement(Comp, { key: "app-" + renderSeq })
+          )
+        );
+        postToParent({ type: "preview-rendered", seq: renderSeq });
+      } catch (err) {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        var msg = String(err && err.message ? err.message : err);
+        renderErrorDom(msg);
+        postToParent({ type: "preview-runtime-error", message: msg });
+      }
+    });
+
+    postToParent({ type: "preview-ready" });
+  </script>
+</body>
+</html>

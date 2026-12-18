@@ -7,7 +7,9 @@ A 1:1 pure-Rust port of [esbuild](https://github.com/evanw/esbuild) (`v0.28.2`) 
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](https://www.rust-lang.org/)
 [![esbuild 0.28.2](https://img.shields.io/badge/esbuild_parity-0.28.2-brightgreen.svg)](https://github.com/evanw/esbuild)
 [![WASM Size](https://img.shields.io/badge/esbuild--js.wasm-772_KiB_(15.1x_smaller)-blue.svg)](pkg/wasm/README.md)
-[![Chrome 80+](https://img.shields.io/badge/browser-Chrome_80%2B-teal.svg)](pkg/wasm/README.md)
+[![Live Playground](https://img.shields.io/badge/Live_Playground-GitHub_Pages-ea580c.svg)](https://maydisease.github.io/esb-rs/)
+
+> **Live Demo**: Try the interactive browser React TSX / CSS Playground powered by the 772 KiB WASM kernel at **[maydisease.github.io/esb-rs](https://maydisease.github.io/esb-rs/)**.
 
 ---
 
