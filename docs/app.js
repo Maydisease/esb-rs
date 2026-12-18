@@ -242,37 +242,37 @@ function renderStressBar() {
   if (state.stressMeta) {
     var m = state.stressMeta;
     var modeHintZh = state.editorLargeMode
-      ? "（已启用 Monaco 大文件极速模式：全量 " + m.tsxLines.toLocaleString() + " 行可顺滑滚动与查找，绕过 tsWorker 零卡顿，WASM 全量编译）"
+      ? " · 大文件极速模式（全量可滚动，WASM 全量编译）"
       : state.editorTruncated
-        ? "（降级文本框仅预览前 200 行，WASM 全量编译）"
+        ? " · 降级预览前 200 行，WASM 全量编译"
         : "";
     var modeHintEn = state.editorLargeMode
-      ? " (Monaco Large File Mode: all " + m.tsxLines.toLocaleString() + " lines scrollable/searchable with tsWorker bypassed; full WASM compile)"
+      ? " · Large File Mode (full scroll, full WASM compile)"
       : state.editorTruncated
-        ? " (fallback textarea shows first 200 lines; full WASM compile)"
+        ? " · Fallback 200-line preview, full WASM compile"
         : "";
-    elStressNote.textContent =
+    var noteText =
       state.lang === "zh"
-        ? "已生成 " +
-          formatSize(m.tsxBytes) +
+        ? formatSize(m.tsxBytes) +
           " TSX（" +
           m.tsxLines.toLocaleString() +
           " 行 / " +
-          m.moduleCount +
+          m.moduleCount.toLocaleString() +
           " 模块）+ " +
           formatSize(m.cssBytes) +
-          " 嵌套 CSS" +
+          " CSS" +
           modeHintZh
-        : "Generated " +
-          formatSize(m.tsxBytes) +
+        : formatSize(m.tsxBytes) +
           " TSX (" +
           m.tsxLines.toLocaleString() +
           " lines / " +
-          m.moduleCount +
+          m.moduleCount.toLocaleString() +
           " modules) + " +
           formatSize(m.cssBytes) +
-          " nested CSS" +
+          " CSS" +
           modeHintEn;
+    elStressNote.textContent = noteText;
+    elStressNote.title = noteText;
   }
 }
 

@@ -670,8 +670,13 @@ html, body {
 
 .stress-note {
   font-size: 11px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: #94a3b8;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stress-bench-result {
