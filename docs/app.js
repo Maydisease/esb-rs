@@ -1,11 +1,12 @@
 import { initialize, transform, supportsModernWasm } from "./wasm/browser.mjs";
 import { EXAMPLES } from "./examples.js";
 import { STRESS_PRESETS, generateStressPayload } from "./stress.js";
-import { mountMonacoEditor } from "./editor.js";
+import { mountMonacoEditor, MONACO_LARGE_FILE_BYTES } from "./editor.js";
 import { ICONS } from "./icons.js";
 
 const STRESS_TEMPLATE_ID = "stress-bench";
-const EDITOR_TRUNCATE_BYTES = 160 * 1024;
+// Only used for fallback native <textarea> if Monaco is unavailable
+const FALLBACK_TEXTAREA_TRUNCATE_BYTES = 160 * 1024;
 const COMPILED_TRUNCATE_CHARS = 120 * 1024;
 
 const I18N = {
@@ -115,6 +116,7 @@ const state = {
   exampleId: EXAMPLES[0].id,
   stressPresetId: "1mb",
   editorTruncated: false,
+  editorLargeMode: false,
   stressMeta: null,
   activeFile: "tsx",
   activeOutTab: "preview",
@@ -239,6 +241,16 @@ function renderStressBar() {
 
   if (state.stressMeta) {
     var m = state.stressMeta;
+    var modeHintZh = state.editorLargeMode
+      ? "（已启用 Monaco 大文件极速模式：全量 " + m.tsxLines.toLocaleString() + " 行可顺滑滚动与查找，绕过 tsWorker 零卡顿，WASM 全量编译）"
+      : state.editorTruncated
+        ? "（降级文本框仅预览前 200 行，WASM 全量编译）"
+        : "";
+    var modeHintEn = state.editorLargeMode
+      ? " (Monaco Large File Mode: all " + m.tsxLines.toLocaleString() + " lines scrollable/searchable with tsWorker bypassed; full WASM compile)"
+      : state.editorTruncated
+        ? " (fallback textarea shows first 200 lines; full WASM compile)"
+        : "";
     elStressNote.textContent =
       state.lang === "zh"
         ? "已生成 " +
@@ -250,7 +262,7 @@ function renderStressBar() {
           " 模块）+ " +
           formatSize(m.cssBytes) +
           " 嵌套 CSS" +
-          (state.editorTruncated ? "（为防 DOM 卡顿，编辑器仅预览前 200 行，WASM 全量编译）" : "")
+          modeHintZh
         : "Generated " +
           formatSize(m.tsxBytes) +
           " TSX (" +
@@ -260,7 +272,7 @@ function renderStressBar() {
           " modules) + " +
           formatSize(m.cssBytes) +
           " nested CSS" +
-          (state.editorTruncated ? " (editor shows first 200 lines; full payload compiled by WASM)" : "");
+          modeHintEn;
   }
 }
 
@@ -364,34 +376,66 @@ function updateLineNumbers() {
   elLineNumbers.scrollTop = elEditor.scrollTop;
 }
 
-function updateEditorMeta() {
-  var fullText = state.files[state.activeFile] || "";
-  var lineCount = fullText.split("\n").length;
-  var bytes = new TextEncoder().encode(fullText).length;
-  elEditorMeta.textContent = lineCount.toLocaleString() + " " + t("lines") + " · " + formatSize(bytes);
+function countLinesFast(str) {
+  if (!str) return 1;
+  var count = 1;
+  for (var i = 0; i < str.length; i++) {
+    if (str.charCodeAt(i) === 10) count++;
+  }
+  return count;
 }
 
-function getDisplayTextForFile(fileKey) {
+function updateEditorMeta() {
+  var fullText = state.files[state.activeFile] || "";
+  var lineCount =
+    state.stressMeta && state.activeFile === "tsx" && fullText.length === state.stressMeta.tsx.length
+      ? state.stressMeta.tsxLines
+      : countLinesFast(fullText);
+  var bytes =
+    state.stressMeta && state.activeFile === "tsx" && fullText.length === state.stressMeta.tsx.length
+      ? state.stressMeta.tsxBytes
+      : state.stressMeta && state.activeFile === "css" && fullText.length === state.stressMeta.css.length
+        ? state.stressMeta.cssBytes
+        : new TextEncoder().encode(fullText).length;
+  var modeTag = state.editorLargeMode
+    ? state.lang === "zh"
+      ? " · 大文件模式"
+      : " · Large File"
+    : "";
+  elEditorMeta.textContent = lineCount.toLocaleString() + " " + t("lines") + " · " + formatSize(bytes) + modeTag;
+}
+
+function getDisplayTextForFile(fileKey, useMonaco) {
   var fullText = state.files[fileKey] || "";
-  if (fullText.length > EDITOR_TRUNCATE_BYTES) {
+  if (useMonaco) {
+    // Monaco handles up to 20 MB+ natively via Piece Tree virtual scroll + Large File Mode
+    return {
+      truncated: false,
+      largeMode: fullText.length >= MONACO_LARGE_FILE_BYTES,
+      text: fullText,
+    };
+  }
+  if (fullText.length > FALLBACK_TEXTAREA_TRUNCATE_BYTES) {
     var previewLines = fullText.split("\n").slice(0, 200).join("\n");
     return {
       truncated: true,
+      largeMode: false,
       text:
         previewLines +
-        "\n\n// ... [Preview truncated at 200 lines for smooth DOM; full " +
+        "\n\n// ... [Preview truncated at 200 lines in fallback textarea; full " +
         formatSize(new TextEncoder().encode(fullText).length) +
         " payload is sent to esb-rs WASM] ...",
     };
   }
-  return { truncated: false, text: fullText };
+  return { truncated: false, largeMode: false, text: fullText };
 }
 
 function loadActiveFileIntoEditor() {
-  var info = getDisplayTextForFile(state.activeFile);
+  var info = getDisplayTextForFile(state.activeFile, Boolean(monacoEditor));
   state.editorTruncated = info.truncated;
+  state.editorLargeMode = info.largeMode;
   if (monacoEditor) {
-    monacoEditor.setFile(state.activeFile, info.text, info.truncated);
+    monacoEditor.setFile(state.activeFile, info.text, info.largeMode);
   } else {
     elEditor.value = info.text;
     elEditor.readOnly = info.truncated;
@@ -403,7 +447,7 @@ function loadActiveFileIntoEditor() {
 }
 
 function switchFileTab(fileKey) {
-  if (!state.editorTruncated) {
+  if (!state.editorTruncated && !state.editorLargeMode) {
     state.files[state.activeFile] = monacoEditor ? monacoEditor.getValue() : elEditor.value;
   }
   state.activeFile = fileKey;
@@ -868,15 +912,15 @@ pingPreviewFrame();
 
 // Upgrade editor progressively to Monaco (VS Code engine with React/JSX/CSS IntelliSense)
 function bootMonaco() {
-  var tsxInfo = getDisplayTextForFile("tsx");
-  var cssInfo = getDisplayTextForFile("css");
+  var tsxInfo = getDisplayTextForFile("tsx", true);
+  var cssInfo = getDisplayTextForFile("css", true);
   elMonacoHost.classList.remove("hidden");
   mountMonacoEditor({
     containerEl: elMonacoHost,
     initialFiles: { tsx: tsxInfo.text, css: cssInfo.text },
     activeFile: state.activeFile,
     onChange: function (fileKey, nextValue) {
-      if (state.editorTruncated) return;
+      if (state.editorTruncated || state.editorLargeMode) return;
       state.files[fileKey] = nextValue;
       updateEditorMeta();
       scheduleAutoRun();

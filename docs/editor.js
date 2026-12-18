@@ -5,6 +5,9 @@ import { REACT_DTS } from "./vendor/react-types.js";
 import { SEMANTIC_LEGEND, computeTsxSemanticTokens } from "./highlighter.js";
 
 const LOCAL_MONACO_BASE = new URL("./vendor/monaco", import.meta.url).href.replace(/\/$/, "");
+// Files >= 512 KiB enter Monaco Large File Mode (VS Code Piece Tree virtual scroll,
+// bypassing tsWorker/cssWorker to prevent OOM while rendering all 500k+ lines smoothly).
+export const MONACO_LARGE_FILE_BYTES = 512 * 1024;
 
 function loadScript(src, timeoutMs) {
   return new Promise(function (resolve, reject) {
@@ -205,6 +208,9 @@ export async function mountMonacoEditor(options) {
       return SEMANTIC_LEGEND;
     },
     provideDocumentSemanticTokens: function (model) {
+      if (model.getValueLength() >= MONACO_LARGE_FILE_BYTES) {
+        return { data: new Uint32Array(0), resultId: null };
+      }
       return {
         data: computeTsxSemanticTokens(model),
         resultId: null,
@@ -263,15 +269,49 @@ export async function mountMonacoEditor(options) {
 
   var tsxUri = monaco.Uri.parse("file:///App.tsx");
   var cssUri = monaco.Uri.parse("file:///styles.css");
+  var baseLangByKey = { tsx: "typescript", css: "css" };
+  var initialTsx = initialFiles.tsx || "";
+  var initialCss = initialFiles.css || "";
   var models = {
-    tsx: monaco.editor.getModel(tsxUri) || monaco.editor.createModel(initialFiles.tsx || "", "typescript", tsxUri),
-    css: monaco.editor.getModel(cssUri) || monaco.editor.createModel(initialFiles.css || "", "css", cssUri),
+    tsx:
+      monaco.editor.getModel(tsxUri) ||
+      monaco.editor.createModel(
+        initialTsx,
+        initialTsx.length >= MONACO_LARGE_FILE_BYTES ? "plaintext" : "typescript",
+        tsxUri
+      ),
+    css:
+      monaco.editor.getModel(cssUri) ||
+      monaco.editor.createModel(
+        initialCss,
+        initialCss.length >= MONACO_LARGE_FILE_BYTES ? "plaintext" : "css",
+        cssUri
+      ),
   };
+  var lastTextByKey = { tsx: initialTsx, css: initialCss };
+
+  function applyEditorPerformanceMode(isLarge, readOnly) {
+    editor.updateOptions({
+      readOnly: Boolean(readOnly || isLarge),
+      folding: !isLarge,
+      links: !isLarge,
+      matchBrackets: isLarge ? "never" : "always",
+      occurrencesHighlight: isLarge ? "off" : "singleFile",
+      renderValidationDecorations: isLarge ? "off" : "editable",
+      bracketPairColorization: { enabled: !isLarge },
+      wordBasedSuggestions: isLarge ? "off" : "currentDocument",
+      quickSuggestions: isLarge ? false : { other: true, comments: false, strings: true },
+      suggestOnTriggerCharacters: !isLarge,
+      parameterHints: { enabled: !isLarge },
+      "semanticHighlighting.enabled": !isLarge,
+    });
+  }
 
   var suppressChange = false;
   var editor = monaco.editor.create(containerEl, {
     model: models[activeFile] || models.tsx,
     theme: "esb-dark",
+    largeFileOptimizations: true,
     "semanticHighlighting.enabled": true,
     fontSize: 13,
     lineHeight: 21,
@@ -305,37 +345,52 @@ export async function mountMonacoEditor(options) {
   editor.onDidChangeModelContent(function () {
     if (suppressChange) return;
     var currentKey = editor.getModel() === models.css ? "css" : "tsx";
+    var val = editor.getValue();
+    lastTextByKey[currentKey] = val;
     if (typeof onChange === "function") {
-      onChange(currentKey, editor.getValue());
+      onChange(currentKey, val);
     }
   });
+
+  function setModelContentSafe(fileKey, text) {
+    var model = models[fileKey] || models.tsx;
+    var baseLang = baseLangByKey[fileKey] || "typescript";
+    var isLarge = text.length >= MONACO_LARGE_FILE_BYTES;
+    var targetLang = isLarge ? "plaintext" : baseLang;
+    var currentLang = model.getLanguageId ? model.getLanguageId() : baseLang;
+
+    // Order matters: switch to plaintext BEFORE loading large text so tsWorker never receives a 20 MB payload;
+    // switch back to typescript/css AFTER replacing large text with small text!
+    if (isLarge && currentLang !== "plaintext") {
+      monaco.editor.setModelLanguage(model, "plaintext");
+    }
+    if (lastTextByKey[fileKey] !== text) {
+      model.setValue(text);
+      lastTextByKey[fileKey] = text;
+    }
+    if (!isLarge && currentLang !== targetLang) {
+      monaco.editor.setModelLanguage(model, targetLang);
+    }
+    return { model: model, isLarge: isLarge };
+  }
 
   return {
     monaco: monaco,
     editor: editor,
     setFile: function (fileKey, text, readOnly) {
-      var model = models[fileKey] || models.tsx;
       suppressChange = true;
-      if (model.getValue() !== text) {
-        model.setValue(text);
+      var res = setModelContentSafe(fileKey, text || "");
+      if (editor.getModel() !== res.model) {
+        editor.setModel(res.model);
       }
-      if (editor.getModel() !== model) {
-        editor.setModel(model);
-      }
-      editor.updateOptions({ readOnly: Boolean(readOnly) });
+      applyEditorPerformanceMode(res.isLarge, readOnly);
       editor.setScrollTop(0);
       suppressChange = false;
+      return res.isLarge;
     },
     setValue: function (text, readOnly) {
-      var model = editor.getModel();
-      if (!model) return;
-      suppressChange = true;
-      if (model.getValue() !== text) {
-        model.setValue(text);
-      }
-      editor.updateOptions({ readOnly: Boolean(readOnly) });
-      editor.setScrollTop(0);
-      suppressChange = false;
+      var currentKey = editor.getModel() === models.css ? "css" : "tsx";
+      return this.setFile(currentKey, text, readOnly);
     },
     getValue: function () {
       return editor.getValue();
