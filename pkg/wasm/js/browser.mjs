@@ -5,6 +5,33 @@ const LOADER_MAP = { js: 0, jsx: 1, ts: 2, tsx: 3, css: 4 };
 const TARGET_MAP = { esnext: 0, es2022: 1, es2020: 2, es2018: 3, es2017: 4, es2015: 5 };
 const FORMAT_MAP = { preserve: 0, esm: 1, cjs: 2, iife: 3 };
 
+// Synchronous 0ms WebAssembly.validate() micro-probes for Chrome 96+ modern WASM features
+// (SIMD128 [Chrome 91+], reference-types [Chrome 96+], multivalue [Chrome 85+]).
+const SIMD_PROBE = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]);
+const REF_TYPES_PROBE = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,1,111,0,3,2,1,0,10,4,1,2,0,11]);
+const MULTIVALUE_PROBE = new Uint8Array([0,97,115,109,1,0,0,0,1,6,1,96,0,2,127,127,3,2,1,0,10,8,1,6,0,65,0,65,0,11]);
+
+let modernWasmCached = null;
+
+/**
+ * Returns true if the current browser supports SIMD128 + reference-types + multivalue (Chrome 96+).
+ * Chrome 80-95 returns false and should load `esbuild-transform-compat.wasm`.
+ */
+export function supportsModernWasm() {
+  if (modernWasmCached !== null) return modernWasmCached;
+  try {
+    modernWasmCached =
+      typeof WebAssembly !== "undefined" &&
+      typeof WebAssembly.validate === "function" &&
+      WebAssembly.validate(SIMD_PROBE) &&
+      WebAssembly.validate(REF_TYPES_PROBE) &&
+      WebAssembly.validate(MULTIVALUE_PROBE);
+  } catch {
+    modernWasmCached = false;
+  }
+  return modernWasmCached;
+}
+
 export function encodeFlags(opts = {}) {
   let flags = LOADER_MAP[opts.loader || "js"] ?? 0;
   const minifyAll = Boolean(opts.minify);
@@ -83,24 +110,26 @@ function pickWorker() {
 /**
  * Initialize the browser WASM transform engine.
  * @param {object} options
- * @param {string | URL | Response | ArrayBuffer} options.wasmURL - URL or buffer of `esbuild-transform.wasm`
+ * @param {string | URL | Response | ArrayBuffer} options.wasmURL - URL or buffer of modern `esbuild-transform.wasm` (Chrome 96+)
+ * @param {string | URL | Response | ArrayBuffer} [options.wasmCompatURL] - Optional Chrome 80-95 compat `esbuild-transform-compat.wasm`
  * @param {boolean} [options.worker=true] - Run in Web Worker(s) (false = run directly on calling thread)
  * @param {number | "auto"} [options.workers=1] - Number of persistent Web Workers in pool
  * @param {string | URL} [options.workerURL] - Optional explicit URL for `worker.mjs`
  */
 export async function initialize(options = {}) {
-  const { wasmURL, worker = true, workers = 1, workerURL } = options;
-  if (!wasmURL) throw new Error("initialize() requires `wasmURL`");
+  const { wasmURL, wasmCompatURL, worker = true, workers = 1, workerURL } = options;
+  const chosenWasm = !supportsModernWasm() && wasmCompatURL ? wasmCompatURL : wasmURL;
+  if (!chosenWasm) throw new Error("initialize() requires `wasmURL`");
 
-  if (wasmURL instanceof ArrayBuffer || ArrayBuffer.isView(wasmURL)) {
-    compiledModule = await WebAssembly.compile(wasmURL);
-  } else if (wasmURL instanceof Response) {
+  if (chosenWasm instanceof ArrayBuffer || ArrayBuffer.isView(chosenWasm)) {
+    compiledModule = await WebAssembly.compile(chosenWasm);
+  } else if (chosenWasm instanceof Response) {
     compiledModule = WebAssembly.compileStreaming
-      ? await WebAssembly.compileStreaming(wasmURL)
-      : await WebAssembly.compile(await wasmURL.arrayBuffer());
+      ? await WebAssembly.compileStreaming(chosenWasm)
+      : await WebAssembly.compile(await chosenWasm.arrayBuffer());
   } else {
-    const resp = await fetch(wasmURL);
-    if (!resp.ok) throw new Error(`Failed to fetch WASM (${resp.status}): ${wasmURL}`);
+    const resp = await fetch(chosenWasm);
+    if (!resp.ok) throw new Error(`Failed to fetch WASM (${resp.status}): ${chosenWasm}`);
     compiledModule = WebAssembly.compileStreaming
       ? await WebAssembly.compileStreaming(resp)
       : await WebAssembly.compile(await resp.arrayBuffer());

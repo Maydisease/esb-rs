@@ -426,3 +426,32 @@ which needs a look at how often the Go parser asks for the same token's string t
   (source map URLs, JSX pragmas), and `js_lexer::Lexer::identifier` (where `raw()` has the exact
   bytes) are valid UTF-8 (`String`); Go allows arbitrary bytes. Invalid UTF-8 in those is replaced
   with U+FFFD. File paths (`fs`, `logger::Path.text`) and symbol/CSS/property names are bytes.
+
+## Browser & WebAssembly Compatibility (Chrome 80+ Minimum)
+
+All browser-facing WebAssembly artifacts and JS SDKs (`pkg/wasm`, `tools/build_wasm.sh`, and downstream
+integrations) MUST maintain **Chrome 80+ minimum compatibility** via **progressive enhancement** —
+modern browsers get full modern speed/features, while older browsers (Chrome 80–95) automatically fall
+back cleanly without runtime or `WebAssembly.CompileError` failures:
+
+1. **Dual-track WASM builds** (`tools/build_wasm.sh`):
+   - **Modern track (`esbuild-transform.wasm`)**: built with `+simd128` + default modern Rust WASM
+     features (`multivalue`, `reference-types`) for Chrome 96+ / Safari 16.4+ / Firefox 89+.
+   - **Chrome 80+ compat track (`esbuild-transform-compat.wasm`)**: built with
+     `-C target-cpu=mvp -C target-feature=-simd128,-multivalue,-reference-types,+bulk-memory,+mutable-globals,+nontrapping-float-to-int,+sign-ext`
+     and verified with `wasm-opt --print-features` to use **only** Chrome 75+/80+-supported WASM
+     proposals (no `simd`, no `multivalue` [Chrome 85+], no `reference-types` [Chrome 96+]).
+2. **Runtime feature detection (`supportsModernWasm()`)**:
+   - Browser SDK (`pkg/wasm/js/browser.mjs`) and Service Workers MUST run a synchronous 0ms
+     `WebAssembly.validate()` micro-probe checking SIMD128 + `reference-types` + `multivalue` support:
+     - Supported (Chrome 96+): load `wasmURL` (`esbuild-transform.wasm`).
+     - Unsupported (Chrome 80–95): automatically load `wasmCompatURL` (`esbuild-transform-compat.wasm`).
+3. **Browser JS / CSS / Module-loading progressive enhancement**:
+   - Keep runtime JS in `pkg/wasm/js/` and browser loaders strictly Chrome 80+ safe (no ES2021+
+     `??=`/`||=`/`&&=`, no `replaceAll`, `.at()`, `Object.hasOwn`, `structuredClone`, `randomUUID`,
+     no top-level `await`, no CSS `inset` shorthand).
+   - Modern browsers (Chrome 89+ with native `importmap` + Service Worker): use zero-blob native ESM
+     + Service Worker WASM interception.
+   - Legacy browsers (Chrome 80–88 without native `importmap` or without Service Worker): automatically
+     load `es-module-shims` synchronously before module execution so bare specifiers (`react`, etc.)
+     and `.tsx`/`.ts`/`.jsx` compilation work identically.
