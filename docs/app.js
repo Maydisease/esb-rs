@@ -57,6 +57,9 @@ const I18N = {
     stressDesc: "100 KB ~ 20 MB 实时压测",
     btnStressBench: "多轮吞吐压测",
     stressRunning: "压测中...",
+    loadingEditor: "正在加载 Monaco 编辑器...",
+    loadingPreview: "正在启动 esb-rs WASM 编译内核...",
+    loadingPreviewCompile: "正在编译 TSX 与 CSS 并渲染预览...",
   },
   en: {
     navPlayground: "Playground",
@@ -106,6 +109,9 @@ const I18N = {
     stressDesc: "100 KB – 20 MB Benchmark",
     btnStressBench: "Multi-Round Bench",
     stressRunning: "Benchmarking...",
+    loadingEditor: "Loading Monaco Editor...",
+    loadingPreview: "Booting esb-rs WASM Kernel...",
+    loadingPreviewCompile: "Compiling TSX & CSS preview...",
   },
 };
 
@@ -137,6 +143,9 @@ const state = {
 // DOM references
 const elExampleList = document.getElementById("example-list");
 const elMonacoHost = document.getElementById("monaco-host");
+const elEditorLoader = document.getElementById("editor-loader");
+const elPreviewLoader = document.getElementById("preview-loader");
+const elPreviewLoaderText = document.getElementById("preview-loader-text");
 const elEditor = document.getElementById("code-editor");
 const elLineNumbers = document.getElementById("line-numbers");
 var monacoEditor = null;
@@ -515,6 +524,13 @@ async function compileAndRun(manual) {
   elPreviewMeta.textContent = "target: " + target + (minify ? " · minify" : "");
   elWasmDot.className = "dot loading";
   elTelemetryText.textContent = t("btnRunning");
+  if (elPreviewLoader && !elPreviewLoader.classList.contains("is-hidden")) {
+    if (elPreviewLoaderText) elPreviewLoaderText.textContent = t("loadingPreviewCompile");
+  } else if (elPreviewLoader && tsxSource.length >= 400 * 1024) {
+    if (elPreviewLoaderText) elPreviewLoaderText.textContent = t("loadingPreviewCompile");
+    elPreviewLoader.classList.add("is-compiling");
+    elPreviewLoader.classList.remove("is-hidden");
+  }
   if (manual) {
     setRunButtonState("running");
   }
@@ -608,6 +624,7 @@ async function compileAndRun(manual) {
     elErrorText.textContent = msg;
     elWasmDot.className = "dot error";
     elTelemetryText.textContent = t("compileErr");
+    hidePreviewLoader();
     if (manual) {
       setRunButtonState("idle");
     }
@@ -823,6 +840,19 @@ var pingInterval = setInterval(function () {
   pingPreviewFrame();
 }, 120);
 
+function hideEditorLoader() {
+  if (elEditorLoader) {
+    elEditorLoader.classList.add("is-hidden");
+  }
+}
+
+function hidePreviewLoader() {
+  if (elPreviewLoader) {
+    elPreviewLoader.classList.add("is-hidden");
+    elPreviewLoader.classList.remove("is-compiling");
+  }
+}
+
 // Preview iframe messages
 window.addEventListener("message", function (ev) {
   var data = ev.data;
@@ -835,9 +865,12 @@ window.addEventListener("message", function (ev) {
       state.pendingRender = null;
       sendToPreview(p.jsCode, p.cssCode);
     }
+  } else if (data.type === "preview-rendered") {
+    hidePreviewLoader();
   } else if (data.type === "preview-console") {
     appendConsole(data.level || "log", data.text || "");
   } else if (data.type === "preview-runtime-error") {
+    hidePreviewLoader();
     appendConsole("error", data.message || "Runtime error");
   }
 });
@@ -869,10 +902,12 @@ function bootMonaco() {
       // Sync latest state in case user edited/switched template while Monaco was loading
       loadActiveFileIntoEditor();
       monacoEditor.layout();
+      hideEditorLoader();
     })
     .catch(function () {
-      // Keep native textarea fallback cleanly if CDN is unreachable
+      // Keep native textarea fallback cleanly if Monaco fails to initialize
       elMonacoHost.classList.add("hidden");
+      hideEditorLoader();
     });
 }
 
@@ -913,6 +948,7 @@ async function boot() {
   } catch (err) {
     elWasmDot.className = "dot error";
     elTelemetryText.textContent = "WASM init failed";
+    hidePreviewLoader();
     elErrorBar.classList.remove("hidden");
     elErrorText.textContent = String(err && err.message ? err.message : err);
   }

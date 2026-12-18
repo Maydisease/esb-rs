@@ -751,6 +751,7 @@ html, body {
 }
 
 .out-panel {
+  position: relative;
   display: none;
   flex: 1;
   overflow: hidden;
@@ -759,6 +760,130 @@ html, body {
 .out-panel.active {
   display: flex;
   flex-direction: column;
+}
+
+/* ==================== SVG Loading Overlays ==================== */
+.pane-loader {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.26s ease, visibility 0.26s ease;
+}
+
+.pane-loader.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pane-loader-dark {
+  background: var(--bg-editor);
+  color: #e2e8f0;
+}
+
+.pane-loader-light {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.pane-loader-light.is-compiling {
+  background: rgba(248, 250, 252, 0.88);
+}
+
+.loader-emblem {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.loader-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.pane-loader-dark .loader-title {
+  color: #e2e8f0;
+}
+
+.pane-loader-light .loader-title {
+  color: #1e293b;
+}
+
+.loader-sub {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  margin-top: -4px;
+}
+
+.pane-loader-dark .loader-sub {
+  color: #64748b;
+}
+
+.pane-loader-light .loader-sub {
+  color: #64748b;
+}
+
+.loader-skeleton {
+  margin-top: 10px;
+  max-width: 100%;
+  height: auto;
+  opacity: 0.92;
+}
+
+.svg-spin-cw-42 {
+  transform-origin: 42px 42px;
+  animation: esb-spin-cw 1.35s linear infinite;
+}
+
+.svg-spin-ccw-42 {
+  transform-origin: 42px 42px;
+  animation: esb-spin-ccw 2.2s linear infinite;
+}
+
+.svg-breathe-42 {
+  transform-origin: 42px 42px;
+  animation: esb-breathe 1.8s ease-in-out infinite;
+}
+
+.svg-spin-cw-48 {
+  transform-origin: 48px 48px;
+  animation: esb-spin-cw 1.35s linear infinite;
+}
+
+.svg-spin-ccw-48 {
+  transform-origin: 48px 48px;
+  animation: esb-spin-ccw 2.6s linear infinite;
+}
+
+.svg-breathe-48 {
+  transform-origin: 48px 48px;
+  animation: esb-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes esb-spin-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes esb-spin-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes esb-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.06); opacity: 1; }
 }
 
 .preview-frame {
