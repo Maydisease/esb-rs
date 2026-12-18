@@ -679,6 +679,7 @@ pub struct Chunk {
 
 #[derive(Default)]
 pub struct ChunkBuilder<'a> {
+    #[cfg_attr(feature = "wasm-slim", allow(dead_code))]
     input_source_map: Option<&'a SourceMap>,
     source_map: Vec<u8>,
     quoted_names: Vec<Vec<u8>>,
@@ -708,7 +709,7 @@ pub struct ChunkBuilder<'a> {
 }
 
 pub fn make_chunk_builder<'a>(
-    input_source_map: Option<&'a SourceMap>,
+    #[cfg_attr(feature = "wasm-slim", allow(dead_code))] input_source_map: Option<&'a SourceMap>,
     line_offset_tables: &'a [LineOffsetTable],
     ascii_only: bool,
 ) -> ChunkBuilder<'a> {
@@ -889,8 +890,10 @@ impl ChunkBuilder<'_> {
     }
 
     fn append_mapping(&mut self, original_name: &[u8], mut current_state: SourceMapState) {
+        #[cfg_attr(feature = "wasm-slim", allow(unused_mut))]
         let mut original_name = original_name;
         // If the input file had a source map, map all the way back to the original
+        #[cfg(not(feature = "wasm-slim"))]
         if let Some(input) = self.input_source_map {
             // Some locations won't have a mapping
             let Some(mapping) = input.find(current_state.original_line as i32, current_state.original_column as i32)

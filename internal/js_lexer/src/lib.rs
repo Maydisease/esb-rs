@@ -1490,13 +1490,15 @@ impl<'a> Lexer<'a> {
                             if self.code_point == Some('>') && self.has_newline_before {
                                 self.step();
                                 self.legacy_html_comment_range = self.range();
-                                self.log.add_id(
-                                    logger::MSG_ID_JS_HTML_COMMENT_IN_JS,
-                                    logger::Warning,
-                                    Some(&mut self.tracker),
-                                    self.legacy_html_comment_range,
-                                    "Treating \"-->\" as the start of a legacy HTML single-line comment",
-                                );
+                                if !cfg!(feature = "wasm-slim") {
+                                    self.log.add_id(
+                                        logger::MSG_ID_JS_HTML_COMMENT_IN_JS,
+                                        logger::Warning,
+                                        Some(&mut self.tracker),
+                                        self.legacy_html_comment_range,
+                                        "Treating \"-->\" as the start of a legacy HTML single-line comment",
+                                    );
+                                }
                                 loop {
                                     match self.code_point {
                                         // "None" indicates the end of the file
@@ -1667,13 +1669,15 @@ impl<'a> Lexer<'a> {
                                 self.step();
                                 self.step();
                                 self.legacy_html_comment_range = self.range();
-                                self.log.add_id(
-                                    logger::MSG_ID_JS_HTML_COMMENT_IN_JS,
-                                    logger::Warning,
-                                    Some(&mut self.tracker),
-                                    self.legacy_html_comment_range,
-                                    "Treating \"<!--\" as the start of a legacy HTML single-line comment",
-                                );
+                                if !cfg!(feature = "wasm-slim") {
+                                    self.log.add_id(
+                                        logger::MSG_ID_JS_HTML_COMMENT_IN_JS,
+                                        logger::Warning,
+                                        Some(&mut self.tracker),
+                                        self.legacy_html_comment_range,
+                                        "Treating \"<!--\" as the start of a legacy HTML single-line comment",
+                                    );
+                                }
                                 loop {
                                     match self.code_point {
                                         // "None" indicates the end of the file

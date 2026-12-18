@@ -1240,10 +1240,9 @@ impl<'a> Printer<'a> {
                 if self.options.minify_syntax {
                     decimal = big_int_decimal(value);
 
-                    // Print without quotes if it can be converted exactly
-                    // Note: This is a fixed-point integer equality check only. The
-                    // float formatter never contributes bytes to the output.
-                    if decimal.parse::<f64>().is_ok_and(|num| num.is_finite() && decimal == format!("{num:.0}")) {
+                    // Print without quotes if it can be converted exactly without pulling
+                    // Rust's full `core::num::flt2dec` Dragon/Grisu formatter into WASM.
+                    if decimal.parse::<f64>().is_ok_and(|num| exact_f64_int_matches_decimal(num, &decimal)) {
                         use_quotes = false;
                     }
 
@@ -1750,4 +1749,65 @@ fn big_int_decimal(value: &str) -> String {
         write!(decimal, "{limb:09}").unwrap();
     }
     decimal
+}
+
+/// Returns true iff `num` is finite and `format!("{num:.0}") == decimal` for a
+/// canonical non-negative (or optional `'-'`) decimal integer string.
+fn exact_f64_int_matches_decimal(num: f64, decimal: &str) -> bool {
+    if !num.is_finite() {
+        return false;
+    }
+    let (neg, digits) = match decimal.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, decimal),
+    };
+    if num == 0.0 {
+        return !neg && digits == "0" && !num.is_sign_negative();
+    }
+    if num.is_sign_negative() != neg {
+        return false;
+    }
+    let bits = num.abs().to_bits();
+    let exp = ((bits >> 52) & 0x7FF) as i32 - 1023;
+    if exp < 0 {
+        return false;
+    }
+    let mant = (bits & ((1u64 << 52) - 1)) | (1u64 << 52);
+    if exp <= 52 {
+        let frac_bits = 52 - exp as u32;
+        if frac_bits > 0 && (mant & ((1u64 << frac_bits) - 1)) != 0 {
+            return false;
+        }
+        let int_val = mant >> frac_bits;
+        return digits.parse::<u64>().ok() == Some(int_val);
+    }
+    // Exact integer value is `mant * 2^(exp - 52)` in base 10^9.
+    const BASE: u64 = 1_000_000_000;
+    let mut limbs = vec![(mant % BASE) as u32];
+    let hi = mant / BASE;
+    if hi > 0 {
+        limbs.push(hi as u32);
+    }
+    let mut shift = (exp - 52) as u32;
+    while shift > 0 {
+        let step = shift.min(29);
+        let mult = 1u64 << step;
+        let mut carry = 0u64;
+        for limb in &mut limbs {
+            let v = (*limb as u64) * mult + carry;
+            *limb = (v % BASE) as u32;
+            carry = v / BASE;
+        }
+        while carry > 0 {
+            limbs.push((carry % BASE) as u32);
+            carry /= BASE;
+        }
+        shift -= step;
+    }
+    use std::fmt::Write;
+    let mut formatted = limbs.pop().unwrap().to_string();
+    for limb in limbs.iter().rev() {
+        write!(formatted, "{limb:09}").unwrap();
+    }
+    formatted == digits
 }

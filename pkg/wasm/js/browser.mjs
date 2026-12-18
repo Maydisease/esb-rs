@@ -1,5 +1,5 @@
-// Browser SDK for esbuild-2-rust `pkg/wasm` (zero-copy + multi-worker pool).
-// Drop-in compatible `initialize` / `transform` API, plus `transformBatch` for parallel multi-file builds.
+// Browser SDK for esbuild-2-rust `pkg/wasm` (zero-copy + multi-worker pool + Chrome 80+ dual-track).
+// Drop-in compatible `initialize` / `transform` API, supporting modular `esbuild-js.wasm` + lazy `esbuild-css.wasm`.
 
 const LOADER_MAP = { js: 0, jsx: 1, ts: 2, tsx: 3, css: 4 };
 const TARGET_MAP = { esnext: 0, es2022: 1, es2020: 2, es2018: 3, es2017: 4, es2015: 5 };
@@ -15,7 +15,7 @@ let modernWasmCached = null;
 
 /**
  * Returns true if the current browser supports SIMD128 + reference-types + multivalue (Chrome 96+).
- * Chrome 80-95 returns false and should load `esbuild-transform-compat.wasm`.
+ * Chrome 80-95 returns false and automatically loads the `*-compat.wasm` track.
  */
 export function supportsModernWasm() {
   if (modernWasmCached !== null) return modernWasmCached;
@@ -96,8 +96,28 @@ const decoder = new TextDecoder();
 
 let compiledModule = null;
 let directExports = null;
+let cssSourceOption = null;
+let cssModulePromise = null;
+let directCssExports = null;
 let pool = [];
 let nextId = 1;
+
+async function compileWasmSource(src) {
+  if (src instanceof WebAssembly.Module) return src;
+  if (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) {
+    return WebAssembly.compile(src);
+  }
+  if (src instanceof Response) {
+    return WebAssembly.compileStreaming
+      ? WebAssembly.compileStreaming(src)
+      : WebAssembly.compile(await src.arrayBuffer());
+  }
+  const resp = await fetch(src);
+  if (!resp.ok) throw new Error(`Failed to fetch WASM (${resp.status}): ${src}`);
+  return WebAssembly.compileStreaming
+    ? WebAssembly.compileStreaming(resp)
+    : WebAssembly.compile(await resp.arrayBuffer());
+}
 
 function pickWorker() {
   let best = pool[0];
@@ -107,35 +127,85 @@ function pickWorker() {
   return best;
 }
 
+async function ensureCssReady() {
+  if (!cssSourceOption) return;
+  if (!cssModulePromise) {
+    cssModulePromise = compileWasmSource(cssSourceOption).then(async (mod) => {
+      if (directExports) {
+        directCssExports = new WebAssembly.Instance(mod, {}).exports;
+      } else if (pool.length > 0) {
+        await Promise.all(
+          pool.map(
+            (slot) =>
+              new Promise((resolve, reject) => {
+                const id = nextId++;
+                slot.pending.set(id, { resolve, reject });
+                slot.worker.postMessage({ type: "init-css", id, module: mod });
+              })
+          )
+        );
+      }
+      return mod;
+    }).catch((err) => {
+      cssModulePromise = null;
+      throw err;
+    });
+  }
+  await cssModulePromise;
+}
+
+function runDirectTransform(ex, input, sourcefile, config, flags, rawBytes) {
+  const bytes = input instanceof Uint8Array ? input : encoder.encode(input);
+  const sfBytes = sourcefile ? encoder.encode(sourcefile) : new Uint8Array(0);
+  const cfgBytes = config ? encoder.encode(config) : new Uint8Array(0);
+  const inPtr = ex.prepare_input(bytes.length);
+  new Uint8Array(ex.memory.buffer, inPtr, bytes.length).set(bytes);
+  if (sfBytes.length > 0) {
+    const sfPtr = ex.prepare_sourcefile(sfBytes.length);
+    new Uint8Array(ex.memory.buffer, sfPtr, sfBytes.length).set(sfBytes);
+  }
+  if (cfgBytes.length > 0) {
+    const cfgPtr = ex.prepare_config(cfgBytes.length);
+    new Uint8Array(ex.memory.buffer, cfgPtr, cfgBytes.length).set(cfgBytes);
+  }
+  const rc = ex.transform_ex(bytes.length, sfBytes.length, cfgBytes.length, flags);
+  if (rc !== 0) {
+    throw new Error(decoder.decode(new Uint8Array(ex.memory.buffer, ex.error_ptr(), ex.error_len())));
+  }
+  const codeView = new Uint8Array(ex.memory.buffer, ex.result_ptr(), ex.result_len());
+  const mapLen = ex.map_len();
+  const mapView = mapLen > 0 ? new Uint8Array(ex.memory.buffer, ex.map_ptr(), mapLen) : null;
+  if (rawBytes) {
+    return { codeBytes: codeView.slice(), mapBytes: mapView ? mapView.slice() : new Uint8Array(0), warnings: [] };
+  }
+  return {
+    code: decoder.decode(codeView),
+    map: mapView ? decoder.decode(mapView) : "",
+    warnings: [],
+  };
+}
+
 /**
  * Initialize the browser WASM transform engine.
  * @param {object} options
- * @param {string | URL | Response | ArrayBuffer} options.wasmURL - URL or buffer of modern `esbuild-transform.wasm` (Chrome 96+)
- * @param {string | URL | Response | ArrayBuffer} [options.wasmCompatURL] - Optional Chrome 80-95 compat `esbuild-transform-compat.wasm`
+ * @param {string | URL | Response | ArrayBuffer} options.wasmURL - Modern `esbuild-js.wasm` (or unified wasm)
+ * @param {string | URL | Response | ArrayBuffer} [options.wasmCompatURL] - Chrome 80-95 compat `esbuild-js-compat.wasm`
+ * @param {string | URL | Response | ArrayBuffer} [options.cssWasmURL] - Optional lazy `esbuild-css.wasm`
+ * @param {string | URL | Response | ArrayBuffer} [options.cssWasmCompatURL] - Optional lazy Chrome 80-95 `esbuild-css-compat.wasm`
  * @param {boolean} [options.worker=true] - Run in Web Worker(s) (false = run directly on calling thread)
  * @param {number | "auto"} [options.workers=1] - Number of persistent Web Workers in pool
  * @param {string | URL} [options.workerURL] - Optional explicit URL for `worker.mjs`
  */
 export async function initialize(options = {}) {
-  const { wasmURL, wasmCompatURL, worker = true, workers = 1, workerURL } = options;
-  const chosenWasm = !supportsModernWasm() && wasmCompatURL ? wasmCompatURL : wasmURL;
+  const { wasmURL, wasmCompatURL, cssWasmURL, cssWasmCompatURL, worker = true, workers = 1, workerURL } = options;
+  const isModern = supportsModernWasm();
+  const chosenWasm = !isModern && wasmCompatURL ? wasmCompatURL : wasmURL;
   if (!chosenWasm) throw new Error("initialize() requires `wasmURL`");
 
-  if (chosenWasm instanceof ArrayBuffer || ArrayBuffer.isView(chosenWasm)) {
-    compiledModule = await WebAssembly.compile(chosenWasm);
-  } else if (chosenWasm instanceof Response) {
-    compiledModule = WebAssembly.compileStreaming
-      ? await WebAssembly.compileStreaming(chosenWasm)
-      : await WebAssembly.compile(await chosenWasm.arrayBuffer());
-  } else {
-    const resp = await fetch(chosenWasm);
-    if (!resp.ok) throw new Error(`Failed to fetch WASM (${resp.status}): ${chosenWasm}`);
-    compiledModule = WebAssembly.compileStreaming
-      ? await WebAssembly.compileStreaming(resp)
-      : await WebAssembly.compile(await resp.arrayBuffer());
-  }
+  compiledModule = await compileWasmSource(chosenWasm);
 
   stop();
+  cssSourceOption = !isModern && cssWasmCompatURL ? cssWasmCompatURL : (cssWasmURL || null);
 
   if (!worker) {
     const inst = new WebAssembly.Instance(compiledModule, {});
@@ -170,6 +240,10 @@ export async function initialize(options = {}) {
           const cb = slot.pending.get(msg.id);
           if (!cb) return;
           slot.pending.delete(msg.id);
+          if (msg.type === "css-ready") {
+            cb.resolve();
+            return;
+          }
           slot.inFlight--;
           if (msg.type === "result") {
             cb.resolve(msg);
@@ -189,40 +263,17 @@ export async function initialize(options = {}) {
  */
 export async function transform(input, options = {}) {
   const flags = encodeFlags(options);
+  const isCss = (flags & 0b111) === 4;
+  if (isCss && cssSourceOption) {
+    await ensureCssReady();
+  }
   const sourcefile = options.sourcefile || "";
   const config = encodeConfig(options);
   const rawBytes = Boolean(options.rawBytes);
 
   if (directExports) {
-    const ex = directExports;
-    const bytes = input instanceof Uint8Array ? input : encoder.encode(input);
-    const sfBytes = sourcefile ? encoder.encode(sourcefile) : new Uint8Array(0);
-    const cfgBytes = config ? encoder.encode(config) : new Uint8Array(0);
-    const inPtr = ex.prepare_input(bytes.length);
-    new Uint8Array(ex.memory.buffer, inPtr, bytes.length).set(bytes);
-    if (sfBytes.length > 0) {
-      const sfPtr = ex.prepare_sourcefile(sfBytes.length);
-      new Uint8Array(ex.memory.buffer, sfPtr, sfBytes.length).set(sfBytes);
-    }
-    if (cfgBytes.length > 0) {
-      const cfgPtr = ex.prepare_config(cfgBytes.length);
-      new Uint8Array(ex.memory.buffer, cfgPtr, cfgBytes.length).set(cfgBytes);
-    }
-    const rc = ex.transform_ex(bytes.length, sfBytes.length, cfgBytes.length, flags);
-    if (rc !== 0) {
-      throw new Error(decoder.decode(new Uint8Array(ex.memory.buffer, ex.error_ptr(), ex.error_len())));
-    }
-    const codeView = new Uint8Array(ex.memory.buffer, ex.result_ptr(), ex.result_len());
-    const mapLen = ex.map_len();
-    const mapView = mapLen > 0 ? new Uint8Array(ex.memory.buffer, ex.map_ptr(), mapLen) : null;
-    if (rawBytes) {
-      return { codeBytes: codeView.slice(), mapBytes: mapView ? mapView.slice() : new Uint8Array(0), warnings: [] };
-    }
-    return {
-      code: decoder.decode(codeView),
-      map: mapView ? decoder.decode(mapView) : "",
-      warnings: [],
-    };
+    const ex = isCss && directCssExports ? directCssExports : directExports;
+    return runDirectTransform(ex, input, sourcefile, config, flags, rawBytes);
   }
 
   if (pool.length === 0) {
@@ -264,4 +315,7 @@ export function stop() {
   }
   pool = [];
   directExports = null;
+  directCssExports = null;
+  cssModulePromise = null;
+  cssSourceOption = null;
 }

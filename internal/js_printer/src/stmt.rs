@@ -227,7 +227,7 @@ impl<'a> Printer<'a> {
         self.add_source_mapping(record.range.loc);
         self.print_quoted_utf8(&record.path.text, PRINT_QUOTED_NO_WRAP);
 
-        if self.options.needs_metafile {
+        if !cfg!(feature = "wasm-slim") && self.options.needs_metafile {
             let external = !record.flags.has(ast::SHOULD_NOT_BE_EXTERNAL_IN_METAFILE);
             let path = helpers::quote_for_json(&record.path.text, self.options.ascii_only);
             let kind = helpers::quote_for_json(import_kind.string_for_metafile().as_bytes(), self.options.ascii_only);

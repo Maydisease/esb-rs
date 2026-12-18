@@ -1,5 +1,6 @@
-// Persistent zero-copy Web Worker for esbuild-2-rust `pkg/wasm`.
-let ex = null;
+// Persistent zero-copy Web Worker for esbuild-2-rust `pkg/wasm` (supports modular JS + lazy CSS kernels).
+let jsEx = null;
+let cssEx = null;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -8,7 +9,7 @@ self.onmessage = (ev) => {
   if (msg.type === "init") {
     try {
       const inst = new WebAssembly.Instance(msg.module, {});
-      ex = inst.exports;
+      jsEx = inst.exports;
       self.postMessage({ type: "ready" });
     } catch (err) {
       self.postMessage({ type: "init-error", error: String(err) });
@@ -16,9 +17,22 @@ self.onmessage = (ev) => {
     return;
   }
 
+  if (msg.type === "init-css") {
+    try {
+      const inst = new WebAssembly.Instance(msg.module, {});
+      cssEx = inst.exports;
+      self.postMessage({ type: "css-ready", id: msg.id });
+    } catch (err) {
+      self.postMessage({ type: "error", id: msg.id, error: String(err) });
+    }
+    return;
+  }
+
   if (msg.type === "transform") {
     const { id, inputBytes, sourcefile, config, flags, rawBytes } = msg;
     try {
+      const isCss = (flags & 0b111) === 4;
+      const ex = isCss && cssEx ? cssEx : jsEx;
       const bytes = inputBytes instanceof Uint8Array ? inputBytes : encoder.encode(inputBytes);
       const sfBytes = sourcefile ? encoder.encode(sourcefile) : new Uint8Array(0);
       const cfgBytes = config ? encoder.encode(config) : new Uint8Array(0);

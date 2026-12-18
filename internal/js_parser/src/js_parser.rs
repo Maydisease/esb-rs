@@ -1122,6 +1122,9 @@ impl Parser<'_> {
     // Note: Borrow the checker through the parser instead of passing two
     // mutable references to the same field. Reset it before each switch.
     fn check_duplicate_case(&mut self, cases: &[js_ast::Case<'_>], index: usize) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         let dc = &mut self.duplicate_case_checker;
         let Some(expr) = &cases[index].value_or_nil else { return };
         if let Some(hash) = duplicate_case_hash(expr) {
@@ -1248,6 +1251,9 @@ enum DuplicatePropertiesIn {
 
 impl Parser<'_> {
     fn warn_about_duplicate_properties(&mut self, properties: &[js_ast::Property<'_>], in_: DuplicatePropertiesIn) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         if properties.len() < 2 {
             return;
         }
@@ -1373,7 +1379,7 @@ impl<'a> Parser<'a> {
         // this declaration into a nested scope.
         if self.scopes[self.current_scope].parent.is_none()
             && matches!(kind, js_ast::LocalLet | js_ast::LocalConst)
-            && (self.options.mode == config::ModeBundle || self.will_wrap_module_in_try_catch_for_using)
+            && (self.is_bundle_mode() || self.will_wrap_module_in_try_catch_for_using)
         {
             return js_ast::LocalVar;
         }
@@ -1381,7 +1387,7 @@ impl<'a> Parser<'a> {
         // Optimization: use "let" instead of "const" because it's shorter. This is
         // only done when bundling because assigning to "const" is only an error when
         // bundling.
-        if self.options.mode == config::ModeBundle && kind == js_ast::LocalConst && self.options.minify_syntax {
+        if self.is_bundle_mode() && kind == js_ast::LocalConst && self.options.minify_syntax {
             return js_ast::LocalLet;
         }
 
@@ -1479,7 +1485,7 @@ impl<'a> Parser<'a> {
                 // symbols in an ESM file when bundling is enabled. We make no guarantee
                 // that "eval" will be able to reach these symbols and we allow them to be
                 // renamed or removed by tree shaking.
-                if self.options.mode == config::ModeBundle && scope.parent.is_none() && self.is_file_considered_esm {
+                if self.is_bundle_mode() && scope.parent.is_none() && self.is_file_considered_esm {
                     continue;
                 }
 
@@ -2300,6 +2306,9 @@ fn define_value_can_be_used_in_assign_target(data: &E<'_>) -> bool {
 
 impl Parser<'_> {
     fn log_assign_to_define(&mut self, r: Range, name: &str, expr: Option<&Expr<'_>>) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         use std::borrow::Cow;
 
         // If this is a compound expression, pretty-print it for the error message.
@@ -2539,22 +2548,56 @@ mod literals_tests;
 // language itself to avoid syntax errors in the generated output. It's not
 // intended to contain properties for JavaScript APIs. Those must be provided
 // by the user.
+#[cfg(not(feature = "wasm-slim"))]
 const PERMANENT_RESERVED_PROPS: [&[u8]; 3] = [b"__proto__", b"constructor", b"prototype"];
 
 impl<'a> Parser<'a> {
-    fn is_mangled_prop(&mut self, name: &'a [u8]) -> bool {
-        let Some(mangle_props) = &self.options.mangle_props else {
-            return false;
-        };
-
-        if mangle_props.match_bytes(name)
-            && !PERMANENT_RESERVED_PROPS.contains(&name)
-            && self.options.reserve_props.as_ref().is_none_or(|re| !re.match_bytes(name))
+    #[inline(always)]
+    pub(super) fn is_bundle_mode(&self) -> bool {
+        #[cfg(feature = "wasm-slim")]
         {
-            return true;
+            false
         }
-        self.reserved_props.insert(name, true);
-        false
+        #[cfg(not(feature = "wasm-slim"))]
+        {
+            self.options.mode == config::ModeBundle
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn is_pass_through_mode(&self) -> bool {
+        #[cfg(feature = "wasm-slim")]
+        {
+            true
+        }
+        #[cfg(not(feature = "wasm-slim"))]
+        {
+            self.options.mode == config::ModePassThrough
+        }
+    }
+
+    #[cfg_attr(feature = "wasm-slim", inline(always))]
+    fn is_mangled_prop(&mut self, name: &'a [u8]) -> bool {
+        #[cfg(feature = "wasm-slim")]
+        {
+            let _ = name;
+            false
+        }
+        #[cfg(not(feature = "wasm-slim"))]
+        {
+            let Some(mangle_props) = &self.options.mangle_props else {
+                return false;
+            };
+
+            if mangle_props.match_bytes(name)
+                && !PERMANENT_RESERVED_PROPS.contains(&name)
+                && self.options.reserve_props.as_ref().is_none_or(|re| !re.match_bytes(name))
+            {
+                return true;
+            }
+            self.reserved_props.insert(name, true);
+            false
+        }
     }
 
     fn symbol_for_mangled_prop(&mut self, name: &'a [u8]) -> Ref {

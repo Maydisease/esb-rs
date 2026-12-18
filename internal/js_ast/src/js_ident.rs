@@ -3,14 +3,21 @@
 use go_std::utf8;
 
 use crate::unicode::{
-    ID_CONTINUE_ES5_AND_ES_NEXT, ID_CONTINUE_ES5_OR_ES_NEXT, ID_START_ES5_AND_ES_NEXT, ID_START_ES5_OR_ES_NEXT,
+    UnicodeRangeTable, ID_CONTINUE_ES5_AND_ES_NEXT, ID_CONTINUE_ES5_OR_ES_NEXT, ID_START_ES5_AND_ES_NEXT,
+    ID_START_ES5_OR_ES_NEXT,
 };
 
 // Go's "unicode.Is" for a table of sorted inclusive ranges
-fn unicode_is(table: &[(u32, u32)], code_point: char) -> bool {
-    let code_point = code_point as u32;
-    let i = table.partition_point(|&(_, hi)| hi < code_point);
-    i < table.len() && table[i].0 <= code_point
+fn unicode_is(table: &UnicodeRangeTable, code_point: char) -> bool {
+    let cp = code_point as u32;
+    if cp <= 0xFFFF {
+        let cp16 = cp as u16;
+        let i = table.r16.partition_point(|&(_, hi)| hi < cp16);
+        i < table.r16.len() && table.r16[i].0 <= cp16
+    } else {
+        let i = table.r32.partition_point(|&(_, hi)| hi < cp);
+        i < table.r32.len() && table.r32[i].0 <= cp
+    }
 }
 
 /// Like the Go version, this iterates over the text the way a Go "for range"
@@ -151,7 +158,7 @@ pub fn is_identifier_start(code_point: char) -> bool {
         return false;
     }
 
-    unicode_is(ID_START_ES5_OR_ES_NEXT, code_point)
+    unicode_is(&ID_START_ES5_OR_ES_NEXT, code_point)
 }
 
 #[inline]
@@ -170,7 +177,7 @@ pub fn is_identifier_continue(code_point: char) -> bool {
         return true;
     }
 
-    unicode_is(ID_CONTINUE_ES5_OR_ES_NEXT, code_point)
+    unicode_is(&ID_CONTINUE_ES5_OR_ES_NEXT, code_point)
 }
 
 pub fn is_identifier_start_es5_and_es_next(code_point: char) -> bool {
@@ -183,7 +190,7 @@ pub fn is_identifier_start_es5_and_es_next(code_point: char) -> bool {
         return false;
     }
 
-    unicode_is(ID_START_ES5_AND_ES_NEXT, code_point)
+    unicode_is(&ID_START_ES5_AND_ES_NEXT, code_point)
 }
 
 pub fn is_identifier_continue_es5_and_es_next(code_point: char) -> bool {
@@ -201,7 +208,7 @@ pub fn is_identifier_continue_es5_and_es_next(code_point: char) -> bool {
         return true;
     }
 
-    unicode_is(ID_CONTINUE_ES5_AND_ES_NEXT, code_point)
+    unicode_is(&ID_CONTINUE_ES5_AND_ES_NEXT, code_point)
 }
 
 /// See the "White Space Code Points" table in the ECMAScript standard

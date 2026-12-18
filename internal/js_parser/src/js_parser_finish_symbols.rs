@@ -267,6 +267,9 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn warn_about_import_namespace_call(&mut self, target: &Expr<'_>, kind: ImportNamespaceCallKind) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         if self.options.output_format == config::FormatPreserve {
             return;
         }
@@ -444,7 +447,7 @@ impl<'a> Parser<'a> {
                 ..Default::default()
             }];
             let quoted = go_std::strconv::quote(original_name);
-            if self.options.mode == config::ModeBundle {
+            if self.is_bundle_mode() {
                 self.log.add_error_with_notes(
                     Some(&mut self.tracker),
                     range,
@@ -573,10 +576,7 @@ impl<'a> Parser<'a> {
 
         // Swap references to the global "require" function with our "__require" stub
         if r == self.require_ref && !opts.is_call_target {
-            if self.options.mode == config::ModeBundle
-                && self.source.index != runtime::SOURCE_INDEX
-                && !opts.is_dot_or_index_target
-            {
+            if self.is_bundle_mode() && self.source.index != runtime::SOURCE_INDEX && !opts.is_dot_or_index_target {
                 self.log.add_id(
                     logger::MSG_ID_JS_INDIRECT_REQUIRE,
                     logger::Debug,

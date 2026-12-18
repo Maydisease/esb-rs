@@ -26,7 +26,7 @@ impl<'a> Parser<'a> {
             // This lets us replace them easily in the printer to rebind them to
             // something else without paying the cost of a whole-tree traversal during
             // module linking just to rewrite these EDot expressions.
-            if self.options.mode == config::ModeBundle {
+            if self.is_bundle_mode() {
                 if let Some(import_items) = self.import_items_for_namespace.get(&id.r#ref) {
                     // Cache translation so each property access resolves to the same import
                     let item = if let Some(&item) = import_items.entries.get(name) {
@@ -59,7 +59,7 @@ impl<'a> Parser<'a> {
                         self.is_import_item.insert(item.r#ref, true);
 
                         let symbol = &mut self.symbols[item.r#ref.inner_index as usize];
-                        if self.options.mode == config::ModePassThrough {
+                        if cfg!(feature = "wasm-slim") || self.options.mode == config::ModePassThrough {
                             // Make sure the printer prints this as a property access
                             symbol.namespace_alias =
                                 Some(Box::new(ast::NamespaceAlias { namespace_ref: id.r#ref, alias: name }));
@@ -240,7 +240,7 @@ impl<'a> Parser<'a> {
 
         // Symbol uses due to a property access off of an imported symbol are tracked
         // specially. This lets us do tree shaking for cross-file TypeScript enums.
-        if self.options.mode == config::ModeBundle && !self.is_control_flow_dead {
+        if self.is_bundle_mode() && !self.is_control_flow_dead {
             if let E::EImportIdentifier(id) = &target.data {
                 // Remove the normal symbol use
                 let part = self.current_part.as_mut().unwrap();
@@ -502,7 +502,7 @@ impl<'a> Parser<'a> {
                             r,
                             format!("Private name {} must be declared in an enclosing class", quote(name)),
                         );
-                    } else {
+                    } else if !cfg!(feature = "wasm-slim") {
                         let text = match kind {
                             ast::SymbolPrivateMethod | ast::SymbolPrivateStaticMethod
                                 if input.assign_target != AssignTargetNone =>
@@ -679,9 +679,7 @@ impl<'a> Parser<'a> {
             // though this is a run-time error, we make it a compile-time error when
             // bundling because scope hoisting means these will no longer be run-time
             // errors.
-            if self.options.mode == config::ModeBundle
-                && (input.assign_target != AssignTargetNone || input.is_delete_target)
-            {
+            if self.is_bundle_mode() && (input.assign_target != AssignTargetNone || input.is_delete_target) {
                 if let E::EIdentifier(id) = &e.target.data {
                     let symbol = &self.symbols[id.r#ref.inner_index as usize];
                     if symbol.kind == ast::SymbolImport {

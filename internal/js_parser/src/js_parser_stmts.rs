@@ -819,6 +819,9 @@ impl<'a> Parser<'a> {
     }
 
     fn check_asi_after_return(&mut self, stmt: &Stmt<'a>, start: &mut i32) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         // Warn about ASI and return statements. Here's an example of code with
         // this problem: https://github.com/rollup/rollup/issues/3729
         if !self.suppress_warnings_about_weird_code {

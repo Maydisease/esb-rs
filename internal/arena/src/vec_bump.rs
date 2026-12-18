@@ -24,6 +24,26 @@ pub struct Vec<'a, T> {
     len: usize,
 }
 
+#[cold]
+#[inline(never)]
+unsafe fn grow_raw<'a>(
+    alloc: Alloc<'a>,
+    old_ptr: *const u8,
+    len: usize,
+    old_cap: usize,
+    additional: usize,
+    elem_size: usize,
+    elem_align: usize,
+) -> (*mut u8, usize) {
+    let needed = len.checked_add(additional).expect("capacity overflow");
+    let capacity = needed.max(old_cap * 2).max(4);
+    let new_ptr = alloc.alloc_raw_uninit(capacity, elem_size, elem_align);
+    if len > 0 && elem_size > 0 {
+        std::ptr::copy_nonoverlapping(old_ptr, new_ptr, len * elem_size);
+    }
+    (new_ptr, capacity)
+}
+
 impl<'a, T> Vec<'a, T> {
     #[inline]
     pub(crate) fn new_in(_alloc: Alloc<'a>) -> Self {
@@ -45,17 +65,22 @@ impl<'a, T> Vec<'a, T> {
     }
 
     #[cold]
+    #[inline(never)]
     fn grow(&mut self, alloc: Alloc<'a>, additional: usize) {
-        let needed = self.len.checked_add(additional).expect("capacity overflow");
-        let capacity = needed.max(self.buffer.len() * 2).max(4);
-        let buffer = alloc.uninit_slice::<T>(capacity);
-        for (to, from) in buffer.iter_mut().zip(&self.buffer[..self.len]) {
-            // SAFETY: The first "len" items are initialized. Each one is moved
-            // to the new buffer exactly once, and the old buffer isn't read
-            // again after this (it's replaced below).
-            to.write(unsafe { from.assume_init_read() });
-        }
-        self.buffer = buffer;
+        // SAFETY: The first `self.len` items are initialized and `MaybeUninit<T>` is moved
+        // bitwise once into the new bump allocation; the old buffer is abandoned immediately.
+        let (new_ptr, capacity) = unsafe {
+            grow_raw(
+                alloc,
+                self.buffer.as_ptr() as *const u8,
+                self.len,
+                self.buffer.len(),
+                additional,
+                std::mem::size_of::<T>(),
+                std::mem::align_of::<T>(),
+            )
+        };
+        self.buffer = unsafe { std::slice::from_raw_parts_mut(new_ptr as *mut MaybeUninit<T>, capacity) };
     }
 
     #[inline]

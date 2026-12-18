@@ -4,14 +4,22 @@
 //! serialization to invoke `js_parser -> renamer -> js_printer -> sourcemap`
 //! (and `css_parser -> css_printer` for CSS) directly on persistent reusable
 //! WASM linear-memory buffers.
+//!
+//! Supports modular Cargo feature builds (`js`, `css`, or both) so browsers can
+//! load a sub-800 KB `esbuild-js.wasm` (>15x smaller than Go `esbuild.wasm`)
+//! and lazy-load a tiny ~250 KB `esbuild-css.wasm` only when CSS is transformed.
 
 use std::cell::RefCell;
 use std::collections::HashMap as StdHashMap;
+#[cfg(feature = "js")]
 use std::sync::Arc;
 
 use arena::Arena;
 use ast::SymbolMap;
-use go_std::{FxHashMap, SharedBytes};
+#[cfg(feature = "js")]
+use go_std::FxHashMap;
+use go_std::SharedBytes;
+#[cfg(feature = "js")]
 use js_ast::{Stmt, S};
 
 /// Loader selection (bits 0..=2 of `flags`).
@@ -89,9 +97,13 @@ thread_local! {
 #[derive(Default)]
 struct ExtraConfig<'a> {
     targets: Vec<&'a str>,
+    #[cfg(feature = "js")]
     defines: Vec<(&'a str, &'a str)>,
+    #[cfg(feature = "js")]
     jsx_factory: Option<&'a str>,
+    #[cfg(feature = "js")]
     jsx_fragment: Option<&'a str>,
+    #[cfg(feature = "js")]
     jsx_import_source: Option<&'a str>,
 }
 
@@ -124,13 +136,17 @@ fn parse_extra_config(buf: &[u8]) -> ExtraConfig<'_> {
                     }
                 }
             }
+            #[cfg(feature = "js")]
             b'D' => {
                 if let Some(eq) = rest.find('=') {
                     cfg.defines.push((&rest[..eq], &rest[eq + 1..]));
                 }
             }
+            #[cfg(feature = "js")]
             b'F' if !rest.is_empty() => cfg.jsx_factory = Some(rest),
+            #[cfg(feature = "js")]
             b'G' if !rest.is_empty() => cfg.jsx_fragment = Some(rest),
+            #[cfg(feature = "js")]
             b'I' if !rest.is_empty() => cfg.jsx_import_source = Some(rest),
             _ => {}
         }
@@ -206,15 +222,7 @@ fn build_constraints(target_bits: u32, extra_targets: &[&str]) -> StdHashMap<com
     constraints
 }
 
-fn map_key_for_define(parts: &[String]) -> Vec<u8> {
-    let mut sb = Vec::new();
-    for part in parts {
-        sb.extend_from_slice(&(part.len() as u32).to_le_bytes());
-        sb.extend_from_slice(part.as_bytes());
-    }
-    sb
-}
-
+#[cfg(feature = "js")]
 fn build_defines<'a>(
     alloc: arena::Alloc<'a>,
     log: &logger::Log,
@@ -223,7 +231,7 @@ fn build_defines<'a>(
     if pairs.is_empty() {
         return config::process_defines(&[]);
     }
-    let mut raw_defines: StdHashMap<Vec<u8>, config::DefineData<'a>> = StdHashMap::new();
+    let mut defines_array: Vec<config::DefineData<'a>> = Vec::with_capacity(pairs.len());
     for &(key, value) in pairs {
         let key_source = logger::Source {
             key_path: logger::Path { text: b"(define name)".to_vec(), ..Default::default() },
@@ -241,17 +249,22 @@ fn build_defines<'a>(
             .collect();
         let (define_expr, _inject_expr) = js_parser::parse_define_expr(alloc, value.as_bytes());
         if define_expr.constant.is_some() || !define_expr.parts.is_empty() {
-            let map_key = map_key_for_define(&key_parts);
-            raw_defines.insert(
-                map_key,
-                config::DefineData { key_parts, define_expr: Some(Arc::new(define_expr)), ..Default::default() },
-            );
+            let entry = config::DefineData {
+                key_parts: key_parts.clone(),
+                define_expr: Some(Arc::new(define_expr)),
+                ..Default::default()
+            };
+            if let Some(slot) = defines_array.iter_mut().find(|d| d.key_parts == key_parts) {
+                *slot = entry;
+            } else {
+                defines_array.push(entry);
+            }
         }
     }
-    let defines_array: Vec<config::DefineData<'a>> = raw_defines.into_values().collect();
     config::process_defines(&defines_array)
 }
 
+#[cfg(feature = "js")]
 fn merge_adjacent_local_stmts<'a>(alloc: arena::Alloc<'a>, stmts: &mut arena::Vec<'a, Stmt<'a>>) {
     if stmts.len() <= 1 {
         return;
@@ -271,13 +284,25 @@ fn merge_adjacent_local_stmts<'a>(alloc: arena::Alloc<'a>, stmts: &mut arena::Ve
     stmts.truncate(end);
 }
 
+/// Lightweight error formatter that avoids linking CLI/Clang/VisualStudio/ANSI terminal
+/// formatters from `esbuild_logger` into the browser WASM binary (~25 KB saved).
 fn format_log_errors(log: logger::Log) -> Vec<u8> {
     let msgs = log.done();
     let mut err = Vec::new();
-    let out_opts = logger::OutputOptions::default();
     for msg in msgs {
         if msg.kind == logger::Error {
-            err.extend_from_slice(&msg.to_bytes(&out_opts, logger::TerminalInfo::default()));
+            if let Some(loc) = &msg.data.location {
+                err.extend_from_slice(loc.file.rel.as_bytes());
+                err.push(b':');
+                err.extend_from_slice(loc.line.to_string().as_bytes());
+                err.push(b':');
+                err.extend_from_slice(loc.column.to_string().as_bytes());
+                err.extend_from_slice(b": ERROR: ");
+            } else {
+                err.extend_from_slice(b"ERROR: ");
+            }
+            err.extend_from_slice(msg.data.text.as_bytes());
+            err.push(b'\n');
         }
     }
     err
@@ -325,16 +350,7 @@ pub fn transform_bytes_ex(input: &[u8], sourcefile: &str, config_buf: &[u8], fla
     let minify_identifiers = (flags & FLAG_MINIFY_IDENTIFIERS) != 0;
     let minify_syntax = (flags & FLAG_MINIFY_SYNTAX) != 0;
     let sourcemap_mode = flags & SOURCEMAP_MASK;
-    let jsx_mode = flags & JSX_MASK;
-    let jsx_dev = (flags & FLAG_JSX_DEV) != 0;
     let ascii_only = (flags & FLAG_CHARSET_UTF8) == 0;
-    let keep_names = (flags & FLAG_KEEP_NAMES) != 0;
-    let output_format = match flags & FORMAT_MASK {
-        FORMAT_ESM => config::FormatESModule,
-        FORMAT_CJS => config::FormatCommonJS,
-        FORMAT_IIFE => config::FormatIIFE,
-        _ => config::FormatPreserve,
-    };
 
     let extra = parse_extra_config(config_buf);
     let constraints = build_constraints(flags & TARGET_MASK, &extra.targets);
@@ -342,6 +358,11 @@ pub fn transform_bytes_ex(input: &[u8], sourcefile: &str, config_buf: &[u8], fla
     // Note: Source index 0 is reserved for esbuild's internal runtime (`runtime::SOURCE_INDEX`),
     // so user input uses index 1 to ensure parser heuristics (like `char_freq`) run identically.
     let display_name = if sourcefile.is_empty() { "<stdin>" } else { sourcefile };
+    #[cfg(feature = "js")]
+    let identifier_name = js_ast::ensure_valid_identifier(display_name);
+    #[cfg(not(feature = "js"))]
+    let identifier_name = String::new();
+
     let source = logger::Source {
         index: 1,
         key_path: logger::Path {
@@ -351,7 +372,7 @@ pub fn transform_bytes_ex(input: &[u8], sourcefile: &str, config_buf: &[u8], fla
         },
         pretty_paths: logger::PrettyPaths { abs: display_name.into(), rel: display_name.into() },
         contents: SharedBytes::from(input),
-        identifier_name: js_ast::ensure_valid_identifier(display_name),
+        identifier_name,
     };
 
     let source_map = match sourcemap_mode {
@@ -366,275 +387,335 @@ pub fn transform_bytes_ex(input: &[u8], sourcefile: &str, config_buf: &[u8], fla
     let alloc = arena.alloc();
 
     if loader == LOADER_CSS {
-        let unsupported_css = compat::unsupported_css_features(&constraints);
-        let css_prefix_data = compat::css_prefix_data(&constraints);
-        let cfg = config::Options {
-            mode: config::ModePassThrough,
-            unsupported_css_features: unsupported_css,
-            css_prefix_data,
+        #[cfg(not(feature = "css"))]
+        {
+            let _ = (
+                minify_whitespace,
+                minify_identifiers,
+                minify_syntax,
+                ascii_only,
+                constraints,
+                source,
+                source_map,
+                want_sm,
+                log,
+                alloc,
+            );
+            return TransformOutput {
+                code: Vec::new(),
+                map: Vec::new(),
+                error: b"CSS loader not enabled in this WASM module (load esbuild-css.wasm)\n".to_vec(),
+                ok: false,
+            };
+        }
+        #[cfg(feature = "css")]
+        {
+            let unsupported_css = compat::unsupported_css_features(&constraints);
+            let css_prefix_data = compat::css_prefix_data(&constraints);
+            let cfg = config::Options {
+                mode: config::ModePassThrough,
+                unsupported_css_features: unsupported_css,
+                css_prefix_data,
+                minify_whitespace,
+                minify_identifiers,
+                minify_syntax,
+                ascii_only,
+                source_map,
+                ..Default::default()
+            };
+            let parse_opts = css_parser::options_from_config(config::LoaderCSS, &cfg);
+            let mut ast = css_parser::parse(alloc, &log, &source, parse_opts);
+            if log.has_errors() {
+                return TransformOutput { code: Vec::new(), map: Vec::new(), error: format_log_errors(log), ok: false };
+            }
+            let symbols = SymbolMap { symbols_for_source: vec![Vec::new(), std::mem::take(&mut ast.symbols)] };
+            let line_offset_tables = if want_sm {
+                sourcemap::generate_line_offset_tables(&source.contents, ast.approximate_line_count)
+            } else {
+                Vec::new()
+            };
+            let mut printed = css_printer::print(
+                &ast,
+                &symbols,
+                css_printer::Options {
+                    line_offset_tables: &line_offset_tables,
+                    unsupported_features: unsupported_css,
+                    minify_whitespace,
+                    ascii_only,
+                    source_map,
+                    add_source_mappings: want_sm,
+                    ..Default::default()
+                },
+            );
+            if minify_whitespace && !printed.css.is_empty() && !printed.css.ends_with(b"\n") {
+                printed.css.push(b'\n');
+            }
+            let mut map_bytes = Vec::new();
+            if want_sm {
+                let sm = build_sourcemap_json(&printed.source_map_chunk, sourcefile, &source.contents, ascii_only);
+                if sourcemap_mode == SOURCEMAP_INLINE {
+                    if !printed.css.is_empty() && !printed.css.ends_with(b"\n") {
+                        printed.css.push(b'\n');
+                    }
+                    let b64 = go_std::base64::std_encode_to_string(&sm);
+                    printed.css.extend_from_slice(b"/*# sourceMappingURL=data:application/json;base64,");
+                    printed.css.extend_from_slice(b64.as_bytes());
+                    printed.css.extend_from_slice(b" */\n");
+                } else {
+                    map_bytes = sm;
+                }
+            }
+            return TransformOutput { code: printed.css, map: map_bytes, error: Vec::new(), ok: true };
+        }
+    }
+
+    #[cfg(not(feature = "js"))]
+    {
+        let _ = (
             minify_whitespace,
             minify_identifiers,
             minify_syntax,
             ascii_only,
+            constraints,
+            source,
+            source_map,
+            want_sm,
+            log,
+            alloc,
+        );
+        TransformOutput {
+            code: Vec::new(),
+            map: Vec::new(),
+            error: b"JS/TS loader not enabled in this WASM module (load esbuild-js.wasm)\n".to_vec(),
+            ok: false,
+        }
+    }
+
+    #[cfg(feature = "js")]
+    {
+        let jsx_mode = flags & JSX_MASK;
+        let jsx_dev = (flags & FLAG_JSX_DEV) != 0;
+        let keep_names = (flags & FLAG_KEEP_NAMES) != 0;
+        let output_format = match flags & FORMAT_MASK {
+            FORMAT_ESM => config::FormatESModule,
+            FORMAT_CJS => config::FormatCommonJS,
+            FORMAT_IIFE => config::FormatIIFE,
+            _ => config::FormatPreserve,
+        };
+
+        let is_ts = matches!(loader, LOADER_TS | LOADER_TSX);
+        let is_jsx = matches!(loader, LOADER_JSX | LOADER_TSX);
+
+        let defines = build_defines(alloc, &log, &extra.defines);
+        let jsx_factory = match extra.jsx_factory {
+            Some(f) => js_parser::parse_define_expr(alloc, f.as_bytes()).0,
+            None => config::DefineExpr { parts: vec!["React".into(), "createElement".into()], ..Default::default() },
+        };
+        let jsx_fragment = match extra.jsx_fragment {
+            Some(g) => js_parser::parse_define_expr(alloc, g.as_bytes()).0,
+            None => config::DefineExpr { parts: vec!["React".into(), "Fragment".into()], ..Default::default() },
+        };
+        let jsx_import_source = match extra.jsx_import_source {
+            Some(s) => s.to_string(),
+            None if jsx_mode == JSX_AUTOMATIC => "react".into(),
+            None => String::new(),
+        };
+
+        let mut cfg = config::Options {
+            mode: config::ModePassThrough,
+            output_format,
+            unsupported_js_features: compat::unsupported_js_features(&constraints),
+            minify_whitespace,
+            minify_identifiers,
+            minify_syntax,
+            ascii_only,
+            keep_names,
+            defines: Some(defines),
+            ts: config::TSOptions { parse: is_ts, ..Default::default() },
+            jsx: config::JSXOptions {
+                parse: is_jsx,
+                preserve: jsx_mode == JSX_PRESERVE,
+                automatic_runtime: jsx_mode == JSX_AUTOMATIC,
+                development: jsx_dev,
+                factory: jsx_factory,
+                fragment: jsx_fragment,
+                import_source: jsx_import_source,
+                ..Default::default()
+            },
             source_map,
             ..Default::default()
         };
-        let parse_opts = css_parser::options_from_config(config::LoaderCSS, &cfg);
-        let mut ast = css_parser::parse(alloc, &log, &source, parse_opts);
-        if log.has_errors() {
+        if is_jsx && jsx_mode == JSX_AUTOMATIC && extra.jsx_factory.is_none() {
+            cfg.jsx.factory.parts.clear();
+        }
+        if is_jsx && jsx_mode == JSX_AUTOMATIC && extra.jsx_fragment.is_none() {
+            cfg.jsx.fragment.parts.clear();
+        }
+
+        let parse_opts = js_parser::options_from_config(&cfg);
+        let (mut ast, ok) = js_parser::parse(alloc, log.clone(), &source, parse_opts);
+
+        if !ok || log.has_errors() {
             return TransformOutput { code: Vec::new(), map: Vec::new(), error: format_log_errors(log), ok: false };
         }
-        let symbols = SymbolMap { symbols_for_source: vec![Vec::new(), std::mem::take(&mut ast.symbols)] };
+
+        // Merge adjacent local statements when syntax minification is enabled (matches linker).
+        if minify_syntax {
+            for part in &mut ast.parts {
+                merge_adjacent_local_stmts(alloc, &mut part.stmts);
+            }
+        }
+
+        let mut symbols = SymbolMap { symbols_for_source: vec![Vec::new(), std::mem::take(&mut ast.symbols)] };
+
+        // Preserve exported / script-level symbol names in ModePassThrough (matches linker_codegen_chunkjs.rs).
+        {
+            let mut has_import_or_export = false;
+            for part in &ast.parts {
+                for stmt in &part.stmts {
+                    match &stmt.data {
+                        S::SImport(_) => has_import_or_export = true,
+                        S::SLocal(s) if s.is_export => {
+                            js_ast::for_each_identifier_binding_in_decls(&s.decls, &mut |_, b| {
+                                symbols.get_mut(b.r#ref).flags |= ast::MUST_NOT_BE_RENAMED;
+                            });
+                            has_import_or_export = true;
+                        }
+                        S::SFunction(s) if s.is_export => {
+                            if let Some(name) = s.r#fn.name {
+                                symbols.get_mut(name.r#ref).kind = ast::SymbolUnbound;
+                            }
+                            has_import_or_export = true;
+                        }
+                        S::SClass(s) if s.is_export => {
+                            if let Some(name) = s.class.name {
+                                symbols.get_mut(name.r#ref).kind = ast::SymbolUnbound;
+                            }
+                            has_import_or_export = true;
+                        }
+                        S::SExportClause(_) | S::SExportDefault(_) | S::SExportStar(_) | S::SExportFrom(_) => {
+                            has_import_or_export = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if !has_import_or_export {
+                for member in ast.scopes[ast.module_scope].members.values() {
+                    symbols.get_mut(member.r#ref).flags |= ast::MUST_NOT_BE_RENAMED;
+                }
+            }
+        }
+
+        ast::follow_all_symbols(&symbols);
+
+        let reserved_names = renamer::compute_reserved_names(&[(&ast.scopes, ast.module_scope)], &symbols);
+        let renamer_box: Box<dyn renamer::Renamer> = if minify_identifiers {
+            let mut r = renamer::new_minify_renamer(&symbols, ast.nested_scope_slot_counts, reserved_names);
+            let mut top_level_symbols = Vec::new();
+            let stable = [0u32, 0u32];
+            if ast.uses_exports_ref {
+                r.accumulate_symbol_count(&mut top_level_symbols, ast.exports_ref, 1, &stable);
+            }
+            if ast.uses_module_ref {
+                r.accumulate_symbol_count(&mut top_level_symbols, ast.module_ref, 1, &stable);
+            }
+            for part in &ast.parts {
+                r.accumulate_symbol_use_counts(&mut top_level_symbols, &part.symbol_uses, &stable);
+                for (&sym_ref, call_use) in &part.symbol_call_uses {
+                    let flags = symbols.get(sym_ref).flags;
+                    let mut count = call_use.call_count_estimate;
+                    if (flags & (ast::IS_EMPTY_FUNCTION | ast::COULD_POTENTIALLY_BE_MUTATED)) == ast::IS_EMPTY_FUNCTION
+                    {
+                        continue;
+                    } else if (flags & (ast::IS_IDENTITY_FUNCTION | ast::COULD_POTENTIALLY_BE_MUTATED))
+                        == ast::IS_IDENTITY_FUNCTION
+                    {
+                        count = count.wrapping_sub(call_use.single_arg_non_spread_call_count_estimate);
+                        if count == 0 {
+                            continue;
+                        }
+                    }
+                    r.accumulate_symbol_count(&mut top_level_symbols, sym_ref, count, &stable);
+                }
+                for declared in &part.declared_symbols {
+                    r.accumulate_symbol_count(&mut top_level_symbols, declared.r#ref, 1, &stable);
+                }
+            }
+            top_level_symbols.sort_by_key(renamer::StableSymbolCount::sort_key);
+            r.allocate_top_level_symbol_slots(&top_level_symbols);
+            let freq = ast.char_freq.as_deref().copied().unwrap_or_default();
+            let minifier = ast::default_name_minifier_js().shuffle_by_char_freq(&freq);
+            r.assign_names_by_frequency(&minifier);
+            Box::new(r)
+        } else {
+            let mut r = renamer::new_number_renamer(&symbols, reserved_names);
+            let module_scope = &ast.scopes[ast.module_scope];
+            let mut top_level: Vec<ast::Ref> =
+                module_scope.members.values().map(|m| m.r#ref).chain(module_scope.generated.iter().copied()).collect();
+            top_level.sort_by_key(|r| r.inner_index);
+            for sym_ref in top_level {
+                r.add_top_level_symbol(sym_ref);
+            }
+            let mut nested = FxHashMap::default();
+            nested.insert(1u32, (&ast.scopes, module_scope.children.as_slice()));
+            r.assign_names_by_scope(&nested);
+            Box::new(r)
+        };
+
         let line_offset_tables = if want_sm {
             sourcemap::generate_line_offset_tables(&source.contents, ast.approximate_line_count)
         } else {
             Vec::new()
         };
-        let mut printed = css_printer::print(
-            &ast,
-            &symbols,
-            css_printer::Options {
-                line_offset_tables: &line_offset_tables,
-                unsupported_features: unsupported_css,
-                minify_whitespace,
-                ascii_only,
-                source_map,
-                add_source_mappings: want_sm,
-                ..Default::default()
-            },
-        );
-        if minify_whitespace && !printed.css.is_empty() && !printed.css.ends_with(b"\n") {
-            printed.css.push(b'\n');
+
+        let print_opts = js_printer::Options {
+            output_format,
+            minify_whitespace,
+            minify_identifiers,
+            minify_syntax,
+            ascii_only,
+            unsupported_features: cfg.unsupported_js_features,
+            source_map: cfg.source_map,
+            add_source_mappings: want_sm,
+            line_offset_tables: &line_offset_tables,
+            ..Default::default()
+        };
+
+        let mut printed = js_printer::print(&ast, &symbols, renamer_box.as_ref(), print_opts);
+
+        // Prepend hashbang if present.
+        if !ast.hashbang.is_empty() {
+            let mut prefixed = Vec::with_capacity(ast.hashbang.len() + 1 + printed.js.len());
+            prefixed.extend_from_slice(ast.hashbang);
+            prefixed.push(b'\n');
+            prefixed.extend_from_slice(&printed.js);
+            printed.js = prefixed;
         }
+
+        // Ensure trailing newline for non-empty minified output (matches CLI stdout/bundle).
+        if minify_whitespace && !printed.js.is_empty() && !printed.js.ends_with(b"\n") {
+            printed.js.push(b'\n');
+        }
+
         let mut map_bytes = Vec::new();
         if want_sm {
             let sm = build_sourcemap_json(&printed.source_map_chunk, sourcefile, &source.contents, ascii_only);
             if sourcemap_mode == SOURCEMAP_INLINE {
-                if !printed.css.is_empty() && !printed.css.ends_with(b"\n") {
-                    printed.css.push(b'\n');
+                if !printed.js.is_empty() && !printed.js.ends_with(b"\n") {
+                    printed.js.push(b'\n');
                 }
                 let b64 = go_std::base64::std_encode_to_string(&sm);
-                printed.css.extend_from_slice(b"/*# sourceMappingURL=data:application/json;base64,");
-                printed.css.extend_from_slice(b64.as_bytes());
-                printed.css.extend_from_slice(b" */\n");
+                printed.js.extend_from_slice(b"//# sourceMappingURL=data:application/json;base64,");
+                printed.js.extend_from_slice(b64.as_bytes());
+                printed.js.push(b'\n');
             } else {
                 map_bytes = sm;
             }
         }
-        return TransformOutput { code: printed.css, map: map_bytes, error: Vec::new(), ok: true };
+
+        TransformOutput { code: printed.js, map: map_bytes, error: Vec::new(), ok: true }
     }
-
-    let is_ts = matches!(loader, LOADER_TS | LOADER_TSX);
-    let is_jsx = matches!(loader, LOADER_JSX | LOADER_TSX);
-
-    let defines = build_defines(alloc, &log, &extra.defines);
-    let jsx_factory = match extra.jsx_factory {
-        Some(f) => js_parser::parse_define_expr(alloc, f.as_bytes()).0,
-        None => config::DefineExpr { parts: vec!["React".into(), "createElement".into()], ..Default::default() },
-    };
-    let jsx_fragment = match extra.jsx_fragment {
-        Some(g) => js_parser::parse_define_expr(alloc, g.as_bytes()).0,
-        None => config::DefineExpr { parts: vec!["React".into(), "Fragment".into()], ..Default::default() },
-    };
-    let jsx_import_source = match extra.jsx_import_source {
-        Some(s) => s.to_string(),
-        None if jsx_mode == JSX_AUTOMATIC => "react".into(),
-        None => String::new(),
-    };
-
-    let mut cfg = config::Options {
-        mode: config::ModePassThrough,
-        output_format,
-        unsupported_js_features: compat::unsupported_js_features(&constraints),
-        minify_whitespace,
-        minify_identifiers,
-        minify_syntax,
-        ascii_only,
-        keep_names,
-        defines: Some(defines),
-        ts: config::TSOptions { parse: is_ts, ..Default::default() },
-        jsx: config::JSXOptions {
-            parse: is_jsx,
-            preserve: jsx_mode == JSX_PRESERVE,
-            automatic_runtime: jsx_mode == JSX_AUTOMATIC,
-            development: jsx_dev,
-            factory: jsx_factory,
-            fragment: jsx_fragment,
-            import_source: jsx_import_source,
-            ..Default::default()
-        },
-        source_map,
-        ..Default::default()
-    };
-    if is_jsx && jsx_mode == JSX_AUTOMATIC && extra.jsx_factory.is_none() {
-        cfg.jsx.factory.parts.clear();
-    }
-    if is_jsx && jsx_mode == JSX_AUTOMATIC && extra.jsx_fragment.is_none() {
-        cfg.jsx.fragment.parts.clear();
-    }
-
-    let parse_opts = js_parser::options_from_config(&cfg);
-    let (mut ast, ok) = js_parser::parse(alloc, log.clone(), &source, parse_opts);
-
-    if !ok || log.has_errors() {
-        return TransformOutput { code: Vec::new(), map: Vec::new(), error: format_log_errors(log), ok: false };
-    }
-
-    // Merge adjacent local statements when syntax minification is enabled (matches linker).
-    if minify_syntax {
-        for part in &mut ast.parts {
-            merge_adjacent_local_stmts(alloc, &mut part.stmts);
-        }
-    }
-
-    let mut symbols = SymbolMap { symbols_for_source: vec![Vec::new(), std::mem::take(&mut ast.symbols)] };
-
-    // Preserve exported / script-level symbol names in ModePassThrough (matches linker_codegen_chunkjs.rs).
-    {
-        let mut has_import_or_export = false;
-        for part in &ast.parts {
-            for stmt in &part.stmts {
-                match &stmt.data {
-                    S::SImport(_) => has_import_or_export = true,
-                    S::SLocal(s) if s.is_export => {
-                        js_ast::for_each_identifier_binding_in_decls(&s.decls, &mut |_, b| {
-                            symbols.get_mut(b.r#ref).flags |= ast::MUST_NOT_BE_RENAMED;
-                        });
-                        has_import_or_export = true;
-                    }
-                    S::SFunction(s) if s.is_export => {
-                        if let Some(name) = s.r#fn.name {
-                            symbols.get_mut(name.r#ref).kind = ast::SymbolUnbound;
-                        }
-                        has_import_or_export = true;
-                    }
-                    S::SClass(s) if s.is_export => {
-                        if let Some(name) = s.class.name {
-                            symbols.get_mut(name.r#ref).kind = ast::SymbolUnbound;
-                        }
-                        has_import_or_export = true;
-                    }
-                    S::SExportClause(_) | S::SExportDefault(_) | S::SExportStar(_) | S::SExportFrom(_) => {
-                        has_import_or_export = true;
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if !has_import_or_export {
-            for member in ast.scopes[ast.module_scope].members.values() {
-                symbols.get_mut(member.r#ref).flags |= ast::MUST_NOT_BE_RENAMED;
-            }
-        }
-    }
-
-    ast::follow_all_symbols(&symbols);
-
-    let reserved_names = renamer::compute_reserved_names(&[(&ast.scopes, ast.module_scope)], &symbols);
-    let renamer_box: Box<dyn renamer::Renamer> = if minify_identifiers {
-        let mut r = renamer::new_minify_renamer(&symbols, ast.nested_scope_slot_counts, reserved_names);
-        let mut top_level_symbols = Vec::new();
-        let stable = [0u32, 0u32];
-        if ast.uses_exports_ref {
-            r.accumulate_symbol_count(&mut top_level_symbols, ast.exports_ref, 1, &stable);
-        }
-        if ast.uses_module_ref {
-            r.accumulate_symbol_count(&mut top_level_symbols, ast.module_ref, 1, &stable);
-        }
-        for part in &ast.parts {
-            r.accumulate_symbol_use_counts(&mut top_level_symbols, &part.symbol_uses, &stable);
-            for (&sym_ref, call_use) in &part.symbol_call_uses {
-                let flags = symbols.get(sym_ref).flags;
-                let mut count = call_use.call_count_estimate;
-                if (flags & (ast::IS_EMPTY_FUNCTION | ast::COULD_POTENTIALLY_BE_MUTATED)) == ast::IS_EMPTY_FUNCTION {
-                    continue;
-                } else if (flags & (ast::IS_IDENTITY_FUNCTION | ast::COULD_POTENTIALLY_BE_MUTATED))
-                    == ast::IS_IDENTITY_FUNCTION
-                {
-                    count = count.wrapping_sub(call_use.single_arg_non_spread_call_count_estimate);
-                    if count == 0 {
-                        continue;
-                    }
-                }
-                r.accumulate_symbol_count(&mut top_level_symbols, sym_ref, count, &stable);
-            }
-            for declared in &part.declared_symbols {
-                r.accumulate_symbol_count(&mut top_level_symbols, declared.r#ref, 1, &stable);
-            }
-        }
-        top_level_symbols.sort_by_key(renamer::StableSymbolCount::sort_key);
-        r.allocate_top_level_symbol_slots(&top_level_symbols);
-        let freq = ast.char_freq.as_deref().copied().unwrap_or_default();
-        let minifier = ast::default_name_minifier_js().shuffle_by_char_freq(&freq);
-        r.assign_names_by_frequency(&minifier);
-        Box::new(r)
-    } else {
-        let mut r = renamer::new_number_renamer(&symbols, reserved_names);
-        let module_scope = &ast.scopes[ast.module_scope];
-        let mut top_level: Vec<ast::Ref> =
-            module_scope.members.values().map(|m| m.r#ref).chain(module_scope.generated.iter().copied()).collect();
-        top_level.sort_by_key(|r| r.inner_index);
-        for sym_ref in top_level {
-            r.add_top_level_symbol(sym_ref);
-        }
-        let mut nested = FxHashMap::default();
-        nested.insert(1u32, (&ast.scopes, module_scope.children.as_slice()));
-        r.assign_names_by_scope(&nested);
-        Box::new(r)
-    };
-
-    let line_offset_tables = if want_sm {
-        sourcemap::generate_line_offset_tables(&source.contents, ast.approximate_line_count)
-    } else {
-        Vec::new()
-    };
-
-    let print_opts = js_printer::Options {
-        output_format,
-        minify_whitespace,
-        minify_identifiers,
-        minify_syntax,
-        ascii_only,
-        unsupported_features: cfg.unsupported_js_features,
-        source_map: cfg.source_map,
-        add_source_mappings: want_sm,
-        line_offset_tables: &line_offset_tables,
-        ..Default::default()
-    };
-
-    let mut printed = js_printer::print(&ast, &symbols, renamer_box.as_ref(), print_opts);
-
-    // Prepend hashbang if present.
-    if !ast.hashbang.is_empty() {
-        let mut prefixed = Vec::with_capacity(ast.hashbang.len() + 1 + printed.js.len());
-        prefixed.extend_from_slice(ast.hashbang);
-        prefixed.push(b'\n');
-        prefixed.extend_from_slice(&printed.js);
-        printed.js = prefixed;
-    }
-
-    // Ensure trailing newline for non-empty minified output (matches CLI stdout/bundle).
-    if minify_whitespace && !printed.js.is_empty() && !printed.js.ends_with(b"\n") {
-        printed.js.push(b'\n');
-    }
-
-    let mut map_bytes = Vec::new();
-    if want_sm {
-        let sm = build_sourcemap_json(&printed.source_map_chunk, sourcefile, &source.contents, ascii_only);
-        if sourcemap_mode == SOURCEMAP_INLINE {
-            if !printed.js.is_empty() && !printed.js.ends_with(b"\n") {
-                printed.js.push(b'\n');
-            }
-            let b64 = go_std::base64::std_encode_to_string(&sm);
-            printed.js.extend_from_slice(b"//# sourceMappingURL=data:application/json;base64,");
-            printed.js.extend_from_slice(b64.as_bytes());
-            printed.js.push(b'\n');
-        } else {
-            map_bytes = sm;
-        }
-    }
-
-    TransformOutput { code: printed.js, map: map_bytes, error: Vec::new(), ok: true }
 }
 
 // ============================================================================
@@ -730,6 +811,7 @@ pub extern "C" fn error_len() -> usize {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "js")]
     #[test]
     fn transform_tsx_classic_and_automatic() {
         let src = br#"
@@ -748,6 +830,7 @@ mod tests {
         assert!(js_auto.contains("jsx"));
     }
 
+    #[cfg(feature = "js")]
     #[test]
     fn transform_js_minify_and_sourcemap() {
         let src = b"function hello(world) { const x = world + 1; return x * 2; }\nconsole.log(hello(41));\n";
@@ -761,6 +844,7 @@ mod tests {
         assert!(js.contains("//# sourceMappingURL=data:application/json;base64,"));
     }
 
+    #[cfg(feature = "js")]
     #[test]
     fn transform_tsx_chrome80_with_define_import_meta_url() {
         let src = br#"
@@ -785,6 +869,7 @@ mod tests {
         assert!(js.contains("//# sourceMappingURL=data:application/json;base64,"));
     }
 
+    #[cfg(feature = "css")]
     #[test]
     fn transform_css_nesting_chrome80() {
         let css = br#"

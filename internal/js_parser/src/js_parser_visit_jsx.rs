@@ -337,7 +337,7 @@ impl<'a> Parser<'a> {
                 let r = self.fn_only_data_visit.inner_class_name_ref.unwrap();
                 self.record_usage(r);
                 this.data = E::EIdentifier(alloc.new_box(EIdentifier { r#ref: r, ..Default::default() }));
-            } else if (!self.fn_only_data_visit.is_this_nested && self.options.mode != config::ModePassThrough)
+            } else if (!self.fn_only_data_visit.is_this_nested && !self.is_pass_through_mode())
                 || self.fn_or_arrow_data_visit.is_derived_class_ctor
             {
                 // Replace top-level "this" with "undefined" if there's an output format.

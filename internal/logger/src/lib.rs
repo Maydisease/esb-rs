@@ -518,7 +518,13 @@ impl Source {
 
     pub fn range_of_operator_before(&self, loc: Loc, op: &str) -> Range {
         let text = &self.contents[..loc.start as usize];
-        if let Some(index) = memchr::memmem::rfind(text, op.as_bytes()) {
+        let needle = op.as_bytes();
+        #[cfg(not(feature = "wasm-slim"))]
+        let found = memchr::memmem::rfind(text, needle);
+        #[cfg(feature = "wasm-slim")]
+        let found =
+            if needle.is_empty() { Some(text.len()) } else { text.windows(needle.len()).rposition(|w| w == needle) };
+        if let Some(index) = found {
             return Range { loc: Loc { start: index as i32 }, len: op.len() as i32 };
         }
         Range { loc, len: 0 }
@@ -526,7 +532,12 @@ impl Source {
 
     pub fn range_of_operator_after(&self, loc: Loc, op: &str) -> Range {
         let text = &self.contents[loc.start as usize..];
-        if let Some(index) = memchr::memmem::find(text, op.as_bytes()) {
+        let needle = op.as_bytes();
+        #[cfg(not(feature = "wasm-slim"))]
+        let found = memchr::memmem::find(text, needle);
+        #[cfg(feature = "wasm-slim")]
+        let found = if needle.is_empty() { Some(0) } else { text.windows(needle.len()).position(|w| w == needle) };
+        if let Some(index) = found {
             return Range { loc: Loc { start: loc.start + index as i32 }, len: op.len() as i32 };
         }
         Range { loc, len: 0 }
@@ -1665,6 +1676,7 @@ impl Log {
         });
     }
 
+    #[cfg_attr(feature = "wasm-slim", inline(always))]
     pub fn add_id(
         &self,
         id: MsgID,
@@ -1673,6 +1685,10 @@ impl Log {
         r: Range,
         text: impl Into<String>,
     ) {
+        #[cfg(feature = "wasm-slim")]
+        if kind != MsgKind::Error {
+            return;
+        }
         if let Some(kind) = allow_override(&self.overrides, id, kind) {
             self.add_msg(Msg { id, kind, data: msg_data_for_tracker(tracker, r, text.into()), ..Default::default() });
         }
@@ -1693,6 +1709,7 @@ impl Log {
         });
     }
 
+    #[cfg_attr(feature = "wasm-slim", inline(always))]
     pub fn add_id_with_notes(
         &self,
         id: MsgID,
@@ -1702,6 +1719,10 @@ impl Log {
         text: impl Into<String>,
         notes: Vec<MsgData>,
     ) {
+        #[cfg(feature = "wasm-slim")]
+        if kind != MsgKind::Error {
+            return;
+        }
         if let Some(kind) = allow_override(&self.overrides, id, kind) {
             self.add_msg(Msg {
                 id,
@@ -1713,7 +1734,12 @@ impl Log {
         }
     }
 
+    #[cfg_attr(feature = "wasm-slim", inline(always))]
     pub fn add_msg_id(&self, id: MsgID, mut msg: Msg) {
+        #[cfg(feature = "wasm-slim")]
+        if msg.kind != MsgKind::Error {
+            return;
+        }
         if let Some(kind) = allow_override(&self.overrides, id, msg.kind) {
             msg.id = id;
             msg.kind = kind;

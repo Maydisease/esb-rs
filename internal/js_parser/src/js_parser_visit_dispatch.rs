@@ -1184,7 +1184,7 @@ impl<'a> Parser<'a> {
 
         // Track cross-module enum constants during bundling
         let mut ts_top_level_enum_values =
-            (self.current_scope == self.module_scope && self.options.mode == config::ModeBundle).then(HashMap::default);
+            (self.current_scope == self.module_scope && self.is_bundle_mode()).then(HashMap::default);
 
         self.record_declared_symbol(s.name.r#ref);
         self.push_scope_for_visit_pass(ScopeEntry, loc);

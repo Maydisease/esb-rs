@@ -1224,6 +1224,9 @@ impl<'a> Parser<'a> {
 
     // Let people know if they probably should be using "with" instead of "assert"
     pub(super) fn maybe_warn_about_assert_keyword(&mut self, loc: Loc) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         if self.options.unsupported_js_features.has(compat::IMPORT_ASSERTIONS)
             && !self.options.unsupported_js_features.has(compat::IMPORT_ATTRIBUTES)
         {

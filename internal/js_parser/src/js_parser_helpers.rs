@@ -121,28 +121,30 @@ impl Parser<'_> {
             }
             compat::BIGINT | compat::IMPORT_META => {
                 // This can't be polyfilled
-                let kind = if self.suppress_warnings_about_weird_code || self.fn_or_arrow_data_visit.try_body_count > 0
-                {
-                    logger::Debug
-                } else {
-                    logger::Warning
-                };
-                if feature == compat::BIGINT {
-                    self.log.add_id(
-                        logger::MSG_ID_JS_BIG_INT,
-                        kind,
-                        Some(&mut self.tracker),
-                        r,
-                        format!("Big integer literals are not available in {where_} and may crash at run-time"),
-                    );
-                } else {
-                    self.log.add_id(
-                        logger::MSG_ID_JS_EMPTY_IMPORT_META,
-                        kind,
-                        Some(&mut self.tracker),
-                        r,
-                        format!("\"import.meta\" is not available in {where_} and will be empty"),
-                    );
+                if !cfg!(feature = "wasm-slim") {
+                    let kind =
+                        if self.suppress_warnings_about_weird_code || self.fn_or_arrow_data_visit.try_body_count > 0 {
+                            logger::Debug
+                        } else {
+                            logger::Warning
+                        };
+                    if feature == compat::BIGINT {
+                        self.log.add_id(
+                            logger::MSG_ID_JS_BIG_INT,
+                            kind,
+                            Some(&mut self.tracker),
+                            r,
+                            format!("Big integer literals are not available in {where_} and may crash at run-time"),
+                        );
+                    } else {
+                        self.log.add_id(
+                            logger::MSG_ID_JS_EMPTY_IMPORT_META,
+                            kind,
+                            Some(&mut self.tracker),
+                            r,
+                            format!("\"import.meta\" is not available in {where_} and will be empty"),
+                        );
+                    }
                 }
                 return true;
             }

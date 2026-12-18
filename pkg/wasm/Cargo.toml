@@ -11,22 +11,25 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["bump-nodes"]
+default = ["bump-nodes", "js", "css"]
 bump-nodes = ["arena/bump-nodes"]
+js = ["dep:js_ast", "dep:js_parser", "dep:js_printer", "dep:renamer"]
+css = ["dep:css_ast", "dep:css_parser", "dep:css_printer"]
+slim = ["logger/wasm-slim", "helpers/wasm-slim", "sourcemap/wasm-slim", "js_parser?/wasm-slim", "js_printer?/wasm-slim"]
 
 [dependencies]
 arena.workspace = true
 ast.workspace = true
 compat.workspace = true
 config.workspace = true
-css_ast.workspace = true
-css_parser.workspace = true
-css_printer.workspace = true
+css_ast = { workspace = true, optional = true }
+css_parser = { workspace = true, optional = true }
+css_printer = { workspace = true, optional = true }
 go_std.workspace = true
 helpers.workspace = true
-js_ast.workspace = true
-js_parser.workspace = true
-js_printer.workspace = true
+js_ast = { workspace = true, optional = true }
+js_parser = { workspace = true, optional = true }
+js_printer = { workspace = true, optional = true }
 logger.workspace = true
-renamer.workspace = true
+renamer = { workspace = true, optional = true }
 sourcemap.workspace = true

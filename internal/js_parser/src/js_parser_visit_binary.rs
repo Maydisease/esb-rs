@@ -354,7 +354,7 @@ impl<'a> BinaryExprVisitor<'a> {
                 if let Some((is_null_or_undefined, side_effects)) = to_null_or_undefined_with_side_effects(&e.left.data)
                 {
                     // Warn about potential bugs
-                    if !is_primitive_literal(&e.left.data) {
+                    if !cfg!(feature = "wasm-slim") && !is_primitive_literal(&e.left.data) {
                         // "return props.flag === flag ?? true" is "return (props.flag === flag) ?? true" not "return props.flag === (flag ?? true)"
                         let (which, left_is_null_or_undefined, left_is_returned) = if !is_null_or_undefined {
                             ("left", "never", "always")
@@ -413,7 +413,7 @@ impl<'a> BinaryExprVisitor<'a> {
                 let is_or = e.op == BinOpLogicalOr;
                 if let Some((boolean, side_effects)) = to_boolean_with_side_effects(&e.left.data) {
                     // Warn about potential bugs
-                    if self.input.suspicious_logical_operator_inside_arrow {
+                    if !cfg!(feature = "wasm-slim") && self.input.suspicious_logical_operator_inside_arrow {
                         let arrow_loc = p.source.range_of_operator_before(self.loc, "=>");
                         if arrow_loc.loc.start + 2 == p.source.loc_before_whitespace(self.loc).start {
                             // "return foo => 1 || foo <= 0"
@@ -547,7 +547,8 @@ impl<'a> BinaryExprVisitor<'a> {
                     // Only warn about this for uses in assignment position since there are
                     // some legitimate other uses. For example, some people do "typeof module"
                     // to check for a CommonJS environment, and we shouldn't warn on that.
-                    if p.options.mode != config::ModePassThrough
+                    if !cfg!(feature = "wasm-slim")
+                        && p.options.mode != config::ModePassThrough
                         && p.is_file_considered_to_have_esm_exports
                         && !p.is_control_flow_dead
                     {

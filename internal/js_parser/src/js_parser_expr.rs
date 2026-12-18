@@ -3016,7 +3016,7 @@ impl<'a> Parser<'a> {
             }
 
             // See: https://github.com/microsoft/TypeScript/issues/63527
-            if is_after_as {
+            if !cfg!(feature = "wasm-slim") && is_after_as {
                 if let E::EBinary(binary) = &left.data {
                     if let E::EBinary(binary_left) = &binary.left.data {
                         let right_level = binary.op.entry().level as u8 + u8::from(binary.op.is_right_associative());
@@ -3206,6 +3206,9 @@ impl<'a> Parser<'a> {
     }
 
     fn warn_suspicious_boolean_not(&mut self, left: &Expr<'a>, op: &str) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         let kind = if self.suppress_warnings_about_weird_code { logger::Debug } else { logger::Warning };
         if matches!(&left.data, E::EUnary(e) if e.op == UnOpNot) {
             let r = Range {

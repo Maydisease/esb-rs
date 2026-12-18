@@ -1,12 +1,25 @@
 use std::borrow::Cow;
 
+#[cfg(not(feature = "wasm-slim"))]
 use memchr::memmem;
+
+#[inline]
+fn find_close_tag(text: &[u8]) -> Option<usize> {
+    #[cfg(not(feature = "wasm-slim"))]
+    {
+        memmem::find(text, b"</")
+    }
+    #[cfg(feature = "wasm-slim")]
+    {
+        text.windows(2).position(|w| w == b"</")
+    }
+}
 
 pub fn escape_closing_tag<'a>(text: &'a [u8], slash_tag: &str) -> Cow<'a, [u8]> {
     if slash_tag.is_empty() {
         return Cow::Borrowed(text);
     }
-    let Some(mut i) = memmem::find(text, b"</") else {
+    let Some(mut i) = find_close_tag(text) else {
         return Cow::Borrowed(text);
     };
     let mut text = text;
@@ -23,7 +36,7 @@ pub fn escape_closing_tag<'a>(text: &'a [u8], slash_tag: &str) -> Cow<'a, [u8]> 
         if text.len() >= slash_tag.len() && text[..slash_tag.len()].eq_ignore_ascii_case(slash_tag.as_bytes()) {
             b.push(b'\\');
         }
-        match memmem::find(text, b"</") {
+        match find_close_tag(text) {
             Some(next) => i = next,
             None => break,
         }

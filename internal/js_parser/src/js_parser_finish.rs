@@ -248,7 +248,7 @@ fn parse_impl<'a>(alloc: Alloc<'a>, log: Log, source: &'a Source, mut options: O
                     }
                 }
                 S::SImport(_) | S::SExportFrom(_) | S::SExportStar(_) => {
-                    if p.options.mode != config::ModePassThrough {
+                    if !p.is_pass_through_mode() {
                         // Move imports (and import-like exports) to the top of the file to
                         // ensure that if they are converted to a require() call, the effects
                         // will take place before any other statements are evaluated.
@@ -496,7 +496,7 @@ impl<'a> Parser<'a> {
             self.scopes.recursive_set_strict_mode(self.module_scope, ImplicitStrictModeESM);
         }
         self.hoist_symbols(self.module_scope);
-        self.require_ref = if self.options.mode != config::ModePassThrough {
+        self.require_ref = if !self.is_pass_through_mode() {
             self.declare_common_js_symbol(ast::SymbolUnbound, b"require")
         } else {
             self.new_symbol(ast::SymbolUnbound, b"require")
@@ -504,7 +504,7 @@ impl<'a> Parser<'a> {
         // CommonJS-style exports are only enabled if this isn't using ECMAScript-
         // style exports. You can still use "require" in ESM, just not "module" or
         // "exports". You can also still use "import" in CommonJS.
-        if self.options.mode != config::ModePassThrough && !self.is_file_considered_to_have_esm_exports {
+        if !self.is_pass_through_mode() && !self.is_file_considered_to_have_esm_exports {
             // CommonJS-style exports
             self.exports_ref = self.declare_common_js_symbol(ast::SymbolHoisted, b"exports");
             self.module_ref = self.declare_common_js_symbol(ast::SymbolHoisted, b"module");
@@ -521,33 +521,39 @@ impl<'a> Parser<'a> {
                 "" => {}
                 "automatic" => self.options.jsx.automatic_runtime = true,
                 "classic" => self.options.jsx.automatic_runtime = false,
-                text => self.log.add_id_with_notes(
-                    ID,
-                    Warning,
-                    Some(&mut self.tracker),
-                    runtime.range,
-                    format!("Invalid JSX runtime: {}", go_std::strconv::quote_str(text)),
-                    vec![logger::MsgData {
-                        text: "The JSX runtime can only be set to either \"classic\" or \"automatic\".".into(),
-                        ..Default::default()
-                    }],
-                ),
+                text => {
+                    if !cfg!(feature = "wasm-slim") {
+                        self.log.add_id_with_notes(
+                            ID,
+                            Warning,
+                            Some(&mut self.tracker),
+                            runtime.range,
+                            format!("Invalid JSX runtime: {}", go_std::strconv::quote_str(text)),
+                            vec![logger::MsgData {
+                                text: "The JSX runtime can only be set to either \"classic\" or \"automatic\".".into(),
+                                ..Default::default()
+                            }],
+                        );
+                    }
+                }
             }
             let factory = &self.lexer.jsx_factory_pragma_comment;
             if !factory.text.is_empty() {
                 if self.options.jsx.automatic_runtime {
-                    self.log.add_id(
-                        ID,
-                        Warning,
-                        Some(&mut self.tracker),
-                        factory.range,
-                        "The JSX factory cannot be set when using React's \"automatic\" JSX transform",
-                    );
+                    if !cfg!(feature = "wasm-slim") {
+                        self.log.add_id(
+                            ID,
+                            Warning,
+                            Some(&mut self.tracker),
+                            factory.range,
+                            "The JSX factory cannot be set when using React's \"automatic\" JSX transform",
+                        );
+                    }
                 } else {
                     let (expr, _) = parse_define_expr(self.alloc, factory.text.as_bytes());
                     if !expr.parts.is_empty() {
                         self.options.jsx.factory = expr
-                    } else {
+                    } else if !cfg!(feature = "wasm-slim") {
                         self.log.add_id(
                             ID,
                             Warning,
@@ -561,18 +567,20 @@ impl<'a> Parser<'a> {
             let fragment = &self.lexer.jsx_fragment_pragma_comment;
             if !fragment.text.is_empty() {
                 if self.options.jsx.automatic_runtime {
-                    self.log.add_id(
-                        ID,
-                        Warning,
-                        Some(&mut self.tracker),
-                        fragment.range,
-                        "The JSX fragment cannot be set when using React's \"automatic\" JSX transform",
-                    );
+                    if !cfg!(feature = "wasm-slim") {
+                        self.log.add_id(
+                            ID,
+                            Warning,
+                            Some(&mut self.tracker),
+                            fragment.range,
+                            "The JSX fragment cannot be set when using React's \"automatic\" JSX transform",
+                        );
+                    }
                 } else {
                     let (expr, _) = parse_define_expr(self.alloc, fragment.text.as_bytes());
                     if !expr.parts.is_empty() || expr.constant.is_some() {
                         self.options.jsx.fragment = expr
-                    } else {
+                    } else if !cfg!(feature = "wasm-slim") {
                         self.log.add_id(
                             ID,
                             Warning,
@@ -586,17 +594,19 @@ impl<'a> Parser<'a> {
             let source = &self.lexer.jsx_import_source_pragma_comment;
             if !source.text.is_empty() {
                 if !self.options.jsx.automatic_runtime {
-                    self.log.add_id_with_notes(
-                        ID,
-                        Warning,
-                        Some(&mut self.tracker),
-                        source.range,
-                        "The JSX import source cannot be set without also enabling React's \"automatic\" JSX transform",
-                        vec![logger::MsgData {
-                            text: "You can enable React's \"automatic\" JSX transform for this file by using a \"@jsxRuntime automatic\" comment.".into(),
-                            ..Default::default()
-                        }],
-                    );
+                    if !cfg!(feature = "wasm-slim") {
+                        self.log.add_id_with_notes(
+                            ID,
+                            Warning,
+                            Some(&mut self.tracker),
+                            source.range,
+                            "The JSX import source cannot be set without also enabling React's \"automatic\" JSX transform",
+                            vec![logger::MsgData {
+                                text: "You can enable React's \"automatic\" JSX transform for this file by using a \"@jsxRuntime automatic\" comment.".into(),
+                                ..Default::default()
+                            }],
+                        );
+                    }
                 } else {
                     self.options.jsx.import_source.clone_from(&source.text);
                 }

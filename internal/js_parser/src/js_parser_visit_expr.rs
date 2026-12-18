@@ -427,6 +427,9 @@ pub(super) enum TypeofStringOrder {
 }
 impl<'a> Parser<'a> {
     pub(super) fn warn_about_typeof_and_string(&mut self, a: &Expr<'a>, b: &Expr<'a>, order: TypeofStringOrder) {
+        if cfg!(feature = "wasm-slim") {
+            return;
+        }
         let (a, b) = if order == TypeofStringOrder::CheckBothOrders && matches!(a.data, E::EString(_)) {
             (b, a)
         } else {
@@ -473,6 +476,9 @@ impl<'a> Parser<'a> {
         }
     }
     pub(super) fn warn_about_equality_check(&mut self, op: &str, value: &Expr<'_>, after_op_loc: Loc) -> bool {
+        if cfg!(feature = "wasm-slim") {
+            return false;
+        }
         let kind = if self.suppress_warnings_about_weird_code { logger::Debug } else { logger::Warning };
         let (id, r, text, note) = match &value.data {
             // "0 === -0" is true in JavaScript. Here's an example of code with this
@@ -579,7 +585,8 @@ impl<'a> Parser<'a> {
             // Otherwise, replace top-level "this" with either "undefined" or "exports"
             if self.is_file_considered_to_have_esm_exports {
                 // Warn about "this" becoming undefined, but only once per file
-                if should_log
+                if !cfg!(feature = "wasm-slim")
+                    && should_log
                     && !self.message_about_this_is_undefined
                     && !self.fn_only_data_visit.silence_message_about_this_being_undefined
                 {
@@ -599,7 +606,7 @@ impl<'a> Parser<'a> {
                 // doing this at runtime using "fn.call(undefined)", we do it at
                 // compile time using expression substitution here.
                 return Some(Expr { loc, data: E::EUndefined(EUndefined) });
-            } else if self.options.mode != config::ModePassThrough {
+            } else if !self.is_pass_through_mode() {
                 // In a CommonJS module, "this" is supposed to be the same as "exports".
                 // Instead of doing this at runtime using "fn.call(module.exports)", we
                 // do it at compile time using expression substitution here.
@@ -611,8 +618,7 @@ impl<'a> Parser<'a> {
     }
     fn value_for_import_meta(&mut self, loc: Loc) -> Option<Expr<'a>> {
         if self.options.unsupported_js_features.has(compat::IMPORT_META)
-            || (self.options.mode != config::ModePassThrough
-                && !self.options.output_format.keep_esm_import_export_syntax())
+            || (!self.is_pass_through_mode() && !self.options.output_format.keep_esm_import_export_syntax())
         {
             // Generate the variable if it doesn't exist yet
             if self.import_meta_ref == ast::INVALID_REF {
@@ -753,26 +759,28 @@ impl<'a> Parser<'a> {
             }
         }
         if let Some((what, r)) = unsupported {
-            let where_ = config::pretty_print_target_environment(
-                &self.options.original_target_env,
-                self.options.unsupported_js_feature_overrides_mask,
-            );
-            self.log.add_id_with_notes(
-                logger::MSG_ID_JS_UNSUPPORTED_REG_EXP,
-                logger::Debug,
-                Some(&mut self.tracker),
-                r,
-                format!("{what} in {where_}"),
-                vec![logger::MsgData {
-                    text: concat!(
-                        "This regular expression literal has been converted to a \"new RegExp()\" constructor ",
-                        "to avoid generating code with a syntax error. However, you will need to include a ",
-                        "polyfill for \"RegExp\" for your code to have the correct behavior at run-time."
-                    )
-                    .into(),
-                    ..Default::default()
-                }],
-            );
+            if !cfg!(feature = "wasm-slim") {
+                let where_ = config::pretty_print_target_environment(
+                    &self.options.original_target_env,
+                    self.options.unsupported_js_feature_overrides_mask,
+                );
+                self.log.add_id_with_notes(
+                    logger::MSG_ID_JS_UNSUPPORTED_REG_EXP,
+                    logger::Debug,
+                    Some(&mut self.tracker),
+                    r,
+                    format!("{what} in {where_}"),
+                    vec![logger::MsgData {
+                        text: concat!(
+                            "This regular expression literal has been converted to a \"new RegExp()\" constructor ",
+                            "to avoid generating code with a syntax error. However, you will need to include a ",
+                            "polyfill for \"RegExp\" for your code to have the correct behavior at run-time."
+                        )
+                        .into(),
+                        ..Default::default()
+                    }],
+                );
+            }
             return (pattern, flags, true);
         }
         (pattern, flags, false)
@@ -933,9 +941,7 @@ impl<'a> Parser<'a> {
                 let r = Range { loc, len: e.range_len };
                 if self.options.unsupported_js_features.has(compat::IMPORT_META) {
                     self.mark_syntax_feature(compat::IMPORT_META, r);
-                } else if self.options.mode != config::ModePassThrough
-                    && !self.options.output_format.keep_esm_import_export_syntax()
-                {
+                } else if !self.is_pass_through_mode() && !self.options.output_format.keep_esm_import_export_syntax() {
                     let kind =
                         if self.suppress_warnings_about_weird_code || self.fn_or_arrow_data_visit.try_body_count > 0 {
                             logger::Debug
@@ -1009,13 +1015,15 @@ impl<'a> Parser<'a> {
         //     static [Foo.foo] = 'foo'
         //   }
         if kind == ast::SymbolClassInComputedPropertyKey {
-            self.log.add_id(
-                logger::MSG_ID_JS_CLASS_NAME_WILL_THROW,
-                logger::Warning,
-                Some(&mut self.tracker),
-                js_lexer::range_of_identifier(self.source, loc),
-                format!("Accessing class {} before initialization will throw", go_std::strconv::quote(name)),
-            );
+            if !cfg!(feature = "wasm-slim") {
+                self.log.add_id(
+                    logger::MSG_ID_JS_CLASS_NAME_WILL_THROW,
+                    logger::Warning,
+                    Some(&mut self.tracker),
+                    js_lexer::range_of_identifier(self.source, loc),
+                    format!("Accessing class {} before initialization will throw", go_std::strconv::quote(name)),
+                );
+            }
             let arg = Expr {
                 loc,
                 data: E::EString(self.alloc.new_box(EString {
@@ -1040,7 +1048,7 @@ impl<'a> Parser<'a> {
                     // the constant is inlined because we will otherwise generate code with
                     // a syntax error.
                     if self.const_values.contains_key(&result.r#ref)
-                        || self.options.mode == config::ModeBundle
+                        || self.is_bundle_mode()
                         || (self.scopes[self.current_scope].parent.is_none()
                             && self.will_wrap_module_in_try_catch_for_using)
                     {
@@ -1050,7 +1058,7 @@ impl<'a> Parser<'a> {
                             format!("Cannot assign to {q} because it is a constant"),
                             notes,
                         );
-                    } else {
+                    } else if !cfg!(feature = "wasm-slim") {
                         self.log.add_id_with_notes(
                             logger::MSG_ID_JS_ASSIGN_TO_CONSTANT,
                             logger::Warning,

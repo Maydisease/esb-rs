@@ -94,7 +94,7 @@ impl<'a> Parser<'a> {
                 Ok(clause) => assert_or_with = Some(clause),
                 Err((why, why_loc)) => {
                     // Only warn when bundling
-                    if self.options.mode == config::ModeBundle {
+                    if self.is_bundle_mode() {
                         let text = format!("This \"import()\" was not recognized because {why}");
                         let kind =
                             if self.suppress_warnings_about_weird_code { logger::Debug } else { logger::Warning };
@@ -170,7 +170,7 @@ impl<'a> Parser<'a> {
             }
 
             // Handle glob patterns
-            if p.options.mode == config::ModeBundle {
+            if p.is_bundle_mode() {
                 if let Some(value) =
                     p.handle_glob_pattern(&arg, ast::ImportDynamic, e.phase, "globImport", assert_or_with.clone())
                 {
@@ -534,7 +534,7 @@ impl<'a> Parser<'a> {
         }
 
         // Our hack for reading Yarn PnP files is implemented here:
-        if self.options.decode_hydrate_runtime_state_yarn_pnp {
+        if !cfg!(feature = "wasm-slim") && self.options.decode_hydrate_runtime_state_yarn_pnp {
             if let E::EIdentifier(id) = &e.target.data {
                 if self.symbols[id.r#ref.inner_index as usize].original_name == b"hydrateRuntimeState"
                     && !e.args.is_empty()
@@ -640,7 +640,7 @@ impl<'a> Parser<'a> {
                             // Pessimistically assume that if this looks like a CommonJS module
                             // (e.g. no "export" keywords), a direct call to "eval" means that
                             // code could potentially access "module" or "exports".
-                            if self.options.mode == config::ModeBundle && !self.is_file_considered_to_have_esm_exports {
+                            if self.is_bundle_mode() && !self.is_file_considered_to_have_esm_exports {
                                 self.record_usage(self.module_ref);
                                 self.record_usage(self.exports_ref);
                             }
@@ -658,21 +658,23 @@ impl<'a> Parser<'a> {
                             // and exported symbols due to scope hoisting. Except don't warn when
                             // this code is in a 3rd-party library because there's nothing people
                             // will be able to do about the warning.
-                            let text = "Using direct eval with a bundler is not recommended and may cause problems";
-                            let kind = if self.options.mode == config::ModeBundle
-                                && self.is_file_considered_esm
-                                && !self.suppress_warnings_about_weird_code
-                            {
-                                logger::Warning
-                            } else {
-                                logger::Debug
-                            };
-                            self.log.add_id_with_notes(logger::MSG_ID_JS_DIRECT_EVAL, kind, Some(&mut self.tracker),
-                                js_lexer::range_of_identifier(self.source, e.target.loc), text,
-                                vec![logger::MsgData {
-                                    text: "You can read more about direct eval and bundling here: https://esbuild.github.io/link/direct-eval".into(),
-                                    ..Default::default()
-                                }]);
+                            if !cfg!(feature = "wasm-slim") {
+                                let text = "Using direct eval with a bundler is not recommended and may cause problems";
+                                let kind = if self.is_bundle_mode()
+                                    && self.is_file_considered_esm
+                                    && !self.suppress_warnings_about_weird_code
+                                {
+                                    logger::Warning
+                                } else {
+                                    logger::Debug
+                                };
+                                self.log.add_id_with_notes(logger::MSG_ID_JS_DIRECT_EVAL, kind, Some(&mut self.tracker),
+                                    js_lexer::range_of_identifier(self.source, e.target.loc), text,
+                                    vec![logger::MsgData {
+                                        text: "You can read more about direct eval and bundling here: https://esbuild.github.io/link/direct-eval".into(),
+                                        ..Default::default()
+                                    }]);
+                            }
                         } else if symbol.flags.has(ast::CALL_CAN_BE_UNWRAPPED_IF_UNUSED) {
                             // Automatically add a "/* @__PURE__ */" comment to file-local calls
                             // of functions declared with a "/* @__NO_SIDE_EFFECTS__ */" comment
@@ -770,7 +772,7 @@ impl<'a> Parser<'a> {
                             "resolve" => {
                                 // Recognize "require.resolve()" calls
                                 if t.optional_chain == OptionalChainNone
-                                    && self.options.mode != config::ModePassThrough
+                                    && !self.is_pass_through_mode()
                                     && matches!(&t.target.data, E::EIdentifier(id) if id.r#ref == self.require_ref)
                                 {
                                     self.ignore_usage(self.require_ref);
@@ -1018,7 +1020,7 @@ impl<'a> Parser<'a> {
         }
 
         // Track calls to require() so we can use them while bundling
-        if self.options.mode != config::ModePassThrough
+        if !self.is_pass_through_mode()
             && e.optional_chain == OptionalChainNone
             && matches!(&e.target.data, E::EIdentifier(id) if id.r#ref == self.require_ref)
         {
@@ -1055,7 +1057,8 @@ impl<'a> Parser<'a> {
                         p.current_part.as_mut().unwrap().import_record_indices.push(import_record_index);
 
                         // Currently "require" is not converted into "import" for ESM
-                        if p.options.mode != config::ModeBundle
+                        if !cfg!(feature = "wasm-slim")
+                            && !p.is_bundle_mode()
                             && p.options.output_format == config::FormatESModule
                             && !omit_warnings
                         {
@@ -1082,7 +1085,7 @@ impl<'a> Parser<'a> {
                     }
 
                     // Handle glob patterns
-                    if p.options.mode == config::ModeBundle {
+                    if p.is_bundle_mode() {
                         if let Some(value) =
                             p.handle_glob_pattern(&arg, ast::ImportRequire, ast::EvaluationPhase, "globRequire", None)
                         {
@@ -1091,14 +1094,16 @@ impl<'a> Parser<'a> {
                     }
 
                     // Use a debug log so people can see this if they want to
-                    let r = js_lexer::range_of_identifier(p.source, e.target.loc);
-                    p.log.add_id(
-                        logger::MSG_ID_JS_UNSUPPORTED_REQUIRE_CALL,
-                        logger::Debug,
-                        Some(&mut p.tracker),
-                        r,
-                        "This call to \"require\" will not be bundled because the argument is not a string literal",
-                    );
+                    if !cfg!(feature = "wasm-slim") {
+                        let r = js_lexer::range_of_identifier(p.source, e.target.loc);
+                        p.log.add_id(
+                            logger::MSG_ID_JS_UNSUPPORTED_REQUIRE_CALL,
+                            logger::Debug,
+                            Some(&mut p.tracker),
+                            r,
+                            "This call to \"require\" will not be bundled because the argument is not a string literal",
+                        );
+                    }
 
                     // Otherwise just return a clone of the "require()" call
                     Expr {
@@ -1115,18 +1120,20 @@ impl<'a> Parser<'a> {
             }
 
             // Use a debug log so people can see this if they want to
-            let r = js_lexer::range_of_identifier(self.source, e.target.loc);
-            self.log.add_id_with_notes(
-                logger::MSG_ID_JS_UNSUPPORTED_REQUIRE_CALL,
-                logger::Debug,
-                Some(&mut self.tracker),
-                r,
-                format!("This call to \"require\" will not be bundled because it has {} arguments", e.args.len()),
-                vec![logger::MsgData {
-                    text: "To be bundled by esbuild, a \"require\" call must have exactly 1 argument.".into(),
-                    ..Default::default()
-                }],
-            );
+            if !cfg!(feature = "wasm-slim") {
+                let r = js_lexer::range_of_identifier(self.source, e.target.loc);
+                self.log.add_id_with_notes(
+                    logger::MSG_ID_JS_UNSUPPORTED_REQUIRE_CALL,
+                    logger::Debug,
+                    Some(&mut self.tracker),
+                    r,
+                    format!("This call to \"require\" will not be bundled because it has {} arguments", e.args.len()),
+                    vec![logger::MsgData {
+                        text: "To be bundled by esbuild, a \"require\" call must have exactly 1 argument.".into(),
+                        ..Default::default()
+                    }],
+                );
+            }
             return (
                 Expr {
                     loc,

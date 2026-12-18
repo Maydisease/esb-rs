@@ -316,9 +316,7 @@ impl<'a> Parser<'a> {
         mode: RelocateVarsMode,
     ) -> Option<Option<Stmt<'a>>> {
         // Only do this when bundling, and not when the scope is already top-level
-        if self.options.mode != config::ModeBundle
-            || (self.current_scope == self.module_scope && self.single_stmt_depth == 0)
-        {
+        if !self.is_bundle_mode() || (self.current_scope == self.module_scope && self.single_stmt_depth == 0) {
             return None;
         }
 

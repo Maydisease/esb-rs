@@ -2264,7 +2264,7 @@ impl<'a> LowerClassContext<'a> {
         // do this just in case it's needed.
         let must_convert_stmt_to_expr = self.kind != ClassKind::Expr
             && p.scopes[p.current_scope].parent.is_none()
-            && (p.options.mode == config::ModeBundle || p.will_wrap_module_in_try_catch_for_using);
+            && (p.is_bundle_mode() || p.will_wrap_module_in_try_catch_for_using);
 
         // Check to see if we have lowered decorators on the class itself
         let mut class_decorators = None;

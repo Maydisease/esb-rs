@@ -142,13 +142,11 @@ impl<'a> Parser<'a> {
                     //
                     let keep_unused_imports = self.options.ts.parse
                         && unused_import_flags.has(config::TS_UNUSED_IMPORT_KEEP_VALUES)
-                        && self.options.mode != config::ModeBundle
+                        && !self.is_bundle_mode()
                         && !self.options.minify_identifiers;
 
                     // Forbid non-default imports for JSON import assertions
-                    if self.import_records[index].flags.has(ast::ASSERT_TYPE_JSON)
-                        && self.options.mode == config::ModeBundle
-                    {
+                    if self.import_records[index].flags.has(ast::ASSERT_TYPE_JSON) && self.is_bundle_mode() {
                         if let Some(items) = &s.items {
                             for item in items {
                                 if self.options.ts.parse
@@ -289,7 +287,7 @@ impl<'a> Parser<'a> {
                         }
                     }
 
-                    if self.options.mode != config::ModePassThrough {
+                    if !cfg!(feature = "wasm-slim") && self.options.mode != config::ModePassThrough {
                         if s.star_name_loc.is_some() {
                             // "importItemsForNamespace" has property accesses off the namespace
                             if let Some(import_items) = self
@@ -484,9 +482,7 @@ impl<'a> Parser<'a> {
                     }
 
                     // Forbid non-default imports for JSON import assertions
-                    if self.import_records[index].flags.has(ast::ASSERT_TYPE_JSON)
-                        && self.options.mode == config::ModeBundle
-                    {
+                    if self.import_records[index].flags.has(ast::ASSERT_TYPE_JSON) && self.is_bundle_mode() {
                         for item in &s.items {
                             if item.original_name != "default" {
                                 let notes = self.notes_for_assert_type_json(
@@ -588,7 +584,7 @@ impl<'a> Parser<'a> {
         let mut part = self.current_part.take().unwrap();
         if !part.stmts.is_empty() {
             let mut flags = StmtsCanBeRemovedIfUnusedFlags::default();
-            if self.options.mode == config::ModePassThrough {
+            if self.is_pass_through_mode() {
                 // Exports are tracked separately, so export clauses can normally always
                 // be removed. Except we should keep them if we're not doing any format
                 // conversion because exports are not re-emitted in that case.

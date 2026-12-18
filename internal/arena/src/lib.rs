@@ -113,8 +113,24 @@ impl<'a> Alloc<'a> {
     }
 
     #[cfg(feature = "bump-nodes")]
+    #[inline(never)]
+    pub(crate) fn alloc_raw_uninit(self, len: usize, elem_size: usize, elem_align: usize) -> *mut u8 {
+        if len == 0 || elem_size == 0 {
+            return std::ptr::without_provenance_mut(elem_align);
+        }
+        let byte_len = len.checked_mul(elem_size).expect("capacity overflow");
+        let layout = std::alloc::Layout::from_size_align(byte_len, elem_align).expect("capacity overflow");
+        self.bump.alloc_layout(layout).as_ptr()
+    }
+
+    #[cfg(feature = "bump-nodes")]
+    #[inline]
     pub(crate) fn uninit_slice<T>(self, len: usize) -> &'a mut [MaybeUninit<T>] {
-        self.bump.alloc_slice_fill_with(len, |_| MaybeUninit::uninit())
+        let ptr =
+            self.alloc_raw_uninit(len, std::mem::size_of::<T>(), std::mem::align_of::<T>()) as *mut MaybeUninit<T>;
+        // SAFETY: `alloc_raw_uninit` returns a properly aligned pointer into `self.bump`
+        // valid for `len` elements of `MaybeUninit<T>` (or a dangling aligned pointer when empty/ZST).
+        unsafe { std::slice::from_raw_parts_mut(ptr, len) }
     }
 
     /// Turns a list that was built somewhere else into part of an AST. This is
