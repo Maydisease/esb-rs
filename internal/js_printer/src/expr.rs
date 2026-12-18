@@ -1304,11 +1304,11 @@ impl<'a> Printer<'a> {
                     let alias = namespace_alias.alias;
                     if !e.prefer_quoted_key && self.can_print_identifier(alias) {
                         self.print(".");
-                        self.add_source_mapping_for_name(expr.loc, alias.as_bytes(), r);
+                        self.add_source_mapping_for_name(expr.loc, alias, r);
                         self.print_identifier(alias);
                     } else {
                         self.print("[");
-                        self.add_source_mapping_for_name(expr.loc, alias.as_bytes(), r);
+                        self.add_source_mapping_for_name(expr.loc, alias, r);
                         self.print_quoted_utf8(alias, PRINT_QUOTED_ALLOW_BACKTICK);
                         self.print("]");
                     }

@@ -2274,7 +2274,7 @@ mod statement_tests {
                         let entries = &p.import_items_for_namespace[&s.namespace_ref].entries;
                         assert_eq!(entries.len(), usize::from(has_items));
                         if has_items {
-                            let r = entries["x"].r#ref;
+                            let r = entries[&b"x"[..]].r#ref;
                             assert!(p.is_import_item[&r]);
                             assert_eq!(p.symbols[r.inner_index as usize].original_name, b"y");
                         }

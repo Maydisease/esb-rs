@@ -1,8 +1,8 @@
 //! Port of visitAndAppendStmt in internal/js_parser/js_parser.go.
 use super::js_parser_visit_class::*;
+use super::js_parser_visit_expr::{ExprIn, TypeofStringOrder};
 use super::js_parser_visit_mangle::*;
 use super::js_parser_visit_stmts::*;
-use super::seam_visit_stmts::*;
 use super::*;
 use js_ast::*;
 use std::mem::take;
@@ -690,7 +690,9 @@ impl<'a> Parser<'a> {
         }
         loop {
             self.pop_scope();
-            let stmt = if self.options.minify_syntax && s.stmts.len() == 1 && !seam::stmt_cares_about_scope(&s.stmts[0])
+            let stmt = if self.options.minify_syntax
+                && s.stmts.len() == 1
+                && !js_parser_helpers::stmt_cares_about_scope(&s.stmts[0])
             {
                 // Unwrap blocks containing a single statement
                 s.stmts.pop().unwrap()
@@ -1327,7 +1329,7 @@ impl<'a> Parser<'a> {
 
         // Track all exported top-level enums for cross-module inlining
         if let Some(values) = ts_top_level_enum_values {
-            self.cache_ts_enum(s.name.r#ref, values);
+            self.ts_enums.insert(s.name.r#ref, values);
         }
 
         // Wrap this enum definition in a closure

@@ -1,6 +1,4 @@
 //! Port of esbuild's internal/js_parser/js_parser.go.
-// TODO: Remove when the remaining visit entry points use these private helpers.
-#![allow(dead_code)]
 
 use arena::Alloc;
 use ast::Ref;
@@ -26,6 +24,8 @@ mod expr_tests;
 mod js_parser_decls;
 #[path = "js_parser_expr.rs"]
 mod js_parser_expr;
+#[path = "js_parser_helpers.rs"]
+mod js_parser_helpers;
 #[path = "js_parser_lower_class.rs"]
 mod js_parser_lower_class;
 #[path = "js_parser_visit_expr.rs"]
@@ -36,10 +36,6 @@ mod lower_class_tests;
 #[cfg(test)]
 #[path = "parse_full_tests.rs"]
 mod parse_full_tests;
-#[path = "seam.rs"]
-mod seam;
-#[path = "seam_visit_expr.rs"]
-mod seam_visit_expr;
 #[path = "ts_parser_emit.rs"]
 mod ts_parser_emit;
 use js_parser_decls::*;
@@ -72,8 +68,6 @@ mod js_parser_visit_stmts;
 mod lower_tests;
 #[path = "parse_pass_for_test.rs"]
 mod parse_pass_for_test;
-#[path = "seam_visit_stmts.rs"]
-mod seam_visit_stmts;
 #[cfg(test)]
 #[path = "visit_stmts_tests.rs"]
 mod visit_stmts_tests;
@@ -82,10 +76,13 @@ pub use parse_pass_for_test::parse_pass_for_test;
 mod ts_parser;
 #[path = "ts_types_for_test.rs"]
 mod ts_types_for_test;
-use js_parser_visit_expr::binary::BinaryExprVisitor;
+use js_parser_finish_fn::VisitFnOpts;
+use js_parser_finish_symbols::IdentifierOpts;
 #[cfg(test)]
-use seam::stmt_cares_about_scope;
-use seam::{stmts_care_about_scope, StrictModeFeature};
+use js_parser_helpers::stmt_cares_about_scope;
+use js_parser_helpers::{stmts_care_about_scope, StrictModeFeature};
+use js_parser_lower_rest::ObjRestMode;
+use js_parser_visit_expr::binary::BinaryExprVisitor;
 pub use ts_types_for_test::skip_ts_for_test;
 
 // This parser does two passes:
@@ -156,7 +153,6 @@ struct Parser<'a> {
     // will be set to the most recently visited node (as a way to mark that this
     // node has metadata) and "tsNamespaceMemberData" will be set to the metadata.
     ref_to_ts_namespace_member_data: HashMap<Ref, js_ast::TSNamespaceMemberData<'a>>,
-    ts_namespace_target: Option<E<'a>>,
     ts_namespace_member_data: Option<js_ast::TSNamespaceMemberData<'a>>,
     emitted_namespace_vars: HashMap<Ref, bool>,
     is_exported_inside_namespace: HashMap<Ref, Ref>,
@@ -165,7 +161,6 @@ struct Parser<'a> {
     ts_type_stack: Vec<ts_parser::TypeStep>,
     ts_enums: HashMap<Ref, HashMap<&'a [u8], js_ast::TSEnumValue<'a>>>,
     const_values: HashMap<Ref, js_ast::ConstValue<'a>>,
-    prop_derived_ctor_value: Option<E<'a>>,
     prop_method_decorator_scope: Option<ScopeId>,
 
     // This is the reference to the generated function argument for the namespace,
@@ -212,25 +207,6 @@ struct Parser<'a> {
     // binding a name to it in a parent or sibling scope.
     scopes_in_order: Vec<ScopeOrder>,
 
-    // These propagate the name from the parent context into an anonymous child
-    // expression. For example:
-    //
-    //   let foo = function() {}
-    //   assert.strictEqual(foo.name, 'foo')
-    //
-    name_to_keep: &'a str,
-    name_to_keep_is_for: Option<E<'a>>,
-
-    // These properties are for the visit pass, which runs after the parse pass.
-    // The visit pass binds identifiers to declared symbols, does constant
-    // folding, substitutes compile-time variable definitions, and lowers certain
-    // syntactic constructs as appropriate.
-    stmt_expr_value: Option<E<'a>>,
-    call_target: Option<E<'a>>,
-    dot_or_index_target: Option<E<'a>>,
-    template_tag: Option<E<'a>>,
-    delete_target: Option<E<'a>>,
-    loop_body: Option<js_ast::S<'a>>,
     // Note: Replaces Go's pointer identity check against the single return's EBinary.
     suspicious_logical_operator_inside_arrow: bool,
     module_scope: ScopeId,
@@ -239,13 +215,9 @@ struct Parser<'a> {
     manifest_for_yarn_pnp: Expr<'a>,
     string_locals_for_yarn_pnp: HashMap<Ref, StringLocalForYarnPnP<'a>>,
 
-    // This helps recognize the "await import()" pattern. When this is present,
-    // warnings about non-string import paths will be omitted inside try blocks.
-    await_target: Option<E<'a>>,
-
     // This helps recognize the "import().catch()" pattern. We also try to avoid
     // warning about this just like the "try { await import() }" pattern.
-    then_catch_chain: ThenCatchChain<'a>,
+    then_catch_chain: ThenCatchChain,
 
     // When bundling, hoisted top-level local variables declared with "var" in
     // nested scopes are moved up to be declared in the top-level scope instead.
@@ -476,7 +448,7 @@ struct GlobPatternImport<'a> {
 
 #[derive(Default)]
 struct NamespaceImportItems<'a> {
-    entries: HashMap<&'a str, ast::LocRef>,
+    entries: HashMap<&'a [u8], ast::LocRef>,
     import_record_index: u32,
 }
 
@@ -512,8 +484,7 @@ struct ImportNamespaceCall {
 }
 
 #[derive(Default)]
-struct ThenCatchChain<'a> {
-    next_target: Option<E<'a>>,
+struct ThenCatchChain {
     catch_loc: Loc,
     has_multiple_args: bool,
     has_catch: bool,
@@ -2148,7 +2119,11 @@ impl<'a> Parser<'a> {
             it
         };
         self.record_usage(it.r#ref);
-        self.handle_generated_jsx_import(loc, it.r#ref)
+        self.handle_identifier(
+            loc,
+            self.alloc.new_box(js_ast::EIdentifier { r#ref: it.r#ref, ..Default::default() }),
+            IdentifierOpts { was_originally_identifier: true, ..Default::default() },
+        )
     }
 
     fn value_to_substitute_for_require(&mut self, loc: Loc) -> Expr<'a> {
@@ -2438,7 +2413,7 @@ impl Parser<'_> {
         }
     }
 
-    fn notes_for_assert_type_json(&mut self, record: &ast::ImportRecord, alias: &str) -> Vec<logger::MsgData> {
+    fn notes_for_assert_type_json(&mut self, record: &ast::ImportRecord, alias: &[u8]) -> Vec<logger::MsgData> {
         let entries = &record.assert_or_with.as_ref().unwrap().entries;
         let entry = ast::find_assert_or_with_entry(entries, "type").unwrap();
         vec![
@@ -2450,7 +2425,7 @@ impl Parser<'_> {
                 text: format!(
                     "You can either keep the import assertion and only use the \"default\" import, \
                     or you can remove the import assertion and use the {} import.",
-                    go_std::strconv::quote(alias.as_bytes())
+                    go_std::strconv::quote(alias)
                 ),
                 ..Default::default()
             },
@@ -2671,7 +2646,6 @@ fn new_parser<'a>(
         private_getters: Default::default(),
         private_setters: Default::default(),
         ref_to_ts_namespace_member_data: Default::default(),
-        ts_namespace_target: Default::default(),
         ts_namespace_member_data: Default::default(),
         emitted_namespace_vars: Default::default(),
         is_exported_inside_namespace: Default::default(),
@@ -2679,7 +2653,6 @@ fn new_parser<'a>(
         ts_type_stack: Vec::new(),
         ts_enums: Default::default(),
         const_values: Default::default(),
-        prop_derived_ctor_value: Default::default(),
         prop_method_decorator_scope: Default::default(),
         enclosing_namespace_arg_ref: Default::default(),
         import_records: Default::default(),
@@ -2691,19 +2664,10 @@ fn new_parser<'a>(
         top_level_symbol_to_parts: Default::default(),
         import_namespace_cc_map: Default::default(),
         scopes_in_order: Default::default(),
-        name_to_keep: Default::default(),
-        name_to_keep_is_for: Default::default(),
-        stmt_expr_value: Default::default(),
-        call_target: Default::default(),
-        dot_or_index_target: Default::default(),
-        template_tag: Default::default(),
-        delete_target: Default::default(),
-        loop_body: Default::default(),
         suspicious_logical_operator_inside_arrow: Default::default(),
         module_scope: NO_SCOPE,
         manifest_for_yarn_pnp: Default::default(),
         string_locals_for_yarn_pnp: Default::default(),
-        await_target: Default::default(),
         then_catch_chain: Default::default(),
         relocated_top_level_vars: Default::default(),
         lower_all_of_these_private_names: Default::default(),

@@ -501,7 +501,7 @@ impl Dumper {
                 self.indent(2);
                 self.write_ref(r);
                 self.out.push_str(": alias=");
-                self.write_str(ni.alias);
+                self.write_bytes(ni.alias);
                 self.out.push_str(" namespace=");
                 self.write_ref(ni.namespace_ref);
                 let _ = write!(self.out, " import_record={}", ni.import_record_index);
@@ -573,7 +573,7 @@ impl Dumper {
                 self.out.push_str(" namespace_alias=");
                 self.write_ref(na.namespace_ref);
                 self.out.push(' ');
-                self.write_str(na.alias);
+                self.write_bytes(na.alias);
             }
             self.out.push('\n');
         }

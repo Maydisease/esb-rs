@@ -878,7 +878,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 			d.indent(2)
 			d.writeRef(r)
 			d.sb.WriteString(": alias=")
-			d.writeStr("NamedImport.Alias", ni.Alias)
+			d.writeBytes(ni.Alias)
 			d.sb.WriteString(" namespace=")
 			d.writeRef(ni.NamespaceRef)
 			fmt.Fprintf(&d.sb, " import_record=%d", ni.ImportRecordIndex)
@@ -954,7 +954,7 @@ func (d *dumper) writeAST(tree *js_ast.AST) {
 			d.sb.WriteString(" namespace_alias=")
 			d.writeRef(sym.NamespaceAlias.NamespaceRef)
 			d.sb.WriteByte(' ')
-			d.writeStr("NamespaceAlias.Alias", sym.NamespaceAlias.Alias)
+			d.writeBytes(sym.NamespaceAlias.Alias)
 		}
 		d.sb.WriteByte('\n')
 	}

@@ -426,8 +426,8 @@ impl<'s, 'a> Loader<'s, 'a> {
                             let w = s2.read_word_or_kv_key()?;
                             match w {
                                 "alias=" => {
-                                    let a = s2.read_quoted_str()?;
-                                    ni.alias = self.alloc_str(&a);
+                                    let a = s2.read_bytes_lit()?;
+                                    ni.alias = self.alloc_bytes(&a);
                                 }
                                 "namespace=" => ni.namespace_ref = s2.read_ref()?,
                                 "import_record=" => ni.import_record_index = s2.read_u32()?,
@@ -511,9 +511,11 @@ impl<'s, 'a> Loader<'s, 'a> {
                                 }
                                 "namespace_alias=" => {
                                     let namespace_ref = s2.read_ref()?;
-                                    let alias = s2.read_quoted_str()?;
-                                    sym.namespace_alias =
-                                        Some(Box::new(NamespaceAlias { alias: self.alloc_str(&alias), namespace_ref }));
+                                    let alias = s2.read_bytes_lit()?;
+                                    sym.namespace_alias = Some(Box::new(NamespaceAlias {
+                                        alias: self.alloc_bytes(&alias),
+                                        namespace_ref,
+                                    }));
                                 }
                                 _ => return Err(s2.err(format!("unexpected Symbol token: {w}"))),
                             }

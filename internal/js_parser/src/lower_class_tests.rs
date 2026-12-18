@@ -140,7 +140,7 @@ fn transcript(op: &str, flags: &str, features: u64, src: &[u8]) -> String {
         }
         let mut part = p.current_part.take().unwrap();
         part.stmts = stmts;
-        let ts_enums = p.take_ts_enums();
+        let ts_enums = std::mem::take(&mut p.ts_enums);
         let tree = AST {
             module_type_data: Default::default(),
             parts: vec![part],

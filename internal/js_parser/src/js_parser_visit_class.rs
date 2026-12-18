@@ -1,7 +1,7 @@
 //! Switch minification, expression helpers and class visiting (js_parser.go:11612–12548).
 use super::js_parser_stmts::GenerateTempRefArg::*;
+use super::js_parser_visit_expr::ExprIn;
 use super::js_parser_visit_stmts::*;
-use super::seam_visit_stmts::*;
 use super::*;
 use js_ast::*;
 
@@ -357,7 +357,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-// Note: markExprAsParenthesized is already ported in seam.rs.
+// Note: markExprAsParenthesized is already ported in js_parser_helpers.rs.
 impl<'a> Parser<'a> {
     pub(super) fn maybe_transpose_if_expr_chain(
         &mut self,

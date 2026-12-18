@@ -1,10 +1,14 @@
 //! Object rest patterns (js_parser_lower.go:1277–1764).
 use super::js_parser_stmts::GenerateTempRefArg::{self, *};
 use super::js_parser_visit_class::{CaptureValueMode, CapturedValue};
-use super::seam_visit_expr::ObjRestMode;
 use super::*;
 use js_ast::*;
 use std::mem::{replace, take};
+
+pub(super) enum ObjRestMode {
+    MustReturnInitExpr,
+    ReturnValueIsUnused,
+}
 
 pub(super) fn binding_has_object_rest(binding: &Binding<'_>) -> bool {
     scan_binding(binding, false)

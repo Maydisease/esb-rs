@@ -687,7 +687,9 @@ fn match_import_golden() {
                     write!(
                         out,
                         "={}.{}/{}",
-                        alias.namespace_ref.source_index, alias.namespace_ref.inner_index, alias.alias
+                        alias.namespace_ref.source_index,
+                        alias.namespace_ref.inner_index,
+                        String::from_utf8_lossy(alias.alias)
                     )
                     .unwrap();
                 }

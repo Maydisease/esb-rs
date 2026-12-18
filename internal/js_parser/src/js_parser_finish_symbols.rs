@@ -1,5 +1,14 @@
 //! Import patterns, symbol uses and identifier substitution, js_parser.go:16598–17198.
-use super::seam_visit_expr::IdentifierOpts;
+#[derive(Default, Clone, Copy)]
+pub(super) struct IdentifierOpts {
+    pub(super) assign_target: AssignTarget,
+    pub(super) is_call_target: bool,
+    pub(super) is_dot_or_index_target: bool,
+    pub(super) is_delete_target: bool,
+    pub(super) prefer_quoted_key: bool,
+    pub(super) was_originally_identifier: bool,
+    pub(super) match_against_defines: bool,
+}
 use super::*;
 use arena::CloneIn;
 use helpers::GlobWildcard::*;
@@ -401,20 +410,11 @@ impl<'a> Parser<'a> {
             let is_inside_unsupported_async_arrow = self.fn_only_data_visit.is_inside_async_arrow_fn
                 && self.options.unsupported_js_features.has(compat::ASYNC_AWAIT);
             if is_inside_unsupported_arrow || is_inside_unsupported_async_arrow {
-                // Note: Inline captureArguments (js_parser_lower.go:265) until the
-                // separate lowering pass is integrated.
-                let capture = match self.fn_only_data_visit.arguments_capture_ref {
-                    Some(r) => r,
-                    None => {
-                        let r = self.new_symbol(ast::SymbolHoisted, b"_arguments");
-                        self.fn_only_data_visit.arguments_capture_ref = Some(r);
-                        r
-                    }
-                };
-                self.record_usage(capture);
                 return Expr {
                     loc,
-                    data: E::EIdentifier(self.alloc.new_box(EIdentifier { r#ref: capture, ..Default::default() })),
+                    data: E::EIdentifier(
+                        self.alloc.new_box(EIdentifier { r#ref: self.capture_arguments(), ..Default::default() }),
+                    ),
                 };
             }
         }
@@ -482,12 +482,12 @@ impl<'a> Parser<'a> {
                 if let Some(TSNamespaceMemberData::TSNamespaceMemberNamespace(ns)) =
                     self.ref_to_ts_namespace_member_data.get(&ns_alias.namespace_ref)
                 {
-                    if let Some(member) = self.scopes[ns.exported_members].get(ns_alias.alias.as_bytes()) {
+                    if let Some(member) = self.scopes[ns.exported_members].get(ns_alias.alias) {
                         match member.data {
                             TSNamespaceMemberData::TSNamespaceMemberEnumNumber(m) => {
                                 return self.wrap_inlined_enum(
                                     Expr { loc, data: E::ENumber(ENumber { value: m.value }) },
-                                    ns_alias.alias.as_bytes(),
+                                    ns_alias.alias,
                                 )
                             }
                             TSNamespaceMemberData::TSNamespaceMemberEnumString(m) => {
@@ -498,7 +498,7 @@ impl<'a> Parser<'a> {
                                             self.alloc.new_box(EString { value: m.value, ..Default::default() }),
                                         ),
                                     },
-                                    ns_alias.alias.as_bytes(),
+                                    ns_alias.alias,
                                 )
                             }
                             TSNamespaceMemberData::TSNamespaceMemberNamespace(_) => {

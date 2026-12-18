@@ -125,5 +125,3 @@ impl SourceIndexCache {
         source_index
     }
 }
-
-// TODO: Wire JSCache::parse in cache_ast.rs once js_parser::parse (visit + lowering pass) is ported.

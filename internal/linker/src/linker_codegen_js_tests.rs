@@ -172,7 +172,7 @@ fn check_file(fields: &[&str]) {
             let target = if i == 0 && n % 3 == 0 {
                 let target = c.graph.generate_new_symbol(1, ast::SymbolOther, b"ns_value");
                 c.graph.symbols.get_mut(target).namespace_alias =
-                    Some(Box::new(ast::NamespaceAlias { alias: "prop", namespace_ref }));
+                    Some(Box::new(ast::NamespaceAlias { alias: b"prop", namespace_ref }));
                 Some(target)
             } else {
                 None

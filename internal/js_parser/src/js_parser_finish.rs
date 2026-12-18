@@ -754,7 +754,13 @@ impl<'a> Parser<'a> {
             self.is_import_item.insert(it.r#ref, true);
             self.named_imports.insert(
                 it.r#ref,
-                NamedImport { alias, alias_loc: it.loc, namespace_ref, import_record_index, ..Default::default() },
+                NamedImport {
+                    alias: alias.as_bytes(),
+                    alias_loc: it.loc,
+                    namespace_ref,
+                    import_record_index,
+                    ..Default::default()
+                },
             );
         }
         // Append a single import to the end of the file (ES6 imports are hoisted

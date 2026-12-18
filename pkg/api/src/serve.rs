@@ -10,7 +10,7 @@
 // HTTP requests for output files from the build with the latest in-memory
 // build results.
 
-#![allow(dead_code)] // TODO: Connect to internalContext when api_impl.go is ported.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use std::collections::HashMap;
 use std::sync::Arc;

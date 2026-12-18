@@ -103,8 +103,10 @@ fn js_file(id: u32, targets: &[u32]) -> InputFileRepr {
             vec![symbol(b"exports"), symbol(b"module"), ast::Symbol { use_count_estimate: id + 1, ..symbol(b"x\xff") }];
         tree.named_exports
             .insert("__helper", js_ast::NamedExport { r#ref: r, alias_loc: logger::Loc { start: id as i32 + 10 } });
-        tree.named_imports
-            .insert(r, js_ast::NamedImport { alias: "π", local_parts_with_uses: vec![2, 0], ..Default::default() });
+        tree.named_imports.insert(
+            r,
+            js_ast::NamedImport { alias: "π".as_bytes(), local_parts_with_uses: vec![2, 0], ..Default::default() },
+        );
         tree.top_level_symbol_to_parts_from_parser.insert(r, vec![2, 0]);
         tree.top_level_symbol_to_parts_from_parser.insert(tree.exports_ref, vec![0]);
         tree.parts = vec![

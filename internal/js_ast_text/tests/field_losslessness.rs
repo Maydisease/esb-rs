@@ -8187,7 +8187,7 @@ fn mutate_namedimport_alias() {
     assert_eq!(dump(&ast), base);
     {
         let target = ast.named_imports.get_mut(&Ref::default()).unwrap();
-        target.alias = alloc.str("mutated");
+        target.alias = alloc.slice(b"mutated");
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating NamedImport.alias did not change dump");
@@ -9298,7 +9298,7 @@ fn mutate_namespacealias_alias() {
     assert_eq!(dump(&ast), base);
     {
         let target = ast.symbols[0].namespace_alias.as_deref_mut().unwrap();
-        target.alias = alloc.str("mutated");
+        target.alias = alloc.slice(b"mutated");
     }
     let mutated = dump(&ast);
     assert_ne!(mutated, base, "mutating NamespaceAlias.alias did not change dump");

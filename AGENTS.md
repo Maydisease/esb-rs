@@ -133,11 +133,12 @@ The user asked for the work to be split between Codex agents (`gpt-6.3-astra`, r
 
 In this order (the first two are the decisions below, and come before code that depends on them):
 
-All 29 Go packages (`96,251 / 96,251` non-test Go lines, 100.0%) are ported, including the full
-upstream `js_parser`, `css_parser`, `css_printer`, `runtime`, `api`, `service`, and `bundler_tests`
-test suites. Remaining optional follow-ups (beyond 100% source parity): TLS support in `pkg/api`
-`serve` (`--keyfile`/`--certfile`) if a TLS crate is added, and end-to-end performance tuning of
-the release `esbuild` binary.
+All 29 Go packages (`96,251 / 96,251` non-test Go lines, 100.0%) are ported, including pure-Rust
+HTTPS TLS in `pkg/api` `serve` (`rustls` + `rustls-rustcrypto`), byte-safe namespace import aliases
+for lone surrogates, optional `mimalloc` allocator support in `cmd/esbuild`, and all upstream
+`js_parser`, `css_parser`, `css_printer`, `runtime`, `api`, `service`, and `bundler_tests` test
+suites (plus upstream black-box Node `decorator-tests`, `end-to-end-tests`, `plugin-tests`, and
+`js-api-tests` verification).
 
 ## Decisions that are implemented
 
@@ -161,8 +162,9 @@ lengths and sort order, which the minifier and the linker depend on.
    `css_printer::Options.local_names`, and the mangle cache (`api::MangleCache`,
    `config::MangleCache`: `HashMap<Vec<u8>, Option<Vec<u8>>>`). `js_ast_text` writes these fields as
    `b"..."`. Cases with lone surrogates are compared with Go for mangled properties (parser), enum
-   members (dump, printer) and the mangle cache (parse and print). `EDot.name`, `ClauseItem`,
-   `NamedImport.alias` and the keys of `named_exports` stay `&str`: Go only puts identifiers there,
+   members (dump, printer), namespace import aliases (`ast::NamespaceAlias.alias`,
+   `js_ast::NamedImport.alias`), and the mangle cache (parse and print). `EDot.name`, `ClauseItem`,
+   and the keys of `named_exports` stay `&str`: Go only puts identifiers there,
    or reports an error first. **The rule for new code: a name is bytes.** Pass an identifier with
    `.as_bytes()`, a literal as `b"name"`; only convert to text for a message
    (`go_std::strconv::quote` takes bytes) or to match a regular expression
@@ -228,8 +230,8 @@ doesn't count the Go tests and snapshots that still have to be ported.
 | `internal/linker` | Done (`linker.go`, `debug.go`, 0 `unsafe`, 6,286 Go oracle cases across graph + codegen passes, end-to-end `bundler::scan_bundle` + `linker::link_bundle` verified). |
 | `internal/bundler_tests` | Done (all 14 upstream test files ported via `tools/port_bundler_tests.py`: 1,072 upstream Go tests / 2,140 Unix+Windows MockFS subtests / 954 pinned Go snapshots / 1,904 byte-for-byte checks passing in both default and `bump-nodes` modes). |
 | `internal/api_helpers` | Done. |
-| `cmd/esbuild` | Done (`main.go`, `main_other.go`, `main_wasm.go`, `service.go`, `service_test.go`, `stdio_protocol.go`, `version.go`; `#![forbid(unsafe_code)]`; native `--trace`/`--heap`/`--cpuprofile` create files with exact Go error messages without Go runtime pprof/trace payloads; real Go 0.28.2 stdio service & CLI comparison tests passing). |
-| `pkg/api` | Done (`api.go`, `api_impl.go`, `api_js_table.go`, `favicon.go`, `serve_other.go`, `serve_wasm.go`, `watcher.go`, `#![forbid(unsafe_code)]`, pure `std::net` HTTP/1.1 + Range + CORS + SSE `/esbuild` + polling watcher, 3,325 Go API oracle cases + 1,620 HTTP comparison cases + `api_test.go`/`api_impl_test.go` ported; HTTPS TLS returns an explicit unsupported error since no TLS crate is in the workspace). |
+| `cmd/esbuild` | Done (`main.go`, `main_other.go`, `main_wasm.go`, `service.go`, `service_test.go`, `stdio_protocol.go`, `version.go`; `#![forbid(unsafe_code)]`; optional `mimalloc` feature for native release builds; native `--trace`/`--heap`/`--cpuprofile` create files with exact Go error messages without Go runtime pprof/trace payloads; real Go 0.28.2 stdio service & CLI comparison tests passing). |
+| `pkg/api` | Done (`api.go`, `api_impl.go`, `api_js_table.go`, `favicon.go`, `serve_other.go`, `serve_wasm.go`, `watcher.go`, `#![forbid(unsafe_code)]`, pure `std::net` HTTP/1.1 + pure-Rust HTTPS TLS via `rustls`/`rustls-rustcrypto` + Range + CORS + SSE `/esbuild` + polling watcher, 3,325 Go API oracle cases + 1,620 HTTP comparison cases + `api_test.go`/`api_impl_test.go` ported). |
 | `pkg/cli` | Done (`cli.go`, `cli_impl.go`, `cli_js_table.go`, `mangle_cache.go`; `seam.rs` deleted; `#![forbid(unsafe_code)]`; 5,125 Go oracle cases including real process execution, request logs, and watch rebuilds). |
 | `internal/xxhash` | Done. |
 | `internal/runtime` | Done (all 62 `runtime_test.go` feature configs verified against Go in `internal/js_parser/tests/upstream/runtime.rs`). |

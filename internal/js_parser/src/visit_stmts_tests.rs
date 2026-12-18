@@ -246,7 +246,7 @@ fn transcript(op: &str, flags: &str, src: &[u8]) -> String {
         writeln!(b, "reloc {}@{}", v.r#ref.inner_index, v.loc.start).unwrap();
     }
     part.stmts = stmts;
-    let ts_enums = p.take_ts_enums();
+    let ts_enums = std::mem::take(&mut p.ts_enums);
     let tree = AST {
         module_type_data: Default::default(),
         parts: vec![part],

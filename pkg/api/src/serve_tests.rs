@@ -369,7 +369,7 @@ fn validation_and_tls_files() {
     assert_eq!(request(&h, "GET", "/keys/", "").1, respond_with_dir_list(b"keys", &Entries::new(), &Entries::new()));
     assert_eq!(
         serve_impl(ctx, op.clone()).unwrap_err().to_string(),
-        "HTTPS is not supported in this build (TLS is unavailable)"
+        "tls: failed to find any PEM data in certificate input"
     );
     op.keyfile.push('x');
     assert!(serve_impl(context(&mut None), op).unwrap_err().to_string().contains("no such file"));
@@ -576,6 +576,135 @@ fn live_http_and_sse_shutdown() {
     if let Some(port) = live.port {
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
     }
+}
+
+#[test]
+fn live_https_and_tls_errors() {
+    use rustls_pki_types::pem::PemObject;
+    use rustls_pki_types::{CertificateDer, ServerName};
+
+    const CERT_PEM: &[u8] = b"\
+-----BEGIN CERTIFICATE-----\n\
+MIIBkDCCATagAwIBAgIUFY1qMV138gKkZgjSvaGSzgRkn3MwCgYIKoZIzj0EAwIw\n\
+FDESMBAGA1UEAwwJMTI3LjAuMC4xMCAXDTI2MTIxODAxNTM1OFoYDzIxMjYxMTI0\n\
+MDE1MzU4WjAUMRIwEAYDVQQDDAkxMjcuMC4wLjEwWTATBgcqhkjOPQIBBggqhkjO\n\
+PQMBBwNCAASoz3oMK7+PbWjW1xpUlKgDY5tNjisR+AIFrKTg4U2SXOWtGlj7ImTD\n\
+83uFGXm0RHladUXICcXJ5yIIPlhv/wN3o2QwYjAdBgNVHQ4EFgQUlMy5dXUJIKBo\n\
+KuLA0mAAVRU6WWswHwYDVR0jBBgwFoAUlMy5dXUJIKBoKuLA0mAAVRU6WWswDwYD\n\
+VR0TAQH/BAUwAwEB/zAPBgNVHREECDAGhwR/AAABMAoGCCqGSM49BAMCA0gAMEUC\n\
+ICje1Hz/9YKi1OM3sQWyppUjgux/NNT5PL4weD427/asAiEAz9DXBq7jQvkgg802\n\
+yz+4rCUvBbkLPEv+f686ITfSIdg=\n\
+-----END CERTIFICATE-----\n";
+    const KEY_PEM: &[u8] = b"\
+-----BEGIN PRIVATE KEY-----\n\
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgEQ1Y1kKN3EKxbc+Z\n\
+E7qQcvsMjPOCJEHbn9vakBZObg+hRANCAASoz3oMK7+PbWjW1xpUlKgDY5tNjisR\n\
++AIFrKTg4U2SXOWtGlj7ImTD83uFGXm0RHladUXICcXJ5yIIPlhv/wN3\n\
+-----END PRIVATE KEY-----\n";
+    const OTHER_KEY_PEM: &[u8] = b"\
+-----BEGIN EC PRIVATE KEY-----\n\
+MHcCAQEEIGUxw0n6SjySa89UPK/RyY/gkvcJIBy4NlNuyuATsAuqoAoGCCqGSM49\n\
+AwEHoUQDQgAEnV7PeNyl/sRYrqwWUYqUuNlUI/2Of3EIb3nSS/OYAw77eNIpGsdH\n\
+Md3h+rK4RzDDOkWU5nn4Rqc8LeAfV7ptzQ==\n\
+-----END EC PRIVATE KEY-----\n";
+
+    // PEM & key/cert mismatch validation
+    assert!(build_tls_config(b"not pem", KEY_PEM).unwrap_err().to_string().contains("certificate"));
+    assert!(build_tls_config(CERT_PEM, b"not pem").unwrap_err().to_string().contains("key"));
+    assert!(build_tls_config(CERT_PEM, OTHER_KEY_PEM).is_err());
+
+    // Live HTTPS server test
+    let files: HashMap<Vec<u8>, Vec<u8>> = [
+        (b"/root/keys/cert.pem".to_vec(), CERT_PEM.to_vec()),
+        (b"/root/keys/key.pem".to_vec(), KEY_PEM.to_vec()),
+        (b"/root/index.html".to_vec(), b"hello https".to_vec()),
+    ]
+    .into_iter()
+    .collect();
+    let mut slot = None;
+    let mut ctx = context(&mut slot);
+    ctx.real_fs = fs::mock_fs(files, fs::MockUnix, b"/root");
+    let op = ServeOptions {
+        host: "127.0.0.1".into(),
+        port: -1,
+        servedir: "/root".into(),
+        certfile: "/root/keys/cert.pem".into(),
+        keyfile: "/root/keys/key.pem".into(),
+        ..Default::default()
+    };
+
+    if let Err(err) = TcpListener::bind(("127.0.0.1", 0)) {
+        if err.kind() == std::io::ErrorKind::PermissionDenied {
+            // Still verify config builds cleanly when sandbox forbids loopback bind.
+            assert!(build_tls_config(CERT_PEM, KEY_PEM).is_ok());
+            return;
+        }
+    }
+
+    #[derive(Debug)]
+    struct TestCertVerifier {
+        expected: CertificateDer<'static>,
+        provider: Arc<rustls::crypto::CryptoProvider>,
+    }
+    impl rustls::client::danger::ServerCertVerifier for TestCertVerifier {
+        fn verify_server_cert(
+            &self,
+            end_entity: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: &ServerName<'_>,
+            _: &[u8],
+            _: rustls_pki_types::UnixTime,
+        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+            assert_eq!(end_entity.as_ref(), self.expected.as_ref());
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            rustls::crypto::verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        }
+        fn verify_tls13_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            rustls::crypto::verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        }
+        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+            self.provider.signature_verification_algorithms.supported_schemes()
+        }
+    }
+
+    let served = serve_impl(ctx, op).unwrap();
+    let handler = slot.unwrap();
+    let provider = Arc::new(rustls_rustcrypto::provider());
+    let expected = CertificateDer::from_pem_slice(CERT_PEM).unwrap();
+    let client_cfg = Arc::new(
+        rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(TestCertVerifier { expected, provider }))
+            .with_no_client_auth(),
+    );
+    let server_name = ServerName::try_from("127.0.0.1").unwrap();
+    let conn = rustls::ClientConnection::new(client_cfg, server_name).unwrap();
+    let tcp = TcpStream::connect(("127.0.0.1", served.port)).unwrap();
+    tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut tls = rustls::StreamOwned::new(conn, tcp);
+    tls.write_all(b"GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+    tls.flush().unwrap();
+    let mut response = String::new();
+    let _ = tls.read_to_string(&mut response);
+    assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+    assert!(response.ends_with("\r\n\r\nhello https"), "{response}");
+
+    handler.stop();
+    assert!(TcpStream::connect(("127.0.0.1", served.port)).is_err());
 }
 
 #[test]

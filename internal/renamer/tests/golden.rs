@@ -76,7 +76,7 @@ fn parse(input: &str) -> Forest<'_> {
                 if link.starts_with('=') {
                     s.set_link(target);
                 } else {
-                    s.namespace_alias = Some(Box::new(ast::NamespaceAlias { namespace_ref: target, alias: "" }));
+                    s.namespace_alias = Some(Box::new(ast::NamespaceAlias { namespace_ref: target, alias: b"" }));
                 }
             }
             if parts[2] != "-" {

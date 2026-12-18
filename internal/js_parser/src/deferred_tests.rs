@@ -149,7 +149,7 @@ fn deferred_golden() {
                     })),
                     ..Default::default()
                 };
-                let notes = p.notes_for_assert_type_json(&record, args);
+                let notes = p.notes_for_assert_type_json(&record, args.as_bytes());
                 p.log.add_error_with_notes(Some(&mut p.tracker), r(0, 1), "bad import", notes);
             }
             _ => panic!("unknown scenario {options}"),

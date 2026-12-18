@@ -30,6 +30,12 @@ resolver.workspace = true
 sourcemap.workspace = true
 xxhash.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-pki-types = "1"
+rustls-rustcrypto = "0.0.2-alpha"
+rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
+
 [dev-dependencies]
 cli_helpers.workspace = true
 test_util.workspace = true

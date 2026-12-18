@@ -360,9 +360,6 @@ impl<'a> Parser<'a> {
                 E::ECall(mut e) => {
                     // Track ".then().catch()" chains
                     self.then_catch_chain = ThenCatchChain {
-                        // Note: The target is passed directly via ExprIn instead of
-                        // saving a second copy of its node for pointer comparisons.
-                        next_target: None,
                         has_multiple_args: e.args.len() >= 2,
                         has_catch: input.is_then_catch_target && self.then_catch_chain.has_catch,
                         catch_loc: self.then_catch_chain.catch_loc,

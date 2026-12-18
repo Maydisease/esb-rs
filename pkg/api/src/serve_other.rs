@@ -826,7 +826,12 @@ fn interface_hosts(bound: IpAddr) -> Vec<String> {
 
 // Note: Keep the validation and handler construction separate from binding
 // the socket. Tests can exercise the same handler without a network sandbox.
-fn prepare(ctx: &ServeContext<'_>, serve_options: ServeOptions) -> Result<ApiHandler, Error> {
+type TlsPemPair = (go_std::SharedBytes, go_std::SharedBytes);
+
+fn prepare_with_tls(
+    ctx: &ServeContext<'_>,
+    serve_options: ServeOptions,
+) -> Result<(ApiHandler, Option<TlsPemPair>), Error> {
     // Ignore disposed contexts
     if ctx.did_dispose {
         return Err(error("Cannot serve a disposed context"));
@@ -893,51 +898,116 @@ fn prepare(ctx: &ServeContext<'_>, serve_options: ServeOptions) -> Result<ApiHan
 
     // HTTPS-related files should be absolute paths
     let is_https = !serve_options.keyfile.is_empty();
-    let tls_path = |path: &str| -> Result<String, Error> {
+    let tls_file = |path: &str| -> Result<(String, go_std::SharedBytes), Error> {
         let abs_path = abs(path, "HTTPS")?;
         let path = ctx.real_fs.eval_symlinks(&abs_path).unwrap_or(abs_path);
-        ctx.real_fs.read_file(&path).map_err(|err| Arc::new(err.original_error) as Error)?;
-        Ok(strings::to_lower(&utf8::to_string_like_go(&path)))
+        let bytes = ctx.real_fs.read_file(&path).map_err(|err| Arc::new(err.original_error) as Error)?;
+        Ok((strings::to_lower(&utf8::to_string_like_go(&path)), bytes))
     };
-    let (certfile_to_lower, keyfile_to_lower) = if is_https {
+    let (certfile_to_lower, keyfile_to_lower, tls_pem) = if is_https {
         // Note: Validate both paths even when opening a listener isn't possible.
-        (tls_path(&serve_options.certfile)?, tls_path(&serve_options.keyfile)?)
+        let (cert_lower, cert_bytes) = tls_file(&serve_options.certfile)?;
+        let (key_lower, key_bytes) = tls_file(&serve_options.keyfile)?;
+        (cert_lower, key_lower, Some((cert_bytes, key_bytes)))
     } else {
-        (String::new(), String::new())
+        (String::new(), String::new(), None)
     };
     // The first build will just build normally
-    Ok(ApiHandler {
-        on_request: serve_options.on_request,
-        outdir_path_prefix,
-        abs_output_dir: ctx.abs_output_dir.clone(),
-        public_path: ctx.public_path.clone(),
-        servedir,
-        keyfile_to_lower,
-        certfile_to_lower,
-        fallback,
-        hosts: Vec::new(),
-        cors_origin: serve_options.cors.origin,
-        rebuild: ctx.rebuild.clone(),
-        fs: ctx.real_fs.clone(),
-        events: Mutex::default(),
-        should_stop: AtomicBool::new(false),
-        server: std::sync::OnceLock::new(),
-    })
+    Ok((
+        ApiHandler {
+            on_request: serve_options.on_request,
+            outdir_path_prefix,
+            abs_output_dir: ctx.abs_output_dir.clone(),
+            public_path: ctx.public_path.clone(),
+            servedir,
+            keyfile_to_lower,
+            certfile_to_lower,
+            fallback,
+            hosts: Vec::new(),
+            cors_origin: serve_options.cors.origin,
+            rebuild: ctx.rebuild.clone(),
+            fs: ctx.real_fs.clone(),
+            events: Mutex::default(),
+            should_stop: AtomicBool::new(false),
+            server: std::sync::OnceLock::new(),
+        },
+        tls_pem,
+    ))
+}
+
+fn build_tls_config(cert_pem: &[u8], key_pem: &[u8]) -> Result<Arc<rustls::ServerConfig>, Error> {
+    use rustls_pki_types::pem::PemObject;
+    use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+
+    let mut certs = Vec::new();
+    for item in CertificateDer::pem_slice_iter(cert_pem) {
+        let cert = item.map_err(|err| error(format!("tls: failed to parse certificate: {err}")))?;
+        certs.push(cert);
+    }
+    if certs.is_empty() {
+        return Err(error("tls: failed to find any PEM data in certificate input"));
+    }
+
+    let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|err| match err {
+        rustls_pki_types::pem::Error::NoItemsFound => error("tls: failed to find any PEM data in key input"),
+        other => error(format!("tls: failed to parse private key: {other}")),
+    })?;
+
+    #[derive(Debug)]
+    struct SingleCert(Arc<rustls::sign::CertifiedKey>);
+    impl rustls::server::ResolvesServerCert for SingleCert {
+        fn resolve(&self, _: rustls::server::ClientHello<'_>) -> Option<Arc<rustls::sign::CertifiedKey>> {
+            Some(Arc::clone(&self.0))
+        }
+    }
+
+    let provider = Arc::new(rustls_rustcrypto::provider());
+    let certified_key = rustls::sign::CertifiedKey::from_der(certs, key, provider.as_ref())
+        .map_err(|err| error(format!("tls: {err}")))?;
+    let leaf = certified_key.end_entity_cert().map_err(|err| error(format!("tls: {err}")))?;
+    let end_entity = webpki::EndEntityCert::try_from(leaf)
+        .map_err(|err| error(format!("tls: failed to parse certificate: {err}")))?;
+    let schemes = provider.signature_verification_algorithms.supported_schemes();
+    let signer =
+        certified_key.key.choose_scheme(&schemes).ok_or_else(|| error("tls: private key type is not supported"))?;
+    let probe = b"esbuild-tls-key-check";
+    let sig = signer.sign(probe).map_err(|err| error(format!("tls: {err}")))?;
+    let algs = provider
+        .signature_verification_algorithms
+        .mapping
+        .iter()
+        .find_map(|(scheme, algs)| (*scheme == signer.scheme()).then_some(*algs))
+        .unwrap_or(&[]);
+    if !algs.iter().any(|alg| end_entity.verify_signature(*alg, probe, &sig).is_ok()) {
+        return Err(error("tls: private key does not match public key"));
+    }
+
+    let mut config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|err| error(format!("tls: {err}")))?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(SingleCert(Arc::new(certified_key))));
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(Arc::new(config))
+}
+
+#[cfg(test)]
+fn prepare(ctx: &ServeContext<'_>, serve_options: ServeOptions) -> Result<ApiHandler, Error> {
+    prepare_with_tls(ctx, serve_options).map(|(handler, _)| handler)
 }
 
 pub(crate) fn serve_impl(ctx: ServeContext<'_>, mut serve_options: ServeOptions) -> Result<ServeResult, Error> {
     let requested_host = std::mem::take(&mut serve_options.host);
     let port = serve_options.port;
-    let mut handler = prepare(&ctx, serve_options)?;
+    let (mut handler, tls_pem) = prepare_with_tls(&ctx, serve_options)?;
     let is_https = handler.has_secrets();
+    let tls_config = match tls_pem {
+        Some((cert_pem, key_pem)) => Some(build_tls_config(&cert_pem, &key_pem)?),
+        None => None,
+    };
     // Determine the host
     let host = if requested_host.is_empty() { "0.0.0.0" } else { &requested_host };
     let host_is_ip = host.parse::<IpAddr>().is_ok();
-
-    if is_https {
-        // TODO: ServeTLS in serve_other.go needs a TLS implementation.
-        return Err(error("HTTPS is not supported in this build (TLS is unavailable)"));
-    }
 
     let listener = bind_listener(host, port)?;
     // Extract the real port in case we passed a port of "0"
@@ -965,7 +1035,7 @@ pub(crate) fn serve_impl(ctx: ServeContext<'_>, mut serve_options: ServeOptions)
     // Create the server. Note: TcpListener::bind and Server::start report
     // startup failures synchronously so Go's hackListener isn't needed.
     let weak = Arc::downgrade(&handler);
-    let server = http::Server::start(listener, move |req| match weak.upgrade() {
+    let server = http::Server::start(listener, tls_config, move |req| match weak.upgrade() {
         Some(handler) => handler.serve_http(req),
         None => Response::new(503, []),
     })

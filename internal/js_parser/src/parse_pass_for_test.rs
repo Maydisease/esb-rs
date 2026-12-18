@@ -153,7 +153,7 @@ fn pass_state(p: &Parser<'_>, b: &mut String) {
         for (alias, v) in &items.entries {
             entries.push(format!(
                 "{key} {} {}.{}@{}",
-                hex(alias.as_bytes()),
+                hex(alias),
                 v.r#ref.source_index,
                 v.r#ref.inner_index,
                 v.loc.start

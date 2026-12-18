@@ -738,7 +738,7 @@ impl SlotCounts {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub struct NamespaceAlias<'a> {
-    pub alias: &'a str,
+    pub alias: &'a [u8],
     pub namespace_ref: Ref,
 }
 

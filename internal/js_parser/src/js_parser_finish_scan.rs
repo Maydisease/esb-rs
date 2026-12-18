@@ -159,8 +159,10 @@ impl<'a> Parser<'a> {
                                     continue;
                                 }
                                 if item.alias != "default" {
-                                    let notes = self
-                                        .notes_for_assert_type_json(&self.import_records[index].clone(), item.alias);
+                                    let notes = self.notes_for_assert_type_json(
+                                        &self.import_records[index].clone(),
+                                        item.alias.as_bytes(),
+                                    );
                                     self.log.add_error_with_notes(
                                         Some(&mut self.tracker),
                                         js_lexer::range_of_identifier(self.source, item.alias_loc),
@@ -339,7 +341,7 @@ impl<'a> Parser<'a> {
                             self.named_imports.insert(
                                 default_name.r#ref,
                                 NamedImport {
-                                    alias: "default",
+                                    alias: b"default",
                                     alias_loc: default_name.loc,
                                     namespace_ref: s.namespace_ref,
                                     import_record_index: s.import_record_index,
@@ -366,7 +368,7 @@ impl<'a> Parser<'a> {
                                 self.named_imports.insert(
                                     item.name.r#ref,
                                     NamedImport {
-                                        alias: item.alias,
+                                        alias: item.alias.as_bytes(),
                                         alias_loc: item.alias_loc,
                                         namespace_ref: s.namespace_ref,
                                         import_record_index: s.import_record_index,
@@ -464,7 +466,7 @@ impl<'a> Parser<'a> {
                         self.named_imports.insert(
                             item.name.r#ref,
                             NamedImport {
-                                alias: item.original_name,
+                                alias: item.original_name.as_bytes(),
                                 alias_loc: item.name.loc,
                                 namespace_ref: s.namespace_ref,
                                 import_record_index: s.import_record_index,
@@ -489,7 +491,7 @@ impl<'a> Parser<'a> {
                             if item.original_name != "default" {
                                 let notes = self.notes_for_assert_type_json(
                                     &self.import_records[index].clone(),
-                                    item.original_name,
+                                    item.original_name.as_bytes(),
                                 );
                                 self.log.add_error_with_notes(
                                     Some(&mut self.tracker),

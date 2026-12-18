@@ -73,12 +73,8 @@ impl<'a> Parser<'a> {
                     } else {
                         let namespace_ref = ns.arg_ref;
                         let r = self.new_symbol(ast::SymbolOther, name);
-                        // Note: NamespaceAlias contains an identifier, so it is valid UTF-8.
                         self.symbols[r.inner_index as usize].namespace_alias =
-                            Some(std::boxed::Box::new(ast::NamespaceAlias {
-                                namespace_ref,
-                                alias: std::str::from_utf8(name).expect("namespace identifier"),
-                            }));
+                            Some(std::boxed::Box::new(ast::NamespaceAlias { namespace_ref, alias: name }));
                         self.scopes[s].ts_namespace.as_mut().unwrap().lazily_generated_propery_accesses.insert(name, r);
                         r
                     };
@@ -151,10 +147,6 @@ fn find_identifiers<'a>(alloc: Alloc<'a>, binding: &Binding<'a>, identifiers: &m
             B::BMissing(_) => {}
         }
     }
-}
-
-pub(super) fn should_keep_stmts_in_dead_control_flow<'a>(alloc: Alloc<'a>, stmts: &mut [Stmt<'a>]) -> bool {
-    stmts.iter_mut().any(|stmt| should_keep_stmt_in_dead_control_flow(alloc, stmt))
 }
 
 // If this is in a dead branch, then we want to trim as much dead code as we
@@ -268,14 +260,14 @@ pub(super) fn stmts_to_single_stmt<'a>(
     if stmts.is_empty() {
         return Stmt { loc, data: S::SEmpty(SEmpty) };
     }
-    if stmts.len() == 1 && !seam::stmt_cares_about_scope(&stmts[0]) {
+    if stmts.len() == 1 && !js_parser_helpers::stmt_cares_about_scope(&stmts[0]) {
         return stmts.pop().unwrap();
     }
     Stmt { loc, data: S::SBlock(alloc.new_box(SBlock { stmts, close_brace_loc })) }
 }
 
 use super::js_parser_visit_class::RelocateVarsMode;
-use super::seam_visit_stmts::ExprIn;
+use super::js_parser_visit_expr::ExprIn;
 use std::mem::take;
 type Stmts<'a> = arena::Vec<'a, Stmt<'a>>;
 

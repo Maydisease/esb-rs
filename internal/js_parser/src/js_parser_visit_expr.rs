@@ -1,5 +1,6 @@
 //! Expression visiting, js_parser.go:12549–16597.
-use super::seam_visit_expr::*;
+use super::js_parser_visit_class::{is_unsightly_primitive, CaptureValueMode};
+use super::js_parser_visit_stmts::{BindingOpts, PrependTempRefsOpts, StmtsKind};
 use super::*;
 use arena::CloneIn;
 use js_ast::*;

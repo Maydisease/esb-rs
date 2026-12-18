@@ -1,7 +1,7 @@
 //! Statement mangling and single-use variable substitution in js_parser.go.
 
+use super::js_parser_helpers::stmt_cares_about_scope;
 use super::js_parser_visit_stmts::*;
-use super::seam::stmt_cares_about_scope;
 use super::*;
 use js_ast::*;
 use std::vec::Vec as StdVec;

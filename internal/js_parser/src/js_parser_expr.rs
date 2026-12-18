@@ -633,6 +633,7 @@ impl<'a> Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+    #[cfg(test)]
     pub(super) fn parse_property_binding(&mut self) -> LexResult<PropertyBinding<'a>> {
         let (mut property, needs_value) = self.parse_property_binding_head()?;
         if needs_value {

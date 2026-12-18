@@ -2022,7 +2022,7 @@ pub fn const_value_to_expr<'a>(alloc: Alloc<'a>, loc: Loc, value: ConstValue<'a>
 
 #[derive(Clone, Default, Debug)]
 pub struct NamedImport<'a> {
-    pub alias: &'a str,
+    pub alias: &'a [u8],
 
     // Parts within this file that use this import
     pub local_parts_with_uses: StdVec<u32>,

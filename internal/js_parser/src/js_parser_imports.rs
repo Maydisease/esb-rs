@@ -288,7 +288,7 @@ impl<'a> Parser<'a> {
                 self.check_for_unrepresentable_identifier(item.alias_loc, item.alias.as_bytes());
                 self.is_import_item.insert(r, true);
                 item.name.r#ref = r;
-                item_refs.insert(item.alias, ast::LocRef { loc: item.name.loc, r#ref: r });
+                item_refs.insert(item.alias.as_bytes(), ast::LocRef { loc: item.name.loc, r#ref: r });
             }
         }
 

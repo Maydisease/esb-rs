@@ -29,8 +29,7 @@ impl<'a> Parser<'a> {
             if self.options.mode == config::ModeBundle {
                 if let Some(import_items) = self.import_items_for_namespace.get(&id.r#ref) {
                     // Cache translation so each property access resolves to the same import
-                    let text = std::str::from_utf8(name).ok();
-                    let item = if let Some(&item) = text.and_then(|key| import_items.entries.get(key)) {
+                    let item = if let Some(&item) = import_items.entries.get(name) {
                         item
                     } else {
                         // Replace non-default imports with "undefined" for JSON import assertions
@@ -38,16 +37,7 @@ impl<'a> Parser<'a> {
                         if record.flags.has(ast::ASSERT_TYPE_JSON) && name != b"default" {
                             let kind =
                                 if self.suppress_warnings_about_weird_code { logger::Debug } else { logger::Warning };
-                            // Note: The diagnostic helper takes a UTF-8 identifier. Quote
-                            // the original bytes in the note for a lone surrogate too.
-                            let mut notes = self.notes_for_assert_type_json(&record.clone(), text.unwrap_or(""));
-                            if text.is_none() {
-                                notes[1].text = format!(
-                                    "You can either keep the import assertion and only use the \"default\" import, \
-                                     or you can remove the import assertion and use the {} import.",
-                                    quote(name),
-                                );
-                            }
+                            let notes = self.notes_for_assert_type_json(&record.clone(), name);
                             self.log.add_id_with_notes(
                                 logger::MSG_ID_JS_ASSERT_TYPE_JSON,
                                 kind,
@@ -60,30 +50,26 @@ impl<'a> Parser<'a> {
                             return Some(Expr { loc, data: E::EUndefined(EUndefined) });
                         }
 
-                        if let Some(text) = text {
-                            // Generate a new import item symbol in the module scope
-                            let item = ast::LocRef { loc: name_loc, r#ref: self.new_symbol(ast::SymbolImport, name) };
-                            self.scopes[self.module_scope].generated.push(item.r#ref);
+                        // Generate a new import item symbol in the module scope
+                        let item = ast::LocRef { loc: name_loc, r#ref: self.new_symbol(ast::SymbolImport, name) };
+                        self.scopes[self.module_scope].generated.push(item.r#ref);
 
-                            // Link the namespace import and the import item together
-                            self.import_items_for_namespace.get_mut(&id.r#ref).unwrap().entries.insert(text, item);
-                            self.is_import_item.insert(item.r#ref, true);
+                        // Link the namespace import and the import item together
+                        self.import_items_for_namespace.get_mut(&id.r#ref).unwrap().entries.insert(name, item);
+                        self.is_import_item.insert(item.r#ref, true);
 
-                            let symbol = &mut self.symbols[item.r#ref.inner_index as usize];
-                            if self.options.mode == config::ModePassThrough {
-                                // Make sure the printer prints this as a property access
-                                symbol.namespace_alias =
-                                    Some(Box::new(ast::NamespaceAlias { namespace_ref: id.r#ref, alias: text }));
-                            } else {
-                                // Mark this as generated in case it's missing. We don't want to
-                                // generate errors for missing import items that are automatically
-                                // generated.
-                                symbol.import_item_status = ast::ImportItemGenerated;
-                            }
-                            item
+                        let symbol = &mut self.symbols[item.r#ref.inner_index as usize];
+                        if self.options.mode == config::ModePassThrough {
+                            // Make sure the printer prints this as a property access
+                            symbol.namespace_alias =
+                                Some(Box::new(ast::NamespaceAlias { namespace_ref: id.r#ref, alias: name }));
                         } else {
-                            self.non_utf8_namespace_import(name_loc, id.r#ref, name)
+                            // Mark this as generated in case it's missing. We don't want to
+                            // generate errors for missing import items that are automatically
+                            // generated.
+                            symbol.import_item_status = ast::ImportItemGenerated;
                         }
+                        item
                     };
 
                     // Undo the usage count for the namespace itself. This is used later

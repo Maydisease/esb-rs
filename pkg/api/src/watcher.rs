@@ -20,7 +20,7 @@
 // checked on every scan, so further changes to recently changed files should
 // be noticed almost instantly.
 
-#![allow(dead_code)] // TODO: Wire this into internalContext.Watch in api_impl.go.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, Ordering};

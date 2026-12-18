@@ -1507,10 +1507,10 @@ pub(crate) fn analyze_metafile_impl(metafile: impl Into<SharedBytes>, opts: Anal
     String::new()
 }
 
-#[allow(dead_code)] // TODO: Used by serve_other.go when api_serve_watch merges.
+#[cfg(test)]
 #[path = "strip_dir_prefix.rs"]
 mod strip;
-#[allow(unused_imports)] // TODO: Used by serve_other.go when api_serve_watch merges.
+#[cfg(test)]
 pub(crate) use strip::strip_dir_prefix;
 
 #[cfg(test)]

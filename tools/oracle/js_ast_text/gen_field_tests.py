@@ -401,10 +401,12 @@ def mutation_expr(struct_name: str, fname: str, ftype: str) -> str:
         return f"target.{fname}.push('x');"
     if t == "SharedBytes":
         return f"target.{fname} = SharedBytes::from(b\"mutated\".to_vec());"
+    if t == "Vec<u8>":
+        return f"target.{fname}.push(b'x');"
     if t == "Vec<u16>":
         return f"target.{fname}.push(0x61);"
     if t == "Path" or t == "logger::Path":
-        return f"target.{fname}.text.push('x');"
+        return f"target.{fname}.text.push(b'x');"
     if t == "PrettyPaths":
         return f"target.{fname}.abs.push('x');"
     if t == "ImportAttributes":

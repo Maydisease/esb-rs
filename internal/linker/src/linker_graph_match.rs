@@ -67,7 +67,7 @@ impl<'g> LinkerContext<'g, '_> {
                     let file = &mut self.graph.files[i];
                     let named_import = &file.js().named_imports[&import_ref];
                     let r = js_lexer::range_of_identifier(&file.input_file.source, named_import.alias_loc);
-                    let msg = format!("Detected cycle while resolving import {}", quote(named_import.alias.as_bytes()));
+                    let msg = format!("Detected cycle while resolving import {}", quote(named_import.alias));
                     self.log.add_error(Some(file.line_column_tracker()), r, msg);
                 }
                 MatchImportProbablyTypeScriptType => {
@@ -77,7 +77,7 @@ impl<'g> LinkerContext<'g, '_> {
                     let file = &self.graph.files[i];
                     let named_import = &file.js().named_imports[&import_ref];
                     let r = js_lexer::range_of_identifier(&file.input_file.source, named_import.alias_loc);
-                    let alias = quote(named_import.alias.as_bytes());
+                    let alias = quote(named_import.alias);
                     let mut notes = Vec::new();
 
                     // Provide the locations of both ambiguous exports if possible
@@ -151,7 +151,7 @@ use MatchImportKind::*;
 
 #[derive(Default, PartialEq, Eq)]
 struct MatchImportResult<'g> {
-    alias: &'g str,
+    alias: &'g [u8],
     kind: MatchImportKind,
     namespace_ref: ast::Ref,
     source_index: u32,
@@ -230,7 +230,7 @@ impl<'g> LinkerContext<'g, '_> {
                         let r = js_lexer::range_of_identifier(&tracker_file.input_file.source, named_import.alias_loc);
                         let msg = format!(
                             "Import {} will always be undefined because the file {} has no exports",
-                            quote(named_import.alias.as_bytes()),
+                            quote(named_import.alias),
                             quote(
                                 self.graph.files[next]
                                     .input_file
@@ -311,7 +311,7 @@ impl<'g> LinkerContext<'g, '_> {
                                     r,
                                     format!(
                                         "Import {} will always be undefined because there is no matching export in {}",
-                                        quote(alias.as_bytes()),
+                                        quote(alias),
                                         quote(
                                             next_file
                                                 .source
@@ -338,7 +338,7 @@ impl<'g> LinkerContext<'g, '_> {
                                 format!(
                                     "No matching export in {} for import {}",
                                     quote(next_file.source.pretty_paths.select(self.options.log_path_style).as_bytes()),
-                                    quote(alias.as_bytes())
+                                    quote(alias)
                                 ),
                             ),
                             ..Default::default()
@@ -473,7 +473,7 @@ impl LinkerContext<'_, '_> {
     }
 
     // Attempt to correct an import name with a typo
-    fn maybe_correct_obvious_typo(&mut self, source_index: usize, name: &str, msg: &mut logger::Msg) {
+    fn maybe_correct_obvious_typo(&mut self, source_index: usize, name: &[u8], msg: &mut logger::Msg) {
         let meta = &mut self.graph.files[source_index].js_mut().meta;
         if meta.resolved_export_typos.is_none() {
             let mut valid: Vec<_> = meta.resolved_exports.keys().copied().collect();
@@ -482,7 +482,7 @@ impl LinkerContext<'_, '_> {
             meta.resolved_export_typos = Some(Box::new(typos));
         }
 
-        if let Some(corrected) = meta.resolved_export_typos.as_ref().unwrap().maybe_correct_typo(name) {
+        if let Some(corrected) = meta.resolved_export_typos.as_ref().unwrap().maybe_correct_typo_bytes(name) {
             msg.data.location.as_mut().unwrap().suggestion = corrected.to_owned();
             let export = &meta.resolved_exports[corrected];
             let text = format!("Did you mean to import {} instead?", quote(corrected.as_bytes()));
@@ -711,7 +711,7 @@ impl LinkerContext<'_, '_> {
         let other_repr = self.graph.files[other_source_index as usize].js();
         if !named_import.alias_is_star && !other_repr.ast.has_lazy_export &&
             // CommonJS exports
-            other_repr.ast.export_keyword.len == 0 && named_import.alias != "default" &&
+            other_repr.ast.export_keyword.len == 0 && named_import.alias != b"default" &&
             // ESM exports
             !other_repr.uses_exports_ref && !other_repr.uses_module_ref
         {
@@ -749,7 +749,9 @@ impl LinkerContext<'_, '_> {
         }
 
         // Match this import up with an export from the imported file
-        if let Some(matching_export) = other_repr.meta.resolved_exports.get(named_import.alias) {
+        if let Some(matching_export) =
+            std::str::from_utf8(named_import.alias).ok().and_then(|alias| other_repr.meta.resolved_exports.get(alias))
+        {
             // Check to see if this is a re-export of another import
             return (
                 ImportTracker {

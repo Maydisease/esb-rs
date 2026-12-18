@@ -50,9 +50,52 @@ pub(super) struct Server {
     accept: Mutex<Option<JoinHandle<Workers>>>,
 }
 
+struct ArcTcpStream(Arc<TcpStream>);
+
+impl Read for ArcTcpStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Write for ArcTcpStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+
+struct SharedStream<S>(Arc<Mutex<S>>);
+
+impl<S> Clone for SharedStream<S> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<S: Read> Read for SharedStream<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().read(buf)
+    }
+}
+
+impl<S: Write> Write for SharedStream<S> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.lock().unwrap().flush()
+    }
+}
+
 impl Server {
     pub(super) fn start(
         listener: TcpListener,
+        tls: Option<Arc<rustls::ServerConfig>>,
         handle: impl Fn(&Request) -> Response + Send + Sync + 'static,
     ) -> io::Result<Self> {
         // Note: There is no portable way to interrupt a blocking accept in std.
@@ -91,15 +134,35 @@ impl Server {
                 let weak = Arc::downgrade(&socket);
                 let handle = handle.clone();
                 let stop = stop.clone();
+                let tls = tls.clone();
                 workers.retain(|(_, worker)| !worker.is_finished());
                 if let Ok(worker) = thread::Builder::new().spawn(move || {
-                    let _ = serve_connection(
-                        BufReader::new(&*socket),
-                        BufWriter::new(&*socket),
-                        &remote.to_string(),
-                        &*handle,
-                        || stop.load(Ordering::Acquire) || peer_closed(&socket),
-                    );
+                    let remote_addr = remote.to_string();
+                    let disconnected = || stop.load(Ordering::Acquire) || peer_closed(&socket);
+                    if let Some(config) = tls {
+                        let Ok(conn) = rustls::ServerConnection::new(config) else {
+                            return;
+                        };
+                        let stream = SharedStream(Arc::new(Mutex::new(rustls::StreamOwned::new(
+                            conn,
+                            ArcTcpStream(Arc::clone(&socket)),
+                        ))));
+                        let _ = serve_connection(
+                            BufReader::new(stream.clone()),
+                            BufWriter::new(stream),
+                            &remote_addr,
+                            &*handle,
+                            disconnected,
+                        );
+                    } else {
+                        let _ = serve_connection(
+                            BufReader::new(&*socket),
+                            BufWriter::new(&*socket),
+                            &remote_addr,
+                            &*handle,
+                            disconnected,
+                        );
+                    }
                 }) {
                     workers.push((weak, worker));
                 }

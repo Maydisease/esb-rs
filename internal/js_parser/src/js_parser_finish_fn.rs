@@ -1,10 +1,16 @@
 //! Port of visitFn in internal/js_parser/js_parser.go.
 use super::js_parser_visit_expr::VisitArgsOpts;
 use super::js_parser_visit_stmts::{PrependTempRefsOpts, StmtsKind};
-use super::seam_visit_stmts::VisitFnOpts;
 use super::*;
 use js_ast::{ScopeFunctionArgs, ScopeFunctionBody};
 use std::mem::{replace, take};
+
+#[derive(Default)]
+pub(super) struct VisitFnOpts {
+    pub(super) is_method: bool,
+    pub(super) is_derived_class_ctor: bool,
+    pub(super) is_lowered_private_method: bool,
+}
 
 impl<'a> Parser<'a> {
     pub(super) fn visit_fn(&mut self, f: &mut js_ast::Fn<'a>, scope_loc: Loc, opts: VisitFnOpts) {

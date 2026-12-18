@@ -47,6 +47,7 @@ pub fn expr_text(b: &mut String, expr: &Expr<'_>) {
     }
 }
 
+#[allow(dead_code)]
 pub fn messages(msgs: &[logger::Msg]) -> String {
     msgs.iter().map(|msg| msg.string(&logger::OutputOptions::default(), logger::TerminalInfo::default())).collect()
 }
