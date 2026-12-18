@@ -177,8 +177,51 @@ impl MinifyRenamer<'_> {
         stable_source_indices: &[u32],
     ) {
         // NOTE: This function is run in parallel. Make sure to avoid data races.
+        // Batch counts for the first 64 nested-scope slots on the stack to avoid
+        // per-symbol atomic contention and cross-core cache-line bouncing.
+        let mut local_counts = [[0u32; 64]; 4];
+        let mut has_local = false;
         for (&r, usage) in symbol_uses {
-            self.accumulate_symbol_count(top_level_symbols, r, usage.count_estimate, stable_source_indices);
+            let mut r = ast::follow_symbols(self.symbols, r);
+            let mut symbol = self.symbols.get(r);
+            while let Some(alias) = &symbol.namespace_alias {
+                r = ast::follow_symbols(self.symbols, alias.namespace_ref);
+                symbol = self.symbols.get(r);
+            }
+            let ns = symbol.slot_namespace();
+            if ns == ast::SlotMustNotBeRenamed {
+                continue;
+            }
+            let i = symbol.nested_scope_slot;
+            if i.is_valid() {
+                let ns_idx = ns as usize;
+                let slot_idx = i.get_index() as usize;
+                if slot_idx < 64 {
+                    local_counts[ns_idx][slot_idx] = local_counts[ns_idx][slot_idx].wrapping_add(usage.count_estimate);
+                    has_local = true;
+                } else {
+                    self.slots[ns_idx][slot_idx].count.fetch_add(usage.count_estimate, Ordering::Relaxed);
+                }
+                if symbol.flags.has(ast::MUST_START_WITH_CAPITAL_LETTER_FOR_JSX) {
+                    self.slots[ns_idx][slot_idx].needs_capital_for_jsx.store(true, Ordering::Relaxed);
+                }
+                continue;
+            }
+            top_level_symbols.push(StableSymbolCount {
+                stable_source_index: stable_source_indices[r.source_index as usize],
+                r#ref: r,
+                count: usage.count_estimate,
+            });
+        }
+        if has_local {
+            for (ns_idx, counts) in local_counts.iter().enumerate() {
+                let slots = &self.slots[ns_idx];
+                for (slot_idx, &c) in counts.iter().enumerate() {
+                    if c != 0 {
+                        slots[slot_idx].count.fetch_add(c, Ordering::Relaxed);
+                    }
+                }
+            }
         }
     }
 

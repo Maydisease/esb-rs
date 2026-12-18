@@ -411,7 +411,7 @@ impl<'a> Parser<'a> {
 
         self.push_scope_for_visit_pass(ScopeLabel, loc);
         let name = self.load_name_from_ref(s.name.r#ref);
-        if std::str::from_utf8(name).is_ok_and(js_lexer::strict_mode_reserved_words) {
+        if js_lexer::strict_mode_reserved_words_bytes(name) {
             self.mark_strict_mode_feature(
                 StrictModeFeature::ReservedWord,
                 js_lexer::range_of_identifier(self.source, s.name.loc),

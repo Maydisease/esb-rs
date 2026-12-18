@@ -223,11 +223,38 @@ pub fn keywords(text: &[u8]) -> Option<T> {
 
 /// The equivalent of looking up a key in the "StrictModeReservedWords" map in Go
 pub fn strict_mode_reserved_words(text: &str) -> bool {
+    strict_mode_reserved_words_bytes(text.as_bytes())
+}
+
+#[inline]
+pub fn strict_mode_reserved_words_bytes(text: &[u8]) -> bool {
+    if !(3..=10).contains(&text.len()) {
+        return false;
+    }
     matches!(
         text,
-        "implements" | "interface" | "let" | "package" | "private" | "protected" | "public" | "static" | "yield"
+        b"implements"
+            | b"interface"
+            | b"let"
+            | b"package"
+            | b"private"
+            | b"protected"
+            | b"public"
+            | b"static"
+            | b"yield"
     )
 }
+
+const ASCII_IDENT_CONTINUE: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut c = 0usize;
+    while c < 128 {
+        let b = c as u8;
+        table[c] = b.is_ascii_alphanumeric() || b == b'_' || b == b'$';
+        c += 1;
+    }
+    table
+};
 
 /// This represents a string that is maybe a substring of the current file's
 /// "source.contents" string. The point of doing this is that if it is a
@@ -961,6 +988,14 @@ impl<'a> Lexer<'a> {
                 }
 
                 Some('\t' | ' ') => {
+                    // Fast path: skip runs of ASCII spaces and tabs (e.g. indentation)
+                    let contents = self.contents;
+                    let n = contents.len();
+                    let mut i = self.current;
+                    while i < n && matches!(contents[i], b' ' | b'\t') {
+                        i += 1;
+                    }
+                    self.current = i;
                     self.step();
                     continue;
                 }
@@ -1208,6 +1243,14 @@ impl<'a> Lexer<'a> {
                 }
 
                 Some('\t' | ' ') => {
+                    // Fast path: skip runs of ASCII spaces and tabs (e.g. indentation)
+                    let contents = self.contents;
+                    let n = contents.len();
+                    let mut i = self.current;
+                    while i < n && matches!(contents[i], b' ' | b'\t') {
+                        i += 1;
+                    }
+                    self.current = i;
                     self.step();
                     continue;
                 }
@@ -1663,7 +1706,41 @@ impl<'a> Lexer<'a> {
                     }
                     self.step();
 
+                    let quote_byte = quote as u8;
+                    let min_byte = if self.json == JSON { 0x20u8 } else { 0u8 };
                     loop {
+                        if quote != '`' {
+                            if let Some(c) = self.code_point {
+                                let cu = c as u32;
+                                if cu < 0x80
+                                    && cu >= min_byte as u32
+                                    && cu != quote_byte as u32
+                                    && cu != b'\\' as u32
+                                    && cu != b'\n' as u32
+                                    && cu != b'\r' as u32
+                                {
+                                    let contents = self.contents;
+                                    let n = contents.len();
+                                    let mut i = self.current;
+                                    while i < n {
+                                        let b = contents[i];
+                                        if b >= 0x80
+                                            || b < min_byte
+                                            || b == quote_byte
+                                            || b == b'\\'
+                                            || b == b'\n'
+                                            || b == b'\r'
+                                        {
+                                            break;
+                                        }
+                                        i += 1;
+                                    }
+                                    self.current = i;
+                                    self.step();
+                                    continue;
+                                }
+                            }
+                        }
                         match self.code_point {
                             Some('\\') => {
                                 needs_slow_path = true;
@@ -1772,18 +1849,16 @@ impl<'a> Lexer<'a> {
                     let contents = self.contents;
                     let n = contents.len();
                     let mut i = self.current;
-                    while i < n {
-                        let c = contents[i];
-                        if !c.is_ascii_alphanumeric() && c != b'_' && c != b'$' {
-                            break;
-                        }
+                    while i < n && ASCII_IDENT_CONTINUE[contents[i] as usize] {
                         i += 1;
                     }
                     self.current = i;
 
                     // Now do the slow path for any remaining non-ASCII identifier characters
                     self.step();
+                    let mut is_pure_ascii = true;
                     if is_non_ascii(self.code_point) {
+                        is_pure_ascii = false;
                         while is_identifier_continue(self.code_point) {
                             self.step();
                         }
@@ -1796,6 +1871,17 @@ impl<'a> Lexer<'a> {
                             self.scan_identifier_with_escapes(IdentifierKind::NormalIdentifier)?;
                         self.set_identifier(identifier);
                         self.token = token;
+                    } else if is_pure_ascii {
+                        // Fast path: every byte in `self.raw()` is already known to be ASCII.
+                        let raw = self.raw();
+                        // SAFETY: The first byte was in `_|$|a-z|A-Z` and every subsequent byte
+                        // satisfied `ASCII_IDENT_CONTINUE` (< 0x80), so `raw` is valid UTF-8.
+                        let text = unsafe { std::str::from_utf8_unchecked(raw) };
+                        self.set_identifier(MaybeSubstring {
+                            string: Cow::Borrowed(text),
+                            start: ast::make_index32(self.start as u32),
+                        });
+                        self.token = keywords(raw).unwrap_or(TIdentifier);
                     } else {
                         // Otherwise (if there was no escape) we can slice the code verbatim
                         self.set_identifier(self.raw_identifier());
@@ -2584,19 +2670,31 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn step(&mut self) {
+        if let Some(&b) = self.contents.get(self.current) {
+            if b < 0x80 {
+                // Track the approximate number of newlines in the file so we can preallocate
+                // the line offset table in the printer for source maps.
+                if b == b'\n' {
+                    self.approximate_newline_count += 1;
+                }
+                self.code_point = Some(b as char);
+                self.end = self.current;
+                self.current += 1;
+                return;
+            }
+        }
+        self.step_non_ascii_or_eof();
+    }
+
+    #[cold]
+    fn step_non_ascii_or_eof(&mut self) {
         let (code_point, width) = utf8::decode_rune(&self.contents[self.current..]);
 
         // Use "None" to indicate the end of the file
         let code_point = if width == 0 { None } else { Some(code_point) };
 
-        // Track the approximate number of newlines in the file so we can preallocate
-        // the line offset table in the printer for source maps. The line offset table
-        // is the #1 highest allocation in the heap profile, so this is worth doing.
-        // This count is approximate because it handles "\n" and "\r\n" (the common
-        // cases) but not "\r" or "\u2028" or "\u2029". Getting this wrong is harmless
-        // because it's only a preallocation. The array will just grow if it's too small.
         if code_point == Some('\n') {
             self.approximate_newline_count += 1;
         }

@@ -990,9 +990,7 @@ impl<'a> Parser<'a> {
         input: ExprIn<'a>,
     ) -> (Expr<'a>, ExprOut<'a>) {
         let name = self.load_name_from_ref(e.r#ref);
-        // The lexer only emits valid UTF-8 for an identifier.
-        let text = std::str::from_utf8(name).expect("identifier");
-        if self.is_strict_mode() && js_lexer::strict_mode_reserved_words(text) {
+        if self.is_strict_mode() && js_lexer::strict_mode_reserved_words_bytes(name) {
             self.mark_strict_mode_feature(
                 StrictModeFeature::ReservedWord,
                 js_lexer::range_of_identifier(self.source, loc),
@@ -1095,25 +1093,31 @@ impl<'a> Parser<'a> {
         };
         if kind.is_unbound_or_injected() && !result.is_inside_with_scope && !input.is_delete_target {
             let defines = self.options.defines.as_ref().unwrap().clone();
-            if let Some(data) = defines.identifier_defines.get(text) {
-                if let Some(d) = &data.define_expr {
-                    let new = self.instantiate_define_expr(loc, d, opts);
-                    if input.assign_target == AssignTargetNone || define_value_can_be_used_in_assign_target(&new.data) {
-                        self.ignore_usage(e.r#ref);
-                        return (new, ExprOut::default());
-                    } else {
-                        self.log_assign_to_define(js_lexer::range_of_identifier(self.source, loc), text, None);
+            if !defines.identifier_defines.is_empty() {
+                // The lexer only emits valid UTF-8 for an identifier.
+                let text = std::str::from_utf8(name).expect("identifier");
+                if let Some(data) = defines.identifier_defines.get(text) {
+                    if let Some(d) = &data.define_expr {
+                        let new = self.instantiate_define_expr(loc, d, opts);
+                        if input.assign_target == AssignTargetNone
+                            || define_value_can_be_used_in_assign_target(&new.data)
+                        {
+                            self.ignore_usage(e.r#ref);
+                            return (new, ExprOut::default());
+                        } else {
+                            self.log_assign_to_define(js_lexer::range_of_identifier(self.source, loc), text, None);
+                        }
                     }
-                }
-                // Copy the side effect flags over in case this expression is unused
-                if data.flags.has(config::CAN_BE_REMOVED_IF_UNUSED) {
-                    e.can_be_removed_if_unused = true
-                }
-                if data.flags.has(config::CALL_CAN_BE_UNWRAPPED_IF_UNUSED) && !self.options.ignore_dce_annotations {
-                    e.call_can_be_unwrapped_if_unused = true
-                }
-                if data.flags.has(config::METHOD_CALLS_MUST_BE_REPLACED_WITH_UNDEFINED) {
-                    out.method_call_must_be_replaced_with_undefined = true
+                    // Copy the side effect flags over in case this expression is unused
+                    if data.flags.has(config::CAN_BE_REMOVED_IF_UNUSED) {
+                        e.can_be_removed_if_unused = true
+                    }
+                    if data.flags.has(config::CALL_CAN_BE_UNWRAPPED_IF_UNUSED) && !self.options.ignore_dce_annotations {
+                        e.call_can_be_unwrapped_if_unused = true
+                    }
+                    if data.flags.has(config::METHOD_CALLS_MUST_BE_REPLACED_WITH_UNDEFINED) {
+                        out.method_call_must_be_replaced_with_undefined = true
+                    }
                 }
             }
         }

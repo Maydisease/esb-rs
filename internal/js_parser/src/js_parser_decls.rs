@@ -831,7 +831,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn validate_declared_symbol_name(&mut self, loc: Loc, name: &[u8]) {
-        if std::str::from_utf8(name).is_ok_and(strict_mode_reserved_words) {
+        if js_lexer::strict_mode_reserved_words_bytes(name) {
             self.mark_strict_mode_feature(StrictModeFeature::ReservedWord, range_of_identifier(self.source, loc), name);
         } else if is_eval_or_arguments(name) {
             self.mark_strict_mode_feature(
