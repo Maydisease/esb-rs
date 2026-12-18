@@ -47,7 +47,11 @@ fn parse_file<'a>(index: u32, text: &str, options: &'a config::Options<'a>) -> g
     assert!(ok, "{text}");
     graph::InputFile {
         source: source.into(),
-        repr: graph::InputFileRepr::JS(graph::InputJSRepr { ast, css_source_index: Default::default() }),
+        repr: graph::InputFileRepr::JS(graph::InputJSRepr {
+            ast,
+            import_records: None,
+            css_source_index: Default::default(),
+        }),
         ..Default::default()
     }
 }
@@ -196,7 +200,11 @@ fn check_output(n: usize, input: &str, expected: &[&str]) {
                 source: source.into(),
                 loader: config::LoaderJS,
                 omit_from_source_maps_and_metafile: i == 0,
-                repr: graph::InputFileRepr::JS(graph::InputJSRepr { ast, css_source_index: Default::default() }),
+                repr: graph::InputFileRepr::JS(graph::InputJSRepr {
+                    ast,
+                    import_records: None,
+                    css_source_index: Default::default(),
+                }),
                 ..Default::default()
             }
         })

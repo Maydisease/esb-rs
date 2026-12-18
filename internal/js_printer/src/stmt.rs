@@ -70,9 +70,13 @@ impl<'a> Printer<'a> {
         self.print_newline();
 
         self.options.indent += 1;
-        for stmt in &block.stmts {
-            self.print_semicolon_if_needed();
-            self.print_stmt(stmt, CAN_OMIT_STATEMENT);
+        if let Some(body) = self.pending_wrapper_body.take() {
+            body.print_body(self);
+        } else {
+            for stmt in &block.stmts {
+                self.print_semicolon_if_needed();
+                self.print_stmt(stmt, CAN_OMIT_STATEMENT);
+            }
         }
         self.options.indent -= 1;
         self.needs_semicolon = false;
@@ -401,6 +405,7 @@ impl<'a> Printer<'a> {
 go_std::go_flags! {
     pub(super) struct PrintStmtFlags(u8);
     const CAN_OMIT_STATEMENT = 1 << 0;
+    const STRIP_EXPORT = 1 << 1;
 }
 
 impl<'a> Printer<'a> {
@@ -443,7 +448,7 @@ impl<'a> Printer<'a> {
                 self.add_source_mapping(stmt.loc);
                 self.print_indent();
                 self.print_space_before_identifier();
-                if s.is_export {
+                if s.is_export && !flags.has(STRIP_EXPORT) {
                     self.print("export ");
                 }
                 if s.r#fn.is_async {
@@ -470,7 +475,7 @@ impl<'a> Printer<'a> {
                 }
                 self.print_space_before_identifier();
                 self.add_source_mapping(stmt.loc);
-                if s.is_export {
+                if s.is_export && !flags.has(STRIP_EXPORT) {
                     self.print("export ");
                 }
                 self.print("class ");
@@ -677,12 +682,13 @@ impl<'a> Printer<'a> {
 
             S::SLocal(s) => {
                 self.add_source_mapping(stmt.loc);
+                let is_export = s.is_export && !flags.has(STRIP_EXPORT);
                 match s.kind {
-                    LocalAwaitUsing => self.print_decl_stmt(s.is_export, "await using", &s.decls),
-                    LocalConst => self.print_decl_stmt(s.is_export, "const", &s.decls),
-                    LocalLet => self.print_decl_stmt(s.is_export, "let", &s.decls),
-                    LocalUsing => self.print_decl_stmt(s.is_export, "using", &s.decls),
-                    LocalVar => self.print_decl_stmt(s.is_export, "var", &s.decls),
+                    LocalAwaitUsing => self.print_decl_stmt(is_export, "await using", &s.decls),
+                    LocalConst => self.print_decl_stmt(is_export, "const", &s.decls),
+                    LocalLet => self.print_decl_stmt(is_export, "let", &s.decls),
+                    LocalUsing => self.print_decl_stmt(is_export, "using", &s.decls),
+                    LocalVar => self.print_decl_stmt(is_export, "var", &s.decls),
                 }
             }
 

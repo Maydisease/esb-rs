@@ -216,6 +216,7 @@ fn chunk_order_and_hashes() {
             let repr = if i == 5 {
                 graph::InputFileRepr::CSS(graph::InputCSSRepr {
                     ast: Arc::new(arena::Frozen::<cache::CachedCSS>::new(|_| css_ast::AST::default())),
+                    import_records: None,
                     js_source_index: Default::default(),
                 })
             } else {
@@ -248,6 +249,7 @@ fn chunk_order_and_hashes() {
                 });
                 graph::InputFileRepr::JS(graph::InputJSRepr {
                     ast: Arc::new(ast),
+                    import_records: None,
                     css_source_index: Default::default(),
                 })
             };

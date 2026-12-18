@@ -202,7 +202,11 @@ fn scan_with_dispatch<'a>(
         file: ScannerFile {
             input_file: graph::InputFile {
                 source,
-                repr: graph::InputFileRepr::JS(graph::InputJSRepr { ast, css_source_index: Default::default() }),
+                repr: graph::InputFileRepr::JS(graph::InputJSRepr {
+                    ast,
+                    import_records: None,
+                    css_source_index: Default::default(),
+                }),
                 omit_from_source_maps_and_metafile: true,
                 ..Default::default()
             },
@@ -619,6 +623,7 @@ impl Scanner<'_, '_> {
                         source,
                         repr: graph::InputFileRepr::JS(graph::InputJSRepr {
                             ast,
+                            import_records: None,
                             css_source_index: Default::default(),
                         }),
                         loader: config::LoaderJSON,
@@ -1237,7 +1242,11 @@ impl Scanner<'_, '_> {
             file: ScannerFile {
                 input_file: graph::InputFile {
                     source,
-                    repr: graph::InputFileRepr::JS(graph::InputJSRepr { ast, css_source_index: Default::default() }),
+                    repr: graph::InputFileRepr::JS(graph::InputJSRepr {
+                        ast,
+                        import_records: None,
+                        css_source_index: Default::default(),
+                    }),
                     omit_from_source_maps_and_metafile: true,
                     ..Default::default()
                 },

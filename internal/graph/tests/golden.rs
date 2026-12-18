@@ -53,6 +53,7 @@ fn input_and_meta() {
                     tree.import_records = records;
                     tree
                 })),
+                import_records: None,
                 css_source_index: Default::default(),
             }),
             "*graph.CSSRepr" => InputFileRepr::CSS(InputCSSRepr {
@@ -60,6 +61,7 @@ fn input_and_meta() {
                     import_records: records,
                     ..Default::default()
                 })),
+                import_records: None,
                 js_source_index: Default::default(),
             }),
             "*graph.CopyRepr" => InputFileRepr::Copy(CopyRepr::default()),
@@ -190,6 +192,7 @@ fn js_file(id: u32, targets: &[u32]) -> InputFileRepr {
     });
     InputFileRepr::JS(InputJSRepr {
         ast: Arc::new(frozen),
+        import_records: None,
         css_source_index: if id == 3 { make_index32(4) } else { Default::default() },
     })
 }
@@ -199,6 +202,7 @@ fn fixture(targets: &[u32]) -> Vec<InputFile> {
         .map(|id| {
             let repr = match id {
                 4 => InputFileRepr::CSS(InputCSSRepr {
+                    import_records: None,
                     js_source_index: make_index32(3),
                     ast: Arc::new(Frozen::<cache::CachedCSS>::new(|_| css_ast::AST {
                         symbols: vec![symbol(b"c\xff")],

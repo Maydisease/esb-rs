@@ -6,5 +6,5 @@ mod dump;
 mod load;
 mod tables;
 
-pub use dump::dump;
+pub use dump::{dump, dump_with_import_records};
 pub use load::{load, try_load, LoadError};

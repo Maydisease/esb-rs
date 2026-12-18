@@ -21,7 +21,11 @@ fn js_input<'a>(index: u32, text: &[u8], options: &'a config::Options<'a>) -> gr
     graph::InputFile {
         source,
         loader: config::LoaderJS,
-        repr: graph::InputFileRepr::JS(graph::InputJSRepr { ast, css_source_index: Default::default() }),
+        repr: graph::InputFileRepr::JS(graph::InputJSRepr {
+            ast,
+            import_records: None,
+            css_source_index: Default::default(),
+        }),
         ..Default::default()
     }
 }
@@ -35,7 +39,11 @@ fn css_input(index: u32, text: &[u8], options: &config::Options<'_>) -> graph::I
     graph::InputFile {
         source,
         loader: config::LoaderLocalCSS,
-        repr: graph::InputFileRepr::CSS(graph::InputCSSRepr { ast, js_source_index: Default::default() }),
+        repr: graph::InputFileRepr::CSS(graph::InputCSSRepr {
+            ast,
+            import_records: None,
+            js_source_index: Default::default(),
+        }),
         ..Default::default()
     }
 }
@@ -279,7 +287,11 @@ fn pipeline_input_with_len<'a>(
     graph::InputFile {
         source,
         loader: config::LoaderJS,
-        repr: graph::InputFileRepr::JS(graph::InputJSRepr { ast: Arc::new(ast), css_source_index: Default::default() }),
+        repr: graph::InputFileRepr::JS(graph::InputJSRepr {
+            ast: Arc::new(ast),
+            import_records: None,
+            css_source_index: Default::default(),
+        }),
         ..Default::default()
     }
 }
@@ -812,6 +824,7 @@ fn scan_lazy_input<'a>(sample: &[u8], mask: u8, options: &'a config::Options<'a>
         loader,
         repr: graph::InputFileRepr::JS(graph::InputJSRepr {
             ast: Arc::new(tree),
+            import_records: None,
             css_source_index: if css { ast::make_index32(2) } else { Default::default() },
         }),
         additional_files: vec![graph::OutputFile { abs_path: b"one".to_vec(), ..Default::default() }],

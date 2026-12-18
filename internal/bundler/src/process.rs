@@ -292,6 +292,7 @@ impl Scanner<'_, '_> {
                                             loader,
                                             repr: JS(graph::InputJSRepr {
                                                 ast: Arc::new(tree),
+                                                import_records: None,
                                                 css_source_index: record.source_index,
                                             }),
                                             ..Default::default()
@@ -566,7 +567,9 @@ impl Scanner<'_, '_> {
             result.tla_check.pass = pass;
             if let JS(js) = &result.file.input_file.repr {
                 let tree = js.ast.clone();
+                let records_override = js.import_records.clone();
                 let tree = tree.get();
+                let records = records_override.as_deref().unwrap_or(&tree.import_records);
                 // If this module contains top-level await, set its parent to itself
                 if tree.live_top_level_await_keyword.len > 0 && result.tla_check.parent.get_index() != source_index {
                     result.tla_check.parent = ast::make_index32(source_index);
@@ -574,7 +577,7 @@ impl Scanner<'_, '_> {
                     *changed = true;
                 }
                 // Check all import statements and require calls (only import statements are valid)
-                for (j, record) in tree.import_records.iter().enumerate() {
+                for (j, record) in records.iter().enumerate() {
                     if record.source_index.is_valid() && matches!(record.kind, ast::ImportRequire | ast::ImportStmt) {
                         let parent = self.recursively_validate_tla(record.source_index.get_index(), pass, changed);
                         let check = &mut self.results[i].tla_check;
@@ -601,7 +604,7 @@ impl Scanner<'_, '_> {
             let JS(js) = &result.file.input_file.repr else { continue };
             let style = self.options.log_path_style;
             let pretty = |p: &logger::PrettyPaths| quote(p.select(style).as_bytes());
-            for record in &js.ast.get().import_records {
+            for record in js.import_records() {
                 // Require of a top-level await chain is forbidden
                 if record.kind == ast::ImportRequire
                     && record.source_index.is_valid()
@@ -632,7 +635,7 @@ impl Scanner<'_, '_> {
                         }
                         index = parent.tla_check.parent.get_index() as usize;
                         notes.push(tracker.msg_data(
-                            tree.import_records[parent.tla_check.import_record_index as usize].range,
+                            repr.import_records()[parent.tla_check.import_record_index as usize].range,
                             format!(
                                 "The file {} imports the file {} here:",
                                 pretty(&file.source.pretty_paths),

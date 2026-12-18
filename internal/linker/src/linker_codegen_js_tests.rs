@@ -35,11 +35,12 @@ pub(crate) fn check_case(fields: &[&str]) {
                     ..Default::default()
                 }))
             };
-            Stmt { loc, data }
+            PrintStmt::Owned(Stmt { loc, data })
         })
         .collect();
     let mut actual = String::new();
     for stmt in merge_adjacent_local_stmts(alloc, stmts) {
+        let PrintStmt::Owned(stmt) = stmt else { unreachable!() };
         write!(&mut actual, "{}:", stmt.loc.start).unwrap();
         if let S::SLocal(s) = stmt.data {
             for d in s.decls.iter() {
@@ -112,6 +113,7 @@ fn check_file(fields: &[&str]) {
             source: source.into(),
             repr: graph::InputFileRepr::JS(graph::InputJSRepr {
                 ast: ast.into(),
+                import_records: None,
                 css_source_index: Default::default(),
             }),
             loader: config::LoaderJS,

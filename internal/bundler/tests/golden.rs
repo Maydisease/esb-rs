@@ -275,7 +275,8 @@ fn pipeline(mode: &str, names: &str, files: HashMap<Vec<u8>, Vec<u8>>) -> String
                 let tree = if i == 0 {
                     String::new()
                 } else {
-                    js_ast_text::dump(r.ast.get()).replace(&b.unique_key_prefix, "<prefix>")
+                    js_ast_text::dump_with_import_records(r.ast.get(), r.import_records())
+                        .replace(&b.unique_key_prefix, "<prefix>")
                 };
                 writeln!(
                     s,

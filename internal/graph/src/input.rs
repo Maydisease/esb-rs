@@ -92,8 +92,8 @@ pub enum InputFileRepr {
 impl InputFileRepr {
     pub fn import_records(&self) -> Option<&[ast::ImportRecord]> {
         match self {
-            Self::JS(repr) => Some(&repr.ast.get().import_records),
-            Self::CSS(repr) => Some(&repr.ast.get().import_records),
+            Self::JS(repr) => Some(repr.import_records()),
+            Self::CSS(repr) => Some(repr.import_records()),
             Self::Copy(_) | Self::None => None,
         }
     }
@@ -130,10 +130,20 @@ impl LinkerRepr<'_> {
 pub struct InputJSRepr {
     pub ast: Arc<arena::Frozen<cache::CachedJS>>,
 
+    // Note: Resolved import records installed by the bundler without cloning
+    // the immutable cached AST. When `None`, `ast.get().import_records` is used.
+    pub import_records: Option<Arc<[ast::ImportRecord]>>,
+
     // If present, this is the CSS file that this JavaScript stub corresponds to.
     // A JavaScript stub is automatically generated for a CSS file when it's
     // imported from a JavaScript file.
     pub css_source_index: ast::Index32,
+}
+
+impl InputJSRepr {
+    pub fn import_records(&self) -> &[ast::ImportRecord] {
+        self.import_records.as_deref().unwrap_or(&self.ast.get().import_records)
+    }
 }
 
 #[derive(Debug)]
@@ -187,10 +197,20 @@ impl LinkerJSRepr<'_> {
 pub struct InputCSSRepr {
     pub ast: Arc<arena::Frozen<cache::CachedCSS>>,
 
+    // Note: Resolved import records installed by the bundler without cloning
+    // the immutable cached AST. When `None`, `ast.get().import_records` is used.
+    pub import_records: Option<Arc<[ast::ImportRecord]>>,
+
     // If present, this is the JavaScript stub corresponding to this CSS file.
     // A JavaScript stub is automatically generated for a CSS file when it's
     // imported from a JavaScript file.
     pub js_source_index: ast::Index32,
+}
+
+impl InputCSSRepr {
+    pub fn import_records(&self) -> &[ast::ImportRecord] {
+        self.import_records.as_deref().unwrap_or(&self.ast.get().import_records)
+    }
 }
 
 #[derive(Debug)]

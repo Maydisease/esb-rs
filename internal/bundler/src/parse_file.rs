@@ -236,7 +236,8 @@ fn parse_with_loader<'a>(
     let loader = file.loader;
     let pure_data =
         if !plugin_name.is_empty() { graph::NoSideEffects_PureData_FromPlugin } else { graph::NoSideEffects_PureData };
-    let js = |ast| InputFileRepr::JS(graph::InputJSRepr { ast, css_source_index: Default::default() });
+    let js =
+        |ast| InputFileRepr::JS(graph::InputJSRepr { ast, import_records: None, css_source_index: Default::default() });
 
     match loader {
         LoaderJS | LoaderEmpty | LoaderJSX | LoaderTS | LoaderTSNoAmbiguousLessThan | LoaderTSX => {
@@ -253,7 +254,11 @@ fn parse_with_loader<'a>(
         LoaderCSS | LoaderGlobalCSS | LoaderLocalCSS => {
             let ast =
                 args.caches.css_cache.parse(args.log, source, css_parser::options_from_config(loader, &args.options));
-            file.repr = InputFileRepr::CSS(graph::InputCSSRepr { ast, js_source_index: Default::default() });
+            file.repr = InputFileRepr::CSS(graph::InputCSSRepr {
+                ast,
+                import_records: None,
+                js_source_index: Default::default(),
+            });
             result.ok = true;
         }
 

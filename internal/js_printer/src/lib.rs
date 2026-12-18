@@ -16,7 +16,7 @@ use js_ast::*;
 use logger::Loc;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
-use stmt::CAN_OMIT_STATEMENT;
+use stmt::{CAN_OMIT_STATEMENT, STRIP_EXPORT};
 
 const HEX_CHARS: &[u8; 16] = b"0123456789ABCDEF";
 const FIRST_ASCII: u32 = 0x20;
@@ -134,6 +134,31 @@ struct Printer<'a> {
     was_lazy_export: bool,
     prev_op: OpCode,
     module_type: ModuleType,
+    // Note: Replaces the empty SBlock body of a synthetic CJS/ESM wrapper so
+    // the linker can print borrowed cached AST statements without cloning them.
+    pending_wrapper_body: Option<&'a dyn WrapperBodyPrinter<'a>>,
+}
+
+// Note: Allows the linker to print borrowed cached AST statements alongside
+// newly-synthesized or wrapped statements without cloning untouched subtrees.
+pub enum PrintStmt<'a, 'g> {
+    Borrowed(&'g Stmt<'g>),
+    BorrowedStripExport(&'g Stmt<'g>),
+    Owned(Stmt<'a>),
+    Wrapper { stmt: Stmt<'a>, body: Vec<PrintStmt<'a, 'g>> },
+}
+
+trait WrapperBodyPrinter<'a> {
+    fn print_body(&'a self, p: &mut Printer<'a>);
+}
+
+impl<'a, 's: 'a, 'g: 'a> WrapperBodyPrinter<'a> for Vec<PrintStmt<'s, 'g>> {
+    fn print_body(&'a self, p: &mut Printer<'a>) {
+        for stmt in self {
+            p.print_semicolon_if_needed();
+            p.print_print_stmt(stmt);
+        }
+    }
 }
 
 go_flags! {
@@ -399,9 +424,27 @@ impl<'a> Printer<'a> {
 }
 
 impl<'a> Printer<'a> {
-    fn new<'tree: 'a>(
+    fn print_print_stmt<'s: 'a, 'g: 'a>(&mut self, stmt: &'a PrintStmt<'s, 'g>) {
+        match stmt {
+            PrintStmt::Borrowed(s) => self.print_stmt(s, CAN_OMIT_STATEMENT),
+            PrintStmt::BorrowedStripExport(s) => self.print_stmt(s, CAN_OMIT_STATEMENT | STRIP_EXPORT),
+            PrintStmt::Owned(s) => self.print_stmt(s, CAN_OMIT_STATEMENT),
+            PrintStmt::Wrapper { stmt, body } => {
+                debug_assert!(self.pending_wrapper_body.is_none());
+                self.pending_wrapper_body = Some(body);
+                self.print_stmt(stmt, CAN_OMIT_STATEMENT);
+                debug_assert!(self.pending_wrapper_body.is_none());
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_with_parts(
         alloc: Alloc<'a>,
-        tree: &'a AST<'tree>,
+        import_records: &'a [ast::ImportRecord],
+        module_type: ModuleType,
+        expr_comments: &'a HashMap<Loc, Vec<&'a [u8]>>,
+        was_lazy_export: bool,
         symbols: &'a ast::SymbolMap<'a>,
         r: &'a dyn renamer::Renamer,
         options: Options<'a>,
@@ -412,10 +455,10 @@ impl<'a> Printer<'a> {
             alloc,
             symbols,
             renamer: r,
-            import_records: &tree.import_records,
-            module_type: tree.module_type_data.r#type,
-            expr_comments: &tree.expr_comments,
-            was_lazy_export: tree.has_lazy_export,
+            import_records,
+            module_type,
+            expr_comments,
+            was_lazy_export,
             stmt_start: -1,
             export_default_start: -1,
             arrow_expr_start: -1,
@@ -445,7 +488,45 @@ impl<'a> Printer<'a> {
             int_to_bytes_buffer: [0; 64],
             needs_semicolon: false,
             prev_op: Default::default(),
+            pending_wrapper_body: None,
         }
+    }
+
+    fn new<'tree: 'a>(
+        alloc: Alloc<'a>,
+        tree: &'a AST<'tree>,
+        symbols: &'a ast::SymbolMap<'a>,
+        r: &'a dyn renamer::Renamer,
+        options: Options<'a>,
+        ast_helpers: HelperContext<'a>,
+        mangled_props: &'a HashMap<Ref, String>,
+    ) -> Self {
+        Self::new_with_parts(
+            alloc,
+            &tree.import_records,
+            tree.module_type_data.r#type,
+            &tree.expr_comments,
+            tree.has_lazy_export,
+            symbols,
+            r,
+            options,
+            ast_helpers,
+            mangled_props,
+        )
+    }
+
+    fn finish(self) -> PrintResult {
+        let mut result = PrintResult {
+            js: self.js,
+            json_metadata_imports: self.json_metadata_imports,
+            extracted_legal_comments: self.extracted_legal_comments,
+            source_map_chunk: Default::default(),
+        };
+        if self.options.source_map != config::SourceMapNone {
+            // This is expensive. Only do this if it's necessary.
+            result.source_map_chunk = self.builder.generate_chunk(&result.js);
+        }
+        result
     }
 }
 
@@ -473,17 +554,42 @@ pub fn print(
             p.print_semicolon_if_needed();
         }
     }
-    let mut result = PrintResult {
-        js: p.js,
-        json_metadata_imports: p.json_metadata_imports,
-        extracted_legal_comments: p.extracted_legal_comments,
-        source_map_chunk: Default::default(),
-    };
-    if p.options.source_map != config::SourceMapNone {
-        // This is expensive. Only do this if it's necessary.
-        result.source_map_chunk = p.builder.generate_chunk(&result.js);
+    p.finish()
+}
+
+// Note: Like `print`, but prints borrowed/owned statements directly without
+// cloning untouched subtrees, `import_records`, or `expr_comments`.
+#[allow(clippy::too_many_arguments)]
+pub fn print_stmts<'s, 'g>(
+    stmts: &[PrintStmt<'s, 'g>],
+    import_records: &[ast::ImportRecord],
+    module_type: ModuleType,
+    expr_comments: &HashMap<Loc, Vec<&'g [u8]>>,
+    was_lazy_export: bool,
+    symbols: &ast::SymbolMap<'_>,
+    r: &dyn renamer::Renamer,
+    mut options: Options<'_>,
+) -> PrintResult {
+    let scratch = Arena::new();
+    let is_unbound = |r| symbols.get(follow_symbols(symbols, r)).kind == ast::SymbolUnbound;
+    let mangled_props = std::mem::take(&mut options.mangled_props);
+    let mut p = Printer::new_with_parts(
+        scratch.alloc(),
+        import_records,
+        module_type,
+        expr_comments,
+        was_lazy_export,
+        symbols,
+        r,
+        options,
+        make_helper_context(&is_unbound),
+        &mangled_props,
+    );
+    for stmt in stmts {
+        p.print_print_stmt(stmt);
+        p.print_semicolon_if_needed();
     }
-    result
+    p.finish()
 }
 
 #[cfg(test)]

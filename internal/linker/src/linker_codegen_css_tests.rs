@@ -169,7 +169,11 @@ fn check_chunk(n: usize, fields: &[&str]) {
             graph::InputFile {
                 source: src.into(),
                 loader: config::LoaderCSS,
-                repr: graph::InputFileRepr::CSS(graph::InputCSSRepr { ast, js_source_index: Default::default() }),
+                repr: graph::InputFileRepr::CSS(graph::InputCSSRepr {
+                    ast,
+                    import_records: None,
+                    js_source_index: Default::default(),
+                }),
                 ..Default::default()
             }
         })

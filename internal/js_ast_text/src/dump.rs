@@ -20,6 +20,10 @@ use crate::tables::{
 /// Serializes a complete `js_ast::AST` to a lossless, deterministic,
 /// line-oriented text representation matching the Go oracle's `DumpAST`.
 pub fn dump(ast: &AST<'_>) -> String {
+    dump_with_import_records(ast, &ast.import_records)
+}
+
+pub fn dump_with_import_records(ast: &AST<'_>, import_records: &[ast::ImportRecord]) -> String {
     let mut d = Dumper {
         out: String::new(),
         scope_to_id: HashMap::new(),
@@ -28,7 +32,7 @@ pub fn dump(ast: &AST<'_>) -> String {
         ns_members: Vec::new(),
     };
     d.collect_scopes_and_namespaces(ast);
-    d.write_ast(ast);
+    d.write_ast(ast, import_records);
     d.out
 }
 
@@ -251,7 +255,7 @@ impl Dumper {
         }
     }
 
-    fn write_ast(&mut self, ast: &AST<'_>) {
+    fn write_ast(&mut self, ast: &AST<'_>, import_records: &[ast::ImportRecord]) {
         self.out.push_str("AST\n");
         self.indent(1);
         let _ = writeln!(self.out, "exports_kind: {}", exports_kind_name(ast.exports_kind));
@@ -730,10 +734,10 @@ impl Dumper {
         }
 
         // ImportRecords
-        if !ast.import_records.is_empty() {
+        if !import_records.is_empty() {
             self.indent(1);
-            let _ = writeln!(self.out, "import_records [{}]", ast.import_records.len());
-            for (i, rec) in ast.import_records.iter().enumerate() {
+            let _ = writeln!(self.out, "import_records [{}]", import_records.len());
+            for (i, rec) in import_records.iter().enumerate() {
                 self.indent(2);
                 let _ = write!(
                     self.out,

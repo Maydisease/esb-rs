@@ -4,6 +4,7 @@ use crate::types::{LinkerContext, PartRange};
 use arena::Alloc;
 use ast::Ref;
 use js_ast::*;
+use js_printer::PrintStmt;
 use logger::Loc;
 use std::collections::HashMap;
 
@@ -153,7 +154,7 @@ impl<'g> PrintContext<'_, 'g, '_> {
         &self,
         alloc: Alloc<'a>,
         source_index: u32,
-        stmt_list: &mut StmtList<'a>,
+        stmt_list: &mut StmtList<'a, 'g>,
         loc: Loc,
         namespace_ref: Ref,
         import_record_index: u32,
@@ -161,7 +162,12 @@ impl<'g> PrintContext<'_, 'g, '_> {
         let repr = self.repr(source_index);
         let record = &repr.import_records[import_record_index as usize];
         let require = || {
-            local(alloc, loc, binding(loc, namespace_ref), require_string(alloc, record.range.loc, import_record_index))
+            PrintStmt::Owned(local(
+                alloc,
+                loc,
+                binding(loc, namespace_ref),
+                require_string(alloc, record.range.loc, import_record_index),
+            ))
         };
 
         // Is this an external import?
@@ -205,7 +211,7 @@ impl<'g> PrintContext<'_, 'g, '_> {
                         // and await all stored promises after all imports but before any code.
                         value = Expr { loc, data: E::EAwait(alloc.new_box(EAwait { value })) };
                     }
-                    stmt_list.inside_wrapper_prefix.push(expr_stmt(alloc, loc, value));
+                    stmt_list.inside_wrapper_prefix.push(PrintStmt::Owned(expr_stmt(alloc, loc, value)));
                 }
             }
         }
@@ -216,9 +222,11 @@ impl<'g> PrintContext<'_, 'g, '_> {
         &self,
         alloc: Alloc<'a>,
         source_index: u32,
-        stmt_list: &mut StmtList<'a>,
-        part_stmts: impl IntoIterator<Item = Stmt<'a>>,
-    ) {
+        stmt_list: &mut StmtList<'a, 'g>,
+        part_stmts: &'g [Stmt<'g>],
+    ) where
+        'g: 'a,
+    {
         let file = &self.graph.files[source_index as usize];
         let should_strip_exports = self.options.mode != config::ModePassThrough || !file.is_entry_point();
         let repr = self.repr(source_index);
@@ -244,12 +252,12 @@ impl<'g> PrintContext<'_, 'g, '_> {
             if let Some(expr) = module_exports_for_re_export_or_nil() {
                 args.push(alloc, expr);
             }
-            expr_stmt(alloc, loc, call(alloc, loc, export_star_ref, args))
+            PrintStmt::Owned(expr_stmt(alloc, loc, call(alloc, loc, export_star_ref, args)))
         };
 
-        for mut stmt in part_stmts {
+        for stmt in part_stmts {
             let loc = stmt.loc;
-            match &mut stmt.data {
+            let out = match &stmt.data {
                 S::SImport(s) => {
                     // "import * as ns from 'path'"
                     // "import {foo} from 'path'"
@@ -277,20 +285,24 @@ impl<'g> PrintContext<'_, 'g, '_> {
                     }
                     // Make sure these don't end up in the wrapper closure
                     if should_extract_esm_stmts_for_wrap {
-                        stmt_list.outside_wrapper_prefix.push(stmt);
+                        stmt_list.outside_wrapper_prefix.push(PrintStmt::Borrowed(stmt));
                         continue;
                     }
+                    PrintStmt::Borrowed(stmt)
                 }
                 S::SExportStar(s) => {
                     let namespace_ref = s.namespace_ref;
                     let import_record_index = s.import_record_index;
                     let star_import = |star_name_loc| {
-                        S::SImport(alloc.new_box(SImport {
-                            namespace_ref,
-                            import_record_index,
-                            star_name_loc: Some(star_name_loc),
-                            ..Default::default()
-                        }))
+                        PrintStmt::Owned(Stmt {
+                            loc,
+                            data: S::SImport(alloc.new_box(SImport {
+                                namespace_ref,
+                                import_record_index,
+                                star_name_loc: Some(star_name_loc),
+                                ..Default::default()
+                            })),
+                        })
                     };
                     // "export * as ns from 'path'"
                     if let Some(alias) = &s.alias {
@@ -312,15 +324,18 @@ impl<'g> PrintContext<'_, 'g, '_> {
                                 alias.original_name,
                             );
                         }
-                        if should_strip_exports {
+                        let out = if should_strip_exports {
                             // Turn this statement into "import * as ns from 'path'"
-                            stmt.data = star_import(alias.loc);
-                        }
+                            star_import(alias.loc)
+                        } else {
+                            PrintStmt::Borrowed(stmt)
+                        };
                         // Make sure these don't end up in the wrapper closure
                         if should_extract_esm_stmts_for_wrap {
-                            stmt_list.outside_wrapper_prefix.push(stmt);
+                            stmt_list.outside_wrapper_prefix.push(out);
                             continue;
                         }
+                        out
                     } else if should_strip_exports {
                         // "export * from 'path'"
                         let record = &repr.import_records[import_record_index as usize];
@@ -329,26 +344,29 @@ impl<'g> PrintContext<'_, 'g, '_> {
                         {
                             if record.flags.has(ast::CALLS_RUN_TIME_RE_EXPORT_FN) {
                                 // Turn this statement into "import * as ns from 'path'"
-                                stmt.data = star_import(loc);
+                                let out = star_import(loc);
                                 // Prefix this module with "__reExport(exports, ns, module.exports)"
                                 stmt_list
                                     .inside_wrapper_prefix
                                     .push(re_export(loc, identifier(alloc, loc, namespace_ref)));
                                 // Make sure these don't end up in the wrapper closure
                                 if should_extract_esm_stmts_for_wrap {
-                                    stmt_list.outside_wrapper_prefix.push(stmt);
+                                    stmt_list.outside_wrapper_prefix.push(out);
                                     continue;
                                 }
+                                out
+                            } else {
+                                PrintStmt::Borrowed(stmt)
                             }
                         } else {
                             let other =
                                 record.source_index.is_valid().then(|| self.repr(record.source_index.get_index()));
                             if let Some(other) = other.filter(|other| other.meta.wrap == graph::WrapESM) {
-                                stmt_list.inside_wrapper_prefix.push(expr_stmt(
+                                stmt_list.inside_wrapper_prefix.push(PrintStmt::Owned(expr_stmt(
                                     alloc,
                                     loc,
                                     call(alloc, loc, other.ast.wrapper_ref, alloc.new_vec()),
-                                ));
+                                )));
                             }
                             if record.flags.has(ast::CALLS_RUN_TIME_RE_EXPORT_FN) {
                                 let target = if let Some(other) =
@@ -365,6 +383,8 @@ impl<'g> PrintContext<'_, 'g, '_> {
                             // Remove the export star statement
                             continue;
                         }
+                    } else {
+                        PrintStmt::Borrowed(stmt)
                     }
                 }
                 S::SExportFrom(s) => {
@@ -389,35 +409,42 @@ impl<'g> PrintContext<'_, 'g, '_> {
                             );
                         }
                     }
-                    if should_strip_exports {
+                    let out = if should_strip_exports {
                         // Turn this statement into "import {foo} from 'path'"
-                        for item in s.items.iter_mut() {
-                            item.alias = item.original_name;
-                        }
-                        stmt.data = S::SImport(alloc.new_box(SImport {
-                            namespace_ref: s.namespace_ref,
-                            items: Some(std::mem::take(&mut s.items)),
-                            import_record_index: s.import_record_index,
-                            is_single_line: s.is_single_line,
-                            ..Default::default()
-                        }));
-                    } else if forbid {
-                        for item in s.items.iter() {
-                            if item.alias_loc != item.name.loc {
-                                self.maybe_forbid_arbitrary_module_namespace_identifier(
-                                    "export",
-                                    source_index,
-                                    item.alias_loc,
-                                    item.alias,
-                                );
+                        let items = alloc.vec_from_iter(
+                            s.items.iter().map(|item| ClauseItem { alias: item.original_name, ..*item }),
+                        );
+                        PrintStmt::Owned(Stmt {
+                            loc,
+                            data: S::SImport(alloc.new_box(SImport {
+                                namespace_ref: s.namespace_ref,
+                                items: Some(items),
+                                import_record_index: s.import_record_index,
+                                is_single_line: s.is_single_line,
+                                ..Default::default()
+                            })),
+                        })
+                    } else {
+                        if forbid {
+                            for item in s.items.iter() {
+                                if item.alias_loc != item.name.loc {
+                                    self.maybe_forbid_arbitrary_module_namespace_identifier(
+                                        "export",
+                                        source_index,
+                                        item.alias_loc,
+                                        item.alias,
+                                    );
+                                }
                             }
                         }
-                    }
+                        PrintStmt::Borrowed(stmt)
+                    };
                     // Make sure these don't end up in the wrapper closure
                     if should_extract_esm_stmts_for_wrap {
-                        stmt_list.outside_wrapper_prefix.push(stmt);
+                        stmt_list.outside_wrapper_prefix.push(out);
                         continue;
                     }
+                    out
                 }
                 S::SExportClause(s) => {
                     if should_strip_exports {
@@ -436,21 +463,20 @@ impl<'g> PrintContext<'_, 'g, '_> {
                     }
                     // Make sure these don't end up in the wrapper closure
                     if should_extract_esm_stmts_for_wrap {
-                        stmt_list.outside_wrapper_prefix.push(stmt);
+                        stmt_list.outside_wrapper_prefix.push(PrintStmt::Borrowed(stmt));
                         continue;
                     }
+                    PrintStmt::Borrowed(stmt)
                 }
-                // Strip the "export" keyword while bundling
-                // Be careful to not modify the original statement
-                // Note: Each statement is already an owned copy from the scratch arena.
-                S::SFunction(s) if should_strip_exports && s.is_export => s.is_export = false,
-                S::SClass(s) if should_strip_exports && s.is_export => s.is_export = false,
-                S::SLocal(s) if should_strip_exports && s.is_export => s.is_export = false,
+                // Strip the "export" keyword while bundling without cloning the subtree
+                S::SFunction(s) if should_strip_exports && s.is_export => PrintStmt::BorrowedStripExport(stmt),
+                S::SClass(s) if should_strip_exports && s.is_export => PrintStmt::BorrowedStripExport(stmt),
+                S::SLocal(s) if should_strip_exports && s.is_export => PrintStmt::BorrowedStripExport(stmt),
                 // If we're bundling, convert "export default" into a normal declaration
                 S::SExportDefault(s) if should_strip_exports => {
                     let name = s.default_name;
-                    let inner = std::mem::take(&mut s.value);
-                    stmt = match inner.data {
+                    let inner = s.value.clone_into_arena(alloc);
+                    let replaced = match inner.data {
                         // "export default foo;" => "var default = foo;"
                         S::SExpr(s2) => local(alloc, loc, binding(name.loc, name.r#ref), s2.into_inner().value),
                         // "export default function() {}" => "function default() {}"
@@ -471,16 +497,60 @@ impl<'g> PrintContext<'_, 'g, '_> {
                         }
                         _ => unreachable!(),
                     };
+                    PrintStmt::Owned(replaced)
                 }
-                _ => {}
-            }
-            stmt_list.inside_wrapper_suffix.push(stmt);
+                _ => PrintStmt::Borrowed(stmt),
+            };
+            stmt_list.inside_wrapper_suffix.push(out);
         }
     }
 }
 
+fn local_stmt_meta(stmt: &PrintStmt<'_, '_>) -> Option<(LocalKind, bool)> {
+    match stmt {
+        PrintStmt::Borrowed(s) => match &s.data {
+            S::SLocal(l) => Some((l.kind, l.is_export)),
+            _ => None,
+        },
+        PrintStmt::BorrowedStripExport(s) => match &s.data {
+            S::SLocal(l) => Some((l.kind, false)),
+            _ => None,
+        },
+        PrintStmt::Owned(s) => match &s.data {
+            S::SLocal(l) => Some((l.kind, l.is_export)),
+            _ => None,
+        },
+        PrintStmt::Wrapper { .. } => None,
+    }
+}
+
+fn ensure_owned<'s, 'a, 'g: 'a>(alloc: Alloc<'a>, stmt: &'s mut PrintStmt<'a, 'g>) -> &'s mut Stmt<'a> {
+    match stmt {
+        PrintStmt::Owned(_) => {}
+        PrintStmt::Borrowed(s) => {
+            *stmt = PrintStmt::Owned(s.clone_into_arena(alloc));
+        }
+        PrintStmt::BorrowedStripExport(s) => {
+            let mut cloned = s.clone_into_arena(alloc);
+            match &mut cloned.data {
+                S::SFunction(f) => f.is_export = false,
+                S::SClass(c) => c.is_export = false,
+                S::SLocal(l) => l.is_export = false,
+                _ => {}
+            }
+            *stmt = PrintStmt::Owned(cloned);
+        }
+        PrintStmt::Wrapper { .. } => unreachable!(),
+    }
+    let PrintStmt::Owned(owned) = stmt else { unreachable!() };
+    owned
+}
+
 // "var a = 1; var b = 2;" => "var a = 1, b = 2;"
-fn merge_adjacent_local_stmts<'a>(alloc: Alloc<'a>, mut stmts: Vec<Stmt<'a>>) -> Vec<Stmt<'a>> {
+fn merge_adjacent_local_stmts<'a, 'g: 'a>(
+    alloc: Alloc<'a>,
+    mut stmts: Vec<PrintStmt<'a, 'g>>,
+) -> Vec<PrintStmt<'a, 'g>> {
     if stmts.is_empty() {
         return stmts;
     }
@@ -488,13 +558,28 @@ fn merge_adjacent_local_stmts<'a>(alloc: Alloc<'a>, mut stmts: Vec<Stmt<'a>>) ->
     for i in 1..stmts.len() {
         let (before, after) = stmts.split_at_mut(i);
         // Try to merge with the previous variable statement
-        if let (S::SLocal(before), S::SLocal(after)) = (&mut before[end - 1].data, &mut after[0].data) {
+        if let (Some((k1, e1)), Some((k2, e2))) = (local_stmt_meta(&before[end - 1]), local_stmt_meta(&after[0])) {
             // It must be the same kind of variable statement (i.e. let/var/const)
-            if before.kind == after.kind && before.is_export == after.is_export {
+            if k1 == k2 && e1 == e2 {
                 // Avoid O(n^2) behavior for repeated variable declarations
                 // Be careful to not modify the original statement
-                // Note: We already own the statements and can append in place from the first merge.
-                before.decls.append(alloc, &mut after.decls);
+                // Note: Only materialize borrowed SLocal statements when a merge actually happens.
+                let S::SLocal(before_local) = &mut ensure_owned(alloc, &mut before[end - 1]).data else {
+                    unreachable!()
+                };
+                match &mut after[0] {
+                    PrintStmt::Owned(s) => {
+                        let S::SLocal(after_local) = &mut s.data else { unreachable!() };
+                        before_local.decls.append(alloc, &mut after_local.decls);
+                    }
+                    PrintStmt::Borrowed(s) | PrintStmt::BorrowedStripExport(s) => {
+                        let S::SLocal(after_local) = &s.data else { unreachable!() };
+                        for decl in &after_local.decls {
+                            before_local.decls.push(alloc, decl.clone_into_arena(alloc));
+                        }
+                    }
+                    PrintStmt::Wrapper { .. } => unreachable!(),
+                }
                 continue;
             }
         }
@@ -507,12 +592,12 @@ fn merge_adjacent_local_stmts<'a>(alloc: Alloc<'a>, mut stmts: Vec<Stmt<'a>>) ->
 }
 
 #[derive(Default)]
-struct StmtList<'a> {
+struct StmtList<'a, 'g> {
     // These statements come first, and can be inside the wrapper
-    inside_wrapper_prefix: Vec<Stmt<'a>>,
+    inside_wrapper_prefix: Vec<PrintStmt<'a, 'g>>,
     // These statements come last, and can be inside the wrapper
-    inside_wrapper_suffix: Vec<Stmt<'a>>,
-    outside_wrapper_prefix: Vec<Stmt<'a>>,
+    inside_wrapper_suffix: Vec<PrintStmt<'a, 'g>>,
+    outside_wrapper_prefix: Vec<PrintStmt<'a, 'g>>,
 }
 
 #[derive(Default)]
@@ -550,15 +635,25 @@ impl renamer::Renamer for PropertyRenamer<'_> {
 }
 
 impl<'g> PrintContext<'_, 'g, '_> {
-    fn print(
+    fn print_stmts(
         &self,
-        tree: &AST<'_>,
+        repr: &graph::LinkerJSRepr<'g>,
+        stmts: &[PrintStmt<'_, 'g>],
         r: &dyn renamer::Renamer,
         options: js_printer::Options<'_>,
     ) -> js_printer::PrintResult {
         let property_renamer = PropertyRenamer { props: self.mangled_props, fallback: r };
         let renamer = if self.mangled_props.is_empty() { r } else { &property_renamer };
-        js_printer::print(tree, &self.graph.symbols, renamer, options)
+        js_printer::print_stmts(
+            stmts,
+            &repr.import_records,
+            repr.ast.module_type_data.r#type,
+            &repr.ast.expr_comments,
+            repr.ast.has_lazy_export,
+            &self.graph.symbols,
+            renamer,
+            options,
+        )
     }
 
     fn print_options<'a>(
@@ -586,18 +681,6 @@ impl<'g> PrintContext<'_, 'g, '_> {
         }
     }
 
-    fn file_tree<'a>(&self, alloc: Alloc<'a>, repr: &graph::LinkerJSRepr<'g>, stmts: Vec<Stmt<'a>>) -> AST<'a>
-    where
-        'g: 'a,
-    {
-        let mut tree = print_tree(alloc.vec_from_std(stmts), repr.import_records.clone());
-        // Directives are handled elsewhere.
-        tree.module_type_data = repr.ast.module_type_data.clone();
-        tree.expr_comments = repr.ast.expr_comments.clone();
-        tree.has_lazy_export = repr.ast.has_lazy_export;
-        tree
-    }
-
     pub(crate) fn generate_code_for_file_in_chunk_js(
         &self,
         r: &dyn renamer::Renamer,
@@ -621,13 +704,13 @@ impl<'g> PrintContext<'_, 'g, '_> {
         // by the chunk generation code, although only for the entry point)
         if repr.meta.wrap != graph::WrapNone && !file.is_entry_point() {
             for directive in &repr.ast.directives {
-                stmt_list.inside_wrapper_prefix.push(Stmt {
+                stmt_list.inside_wrapper_prefix.push(PrintStmt::Owned(Stmt {
                     loc,
                     data: S::SDirective(alloc.new_box(SDirective {
                         value: alloc.slice(&helpers::string_to_utf16(directive)),
                         ..Default::default()
                     })),
-                });
+                }));
             }
         }
 
@@ -637,12 +720,11 @@ impl<'g> PrintContext<'_, 'g, '_> {
             && ns_export_part_index < part_range.part_index_end
             && repr.parts[ns_export_part_index as usize].is_live
         {
-            // Note: Clone only the live statements into this worker's scratch arena.
             self.convert_stmts_for_chunk(
                 alloc,
                 source_index,
                 &mut stmt_list,
-                repr.parts[ns_export_part_index as usize].stmts.iter().map(|stmt| stmt.clone_into_arena(alloc)),
+                repr.parts[ns_export_part_index as usize].stmts,
             );
             // Move everything to the prefix list
             if repr.meta.wrap == graph::WrapESM {
@@ -731,17 +813,21 @@ impl<'g> PrintContext<'_, 'g, '_> {
                             property.value_or_nil = Some(identifier(alloc, property.key.loc, id.r#ref));
                         }
                     }
-                    self.convert_stmts_for_chunk(alloc, source_index, &mut stmt_list, [stmt]);
+                    let should_strip_exports = self.options.mode != config::ModePassThrough || !file.is_entry_point();
+                    if should_strip_exports {
+                        let stmt_loc = stmt.loc;
+                        let S::SExportDefault(s) = stmt.data else { unreachable!() };
+                        let s = s.into_inner();
+                        let name = s.default_name;
+                        let S::SExpr(s2) = s.value.data else { unreachable!() };
+                        stmt = local(alloc, stmt_loc, binding(name.loc, name.r#ref), s2.into_inner().value);
+                    }
+                    stmt_list.inside_wrapper_suffix.push(PrintStmt::Owned(stmt));
                     continue;
                 }
             }
-            // Note: Go can share these nodes with the cached parser result.
-            self.convert_stmts_for_chunk(
-                alloc,
-                source_index,
-                &mut stmt_list,
-                part.stmts.iter().map(|stmt| stmt.clone_into_arena(alloc)),
-            );
+            // Note: Borrow statements directly from the cached AST without cloning.
+            self.convert_stmts_for_chunk(alloc, source_index, &mut stmt_list, part.stmts);
         }
 
         // Hoist all import statements before any normal statements. ES6 imports
@@ -762,11 +848,11 @@ impl<'g> PrintContext<'_, 'g, '_> {
         // Optionally wrap all statements in a closure
         if needs_wrapper {
             // Note: The CommonJS and ESM closures have identical AST construction.
-            let wrap = |stmts, args, is_async, target| {
-                let body = FnBody {
-                    block: SBlock { stmts: alloc.vec_from_std(stmts), ..Default::default() },
-                    ..Default::default()
-                };
+            // The SBlock stays empty and `PrintStmt::Wrapper` supplies the borrowed body
+            // directly to `js_printer` without cloning untouched statements.
+            let wrap = |args, is_async, target| {
+                let body =
+                    FnBody { block: SBlock { stmts: alloc.new_vec(), ..Default::default() }, ..Default::default() };
                 let arg = if self.options.profiler_names {
                     // "__commonJS({ 'file.js'(exports, module) { ... } })"
                     // "__esm({ 'file.js'() { ... } })"
@@ -829,10 +915,14 @@ impl<'g> PrintContext<'_, 'g, '_> {
                             args.push(alloc, Arg { binding: binding(loc, repr.ast.module_ref), ..Default::default() });
                         }
                     }
-                    let value = wrap(stmts, args, false, self.cjs_runtime_ref);
+                    let value = wrap(args, false, self.cjs_runtime_ref);
                     // "var require_foo = __commonJS(...);"
+                    let body = stmts;
                     stmts = stmt_list.outside_wrapper_prefix;
-                    stmts.push(local(alloc, loc, binding(loc, repr.ast.wrapper_ref), value));
+                    stmts.push(PrintStmt::Wrapper {
+                        stmt: local(alloc, loc, binding(loc, repr.ast.wrapper_ref), value),
+                        body,
+                    });
                 }
                 graph::WrapESM => {
                     // The wrapper only needs to be "async" if there is a transitive async
@@ -842,11 +932,10 @@ impl<'g> PrintContext<'_, 'g, '_> {
                     let is_async = repr.meta.is_async_or_has_async_dependency;
                     // Hoist all top-level "var" and "function" declarations out of the closure
                     let mut decls = alloc.new_vec();
-                    let mut end = 0;
-                    for i in 0..stmts.len() {
-                        let mut stmt = std::mem::take(&mut stmts[i]);
-                        match stmt.data {
-                            S::SLocal(s) => {
+                    let mut body_stmts = Vec::with_capacity(stmts.len());
+                    for stmt in stmts {
+                        match stmt {
+                            PrintStmt::Owned(Stmt { loc: stmt_loc, data: S::SLocal(s) }) => {
                                 // Convert the declarations to assignments
                                 let mut wrap_identifier = |loc, r| {
                                     decls.push(alloc, Decl { binding: binding(loc, r), ..Default::default() });
@@ -862,29 +951,59 @@ impl<'g> PrintContext<'_, 'g, '_> {
                                     }
                                 }
                                 let Some(value) = value else { continue };
-                                stmt = expr_stmt(alloc, stmt.loc, value);
+                                body_stmts.push(PrintStmt::Owned(expr_stmt(alloc, stmt_loc, value)));
                             }
-                            S::SFunction(_) => {
+                            PrintStmt::Borrowed(s) | PrintStmt::BorrowedStripExport(s)
+                                if matches!(s.data, S::SLocal(_)) =>
+                            {
+                                let S::SLocal(local_stmt) = &s.data else { unreachable!() };
+                                // Convert the declarations to assignments
+                                let mut wrap_identifier = |loc, r| {
+                                    decls.push(alloc, Decl { binding: binding(loc, r), ..Default::default() });
+                                    identifier(alloc, loc, r)
+                                };
+                                let mut value = None;
+                                for decl in &local_stmt.decls {
+                                    let cloned = decl.clone_into_arena(alloc);
+                                    let binding =
+                                        convert_binding_to_expr(alloc, cloned.binding, &mut Some(&mut wrap_identifier));
+                                    if let Some(initializer) = cloned.value_or_nil {
+                                        value =
+                                            join_with_comma(alloc, value, Some(assign(alloc, binding, initializer)));
+                                    }
+                                }
+                                let Some(value) = value else { continue };
+                                body_stmts.push(PrintStmt::Owned(expr_stmt(alloc, s.loc, value)));
+                            }
+                            PrintStmt::Owned(Stmt { data: S::SFunction(_), .. }) => {
                                 stmt_list.outside_wrapper_prefix.push(stmt);
-                                continue;
                             }
-                            _ => {}
+                            PrintStmt::Borrowed(s) | PrintStmt::BorrowedStripExport(s)
+                                if matches!(s.data, S::SFunction(_)) =>
+                            {
+                                stmt_list.outside_wrapper_prefix.push(stmt);
+                            }
+                            other => {
+                                body_stmts.push(other);
+                            }
                         }
-                        stmts[end] = stmt;
-                        end += 1;
                     }
-                    stmts.truncate(end);
-                    let value = wrap(stmts, alloc.new_vec(), is_async, self.esm_runtime_ref);
+                    let value = wrap(alloc.new_vec(), is_async, self.esm_runtime_ref);
                     stmts = stmt_list.outside_wrapper_prefix;
                     // "var foo, bar;"
                     if !self.options.minify_syntax && !decls.is_empty() {
-                        stmts
-                            .push(Stmt { loc, data: S::SLocal(alloc.new_box(SLocal { decls, ..Default::default() })) });
+                        stmts.push(PrintStmt::Owned(Stmt {
+                            loc,
+                            data: S::SLocal(alloc.new_box(SLocal { decls, ..Default::default() })),
+                        }));
                         decls = alloc.new_vec();
                     }
                     // "var init_foo = __esm(...);"
                     decls.push(alloc, Decl { binding: binding(loc, repr.ast.wrapper_ref), value_or_nil: Some(value) });
-                    stmts.push(Stmt { loc, data: S::SLocal(alloc.new_box(SLocal { decls, ..Default::default() })) });
+                    stmts.push(PrintStmt::Wrapper {
+                        stmt: Stmt { loc, data: S::SLocal(alloc.new_box(SLocal { decls, ..Default::default() })) },
+                        body: body_stmts,
+                    });
                 }
                 graph::WrapNone => {}
             }
@@ -909,8 +1028,7 @@ impl<'g> PrintContext<'_, 'g, '_> {
             print_options.input_source_map = file.input_file.input_source_map.as_deref();
             print_options.line_offset_tables = &data_for_source_maps[source_index as usize].line_offset_tables;
         }
-        let tree = self.file_tree(alloc, repr, stmts);
-        let mut print_result = self.print(&tree, r, print_options);
+        let mut print_result = self.print_stmts(repr, &stmts, r, print_options);
         if file.input_file.loader == config::LoaderFile {
             let format = self.options.metafile_format.maybe_remove_whitespace(
                 b"\n        {\n          \"path\": %s,\n          \"kind\": \"file-loader\"\n        }",
@@ -927,7 +1045,7 @@ impl<'g> PrintContext<'_, 'g, '_> {
     }
 }
 
-impl PrintContext<'_, '_, '_> {
+impl<'g> PrintContext<'_, 'g, '_> {
     pub(crate) fn generate_entry_point_tail_js(
         &self,
         r: &dyn renamer::Renamer,
@@ -1215,12 +1333,12 @@ impl PrintContext<'_, '_, '_> {
         if stmts.is_empty() {
             return CompileResultJS::default();
         }
-        let tree = self.file_tree(alloc, repr, stmts);
+        let print_stmts: Vec<PrintStmt<'_, 'g>> = stmts.into_iter().map(PrintStmt::Owned).collect();
         // Indent the file if everything is wrapped in an IIFE
         // Convert the AST to JavaScript code
         let meta = |i| self.require_or_import_meta_for_source(i);
         let options = self.print_options(to_common_js_ref, to_esm_ref, &meta);
-        CompileResultJS { print_result: self.print(&tree, r, options), ..Default::default() }
+        CompileResultJS { print_result: self.print_stmts(repr, &print_stmts, r, options), ..Default::default() }
     }
 }
 

@@ -197,7 +197,7 @@ pub fn clone_linker_graph<'g>(
                     .collect();
 
                 // Clone the import records
-                let mut import_records = ast.import_records.clone();
+                let mut import_records = repr.import_records().to_vec();
 
                 // Add dynamic imports as additional entry points if code splitting is active
                 if code_splitting {
@@ -255,7 +255,7 @@ pub fn clone_linker_graph<'g>(
                 LinkerRepr::CSS(Box::new(LinkerCSSRepr {
                     ast,
                     js_source_index: repr.js_source_index,
-                    import_records: ast.import_records.clone(),
+                    import_records: repr.import_records().to_vec(),
                 }))
             }
             InputFileRepr::Copy(repr) => LinkerRepr::Copy(repr.clone()),
