@@ -163,65 +163,23 @@
             autocapitalize="off"
             aria-label="Source code editor"
           ></textarea>
-          <!-- 编辑器首屏 SVG 加载动画（Monaco 就绪后平滑淡出） -->
-          <div class="pane-loader pane-loader-dark" id="editor-loader" role="status" aria-live="polite">
-            <svg class="loader-emblem" width="76" height="76" viewBox="0 0 84 84" fill="none" aria-hidden="true">
+          <!-- 编辑器极简创意 SVG 加载图标 -->
+          <div class="pane-loader pane-loader-dark" id="editor-loader" role="status" aria-label="Loading editor">
+            <svg class="loader-emblem" width="52" height="52" viewBox="0 0 56 56" fill="none" aria-hidden="true">
               <defs>
-                <linearGradient id="ed-arc-grad" x1="0" y1="0" x2="84" y2="84" gradientUnits="userSpaceOnUse">
+                <linearGradient id="ed-hex-beam" x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stop-color="#f97316"/>
-                  <stop offset="60%" stop-color="#facc15"/>
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0.1"/>
-                </linearGradient>
-                <linearGradient id="ed-inner-grad" x1="84" y1="0" x2="0" y2="84" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#38bdf8"/>
-                  <stop offset="100%" stop-color="#818cf8" stop-opacity="0.15"/>
+                  <stop offset="55%" stop-color="#facc15"/>
+                  <stop offset="100%" stop-color="#38bdf8"/>
                 </linearGradient>
               </defs>
-              <circle cx="42" cy="42" r="35" stroke="#1e293b" stroke-width="2"/>
-              <g class="svg-spin-cw-42">
-                <circle cx="42" cy="42" r="35" stroke="url(#ed-arc-grad)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="74 146"/>
+              <polygon points="28,6 47.05,17 47.05,39 28,50 8.95,39 8.95,17" stroke="#1e293b" stroke-width="2" stroke-linejoin="round"/>
+              <polygon class="svg-hex-trace" points="28,6 47.05,17 47.05,39 28,50 8.95,39 8.95,17" stroke="url(#ed-hex-beam)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" pathLength="132" stroke-dasharray="44 88"/>
+              <g class="svg-core-pulse" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23,23.5 18.5,28 23,32.5" stroke="#38bdf8" stroke-width="2.1"/>
+                <polyline points="33,23.5 37.5,28 33,32.5" stroke="#38bdf8" stroke-width="2.1"/>
+                <line x1="29.8" y1="22" x2="26.2" y2="34" stroke="#f97316" stroke-width="2.1"/>
               </g>
-              <g class="svg-spin-ccw-42">
-                <circle cx="42" cy="42" r="26" stroke="url(#ed-inner-grad)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="42 122"/>
-              </g>
-              <g class="svg-breathe-42" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="34 35 27 42 34 49" stroke="#38bdf8" stroke-width="2.4"/>
-                <polyline points="50 35 57 42 50 49" stroke="#38bdf8" stroke-width="2.4"/>
-                <line x1="45" y1="33" x2="39" y2="51" stroke="#f97316" stroke-width="2.4"/>
-              </g>
-            </svg>
-            <div class="loader-title" id="editor-loader-text" data-i18n="loadingEditor">正在加载 Monaco 编辑器...</div>
-            <div class="loader-sub">TypeScript · React JSX · CSS IntelliSense</div>
-            <svg class="loader-skeleton" width="248" height="66" viewBox="0 0 248 66" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="ed-shimmer" x1="-100%" y1="0" x2="200%" y2="0">
-                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
-                  <stop offset="50%" stop-color="#ffffff" stop-opacity="0.16"/>
-                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-                  <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur="1.6s" repeatCount="indefinite"/>
-                </linearGradient>
-                <mask id="ed-code-mask">
-                  <rect x="0" y="2" width="42" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="48" y="2" width="76" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="130" y="2" width="54" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="16" y="16" width="52" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="74" y="16" width="112" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="16" y="30" width="90" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="112" y="30" width="62" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="32" y="44" width="136" height="7" rx="3.5" fill="#fff"/>
-                  <rect x="0" y="58" width="38" height="7" rx="3.5" fill="#fff"/>
-                </mask>
-              </defs>
-              <rect x="0" y="2" width="42" height="7" rx="3.5" fill="#c678dd" opacity="0.32"/>
-              <rect x="48" y="2" width="76" height="7" rx="3.5" fill="#61afef" opacity="0.28"/>
-              <rect x="130" y="2" width="54" height="7" rx="3.5" fill="#98c379" opacity="0.28"/>
-              <rect x="16" y="16" width="52" height="7" rx="3.5" fill="#e5c07b" opacity="0.26"/>
-              <rect x="74" y="16" width="112" height="7" rx="3.5" fill="#334155" opacity="0.65"/>
-              <rect x="16" y="30" width="90" height="7" rx="3.5" fill="#38bdf8" opacity="0.24"/>
-              <rect x="112" y="30" width="62" height="7" rx="3.5" fill="#334155" opacity="0.65"/>
-              <rect x="32" y="44" width="136" height="7" rx="3.5" fill="#334155" opacity="0.55"/>
-              <rect x="0" y="58" width="38" height="7" rx="3.5" fill="#c678dd" opacity="0.28"/>
-              <rect x="0" y="0" width="248" height="66" fill="url(#ed-shimmer)" mask="url(#ed-code-mask)"/>
             </svg>
           </div>
         </div>
@@ -267,55 +225,18 @@
             src="./preview.html"
             title="Live rendered preview"
           ></iframe>
-          <!-- 预览区首屏 SVG 加载动画（首次渲染完成后平滑淡出） -->
-          <div class="pane-loader pane-loader-light" id="preview-loader" role="status" aria-live="polite">
-            <svg class="loader-emblem" width="84" height="84" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+          <!-- 预览区极简创意 SVG 加载图标 -->
+          <div class="pane-loader pane-loader-light" id="preview-loader" role="status" aria-label="Loading preview">
+            <svg class="loader-emblem" width="52" height="52" viewBox="0 0 56 56" fill="none" aria-hidden="true">
               <defs>
-                <linearGradient id="pv-ring-grad" x1="0" y1="0" x2="96" y2="96" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#ea580c"/>
-                  <stop offset="55%" stop-color="#f59e0b"/>
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0.08"/>
-                </linearGradient>
-                <linearGradient id="pv-hex-grad" x1="26" y1="22" x2="70" y2="74" gradientUnits="userSpaceOnUse">
+                <linearGradient id="pv-hex-beam" x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stop-color="#ea580c"/>
                   <stop offset="100%" stop-color="#f59e0b"/>
                 </linearGradient>
               </defs>
-              <circle cx="48" cy="48" r="40" stroke="#e2e8f0" stroke-width="2.2"/>
-              <g class="svg-spin-cw-48">
-                <circle cx="48" cy="48" r="40" stroke="url(#pv-ring-grad)" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="84 168"/>
-              </g>
-              <g class="svg-spin-ccw-48">
-                <circle cx="48" cy="48" r="31" stroke="#fed7aa" stroke-width="1.8" stroke-dasharray="10 10" stroke-linecap="round"/>
-              </g>
-              <g class="svg-breathe-48">
-                <polygon points="48,26 67,37 67,59 48,70 29,59 29,37" fill="url(#pv-hex-grad)"/>
-                <polygon points="50,35 39,50 47.5,50 45.5,61 57,46 48.5,46" fill="#ffffff"/>
-              </g>
-            </svg>
-            <div class="loader-title" id="preview-loader-text" data-i18n="loadingPreview">正在启动 esb-rs WASM 编译内核...</div>
-            <div class="loader-sub">Zero-Copy WebAssembly · Chrome 80+ URL-ESM</div>
-            <svg class="loader-skeleton" width="248" height="84" viewBox="0 0 248 84" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="pv-shimmer" x1="-100%" y1="0" x2="200%" y2="0">
-                  <stop offset="0%" stop-color="#f97316" stop-opacity="0"/>
-                  <stop offset="50%" stop-color="#f97316" stop-opacity="0.14"/>
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0"/>
-                  <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur="1.6s" repeatCount="indefinite"/>
-                </linearGradient>
-                <mask id="pv-card-mask">
-                  <rect x="14" y="14" width="96" height="10" rx="5" fill="#fff"/>
-                  <rect x="192" y="12" width="42" height="14" rx="7" fill="#fff"/>
-                  <rect x="14" y="36" width="220" height="12" rx="6" fill="#fff"/>
-                  <rect x="14" y="56" width="168" height="12" rx="6" fill="#fff"/>
-                </mask>
-              </defs>
-              <rect x="0.75" y="0.75" width="246.5" height="82.5" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
-              <rect x="14" y="14" width="96" height="10" rx="5" fill="#cbd5e1" opacity="0.75"/>
-              <rect x="192" y="12" width="42" height="14" rx="7" fill="#ffedd5"/>
-              <rect x="14" y="36" width="220" height="12" rx="6" fill="#e2e8f0" opacity="0.8"/>
-              <rect x="14" y="56" width="168" height="12" rx="6" fill="#e2e8f0" opacity="0.65"/>
-              <rect x="0" y="0" width="248" height="84" fill="url(#pv-shimmer)" mask="url(#pv-card-mask)"/>
+              <polygon points="28,6 47.05,17 47.05,39 28,50 8.95,39 8.95,17" stroke="#e2e8f0" stroke-width="2" stroke-linejoin="round"/>
+              <polygon class="svg-hex-trace" points="28,6 47.05,17 47.05,39 28,50 8.95,39 8.95,17" stroke="url(#pv-hex-beam)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" pathLength="132" stroke-dasharray="44 88"/>
+              <polygon class="svg-core-pulse" points="29.5,18 21,29.5 27.5,29.5 26,38 35,26.5 28.5,26.5" fill="url(#pv-hex-beam)"/>
             </svg>
           </div>
         </div>

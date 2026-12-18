@@ -57,9 +57,6 @@ const I18N = {
     stressDesc: "100 KB ~ 20 MB 实时压测",
     btnStressBench: "多轮吞吐压测",
     stressRunning: "压测中...",
-    loadingEditor: "正在加载 Monaco 编辑器...",
-    loadingPreview: "正在启动 esb-rs WASM 编译内核...",
-    loadingPreviewCompile: "正在编译 TSX 与 CSS 并渲染预览...",
   },
   en: {
     navPlayground: "Playground",
@@ -109,9 +106,6 @@ const I18N = {
     stressDesc: "100 KB – 20 MB Benchmark",
     btnStressBench: "Multi-Round Bench",
     stressRunning: "Benchmarking...",
-    loadingEditor: "Loading Monaco Editor...",
-    loadingPreview: "Booting esb-rs WASM Kernel...",
-    loadingPreviewCompile: "Compiling TSX & CSS preview...",
   },
 };
 
@@ -145,7 +139,6 @@ const elExampleList = document.getElementById("example-list");
 const elMonacoHost = document.getElementById("monaco-host");
 const elEditorLoader = document.getElementById("editor-loader");
 const elPreviewLoader = document.getElementById("preview-loader");
-const elPreviewLoaderText = document.getElementById("preview-loader-text");
 const elEditor = document.getElementById("code-editor");
 const elLineNumbers = document.getElementById("line-numbers");
 var monacoEditor = null;
@@ -524,10 +517,7 @@ async function compileAndRun(manual) {
   elPreviewMeta.textContent = "target: " + target + (minify ? " · minify" : "");
   elWasmDot.className = "dot loading";
   elTelemetryText.textContent = t("btnRunning");
-  if (elPreviewLoader && !elPreviewLoader.classList.contains("is-hidden")) {
-    if (elPreviewLoaderText) elPreviewLoaderText.textContent = t("loadingPreviewCompile");
-  } else if (elPreviewLoader && tsxSource.length >= 400 * 1024) {
-    if (elPreviewLoaderText) elPreviewLoaderText.textContent = t("loadingPreviewCompile");
+  if (elPreviewLoader && elPreviewLoader.classList.contains("is-hidden") && tsxSource.length >= 400 * 1024) {
     elPreviewLoader.classList.add("is-compiling");
     elPreviewLoader.classList.remove("is-hidden");
   }
