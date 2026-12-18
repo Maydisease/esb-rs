@@ -36,8 +36,11 @@ pub fn scan_bundle<'a>(
     timer: &mut helpers::Timer,
 ) -> Bundle<'a> {
     // Note: Native plugins may wait for another file's onLoad or onResolve.
-    // Dispatch such parses in a scope, which also joins workers on cancellation.
-    // Without hooks we can consume the same work queue synchronously.
+    // Dispatch such parses with unbounded scoped threads so mutually dependent
+    // hooks cannot deadlock, while joining workers on cancellation.
+    // Without hooks, parse files in parallel using a lazy bounded worker pool
+    // (capped at available_parallelism) so multi-file builds scale across cores
+    // without spawning one OS thread per file.
     #[cfg(not(target_arch = "wasm32"))]
     if options.plugins.iter().any(|p| !p.on_load.is_empty() || !p.on_resolve.is_empty()) {
         return std::thread::scope(|scope| {
@@ -54,6 +57,83 @@ pub fn scan_bundle<'a>(
                 }),
             )
         });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if options.mode == config::ModeBundle || entry_points.len() > 1 || !options.inject_paths.is_empty() {
+        let max_workers = std::thread::available_parallelism().map_or(1, usize::from);
+        if max_workers > 1 {
+            struct PoolState<'a> {
+                jobs: VecDeque<ParseJob<'a>>,
+                idle_workers: usize,
+                spawned_workers: usize,
+                closed: bool,
+            }
+            struct PoolClose<'p, 'a> {
+                state: &'p std::sync::Mutex<PoolState<'a>>,
+                condvar: &'p std::sync::Condvar,
+            }
+            impl Drop for PoolClose<'_, '_> {
+                fn drop(&mut self) {
+                    let mut guard = self.state.lock().unwrap();
+                    guard.closed = true;
+                    self.condvar.notify_all();
+                }
+            }
+
+            let state = std::sync::Mutex::new(PoolState {
+                jobs: VecDeque::new(),
+                idle_workers: 0,
+                spawned_workers: 0,
+                closed: false,
+            });
+            let condvar = std::sync::Condvar::new();
+            return std::thread::scope(|scope| {
+                let _close = PoolClose { state: &state, condvar: &condvar };
+                let state_ref = &state;
+                let condvar_ref = &condvar;
+                let dispatch = |job: ParseJob<'a>| {
+                    let spawn_worker = {
+                        let mut guard = state_ref.lock().unwrap();
+                        guard.jobs.push_back(job);
+                        if guard.idle_workers >= guard.jobs.len() {
+                            condvar_ref.notify_one();
+                            false
+                        } else if guard.spawned_workers < max_workers {
+                            guard.spawned_workers += 1;
+                            true
+                        } else {
+                            if guard.idle_workers > 0 {
+                                condvar_ref.notify_one();
+                            }
+                            false
+                        }
+                    };
+                    if spawn_worker {
+                        scope.spawn(move || loop {
+                            let job = {
+                                let mut guard = state_ref.lock().unwrap();
+                                loop {
+                                    if let Some(job) = guard.jobs.pop_front() {
+                                        break Some(job);
+                                    }
+                                    if guard.closed {
+                                        break None;
+                                    }
+                                    guard.idle_workers += 1;
+                                    guard = condvar_ref.wait(guard).unwrap();
+                                    guard.idle_workers -= 1;
+                                }
+                            };
+                            match job {
+                                Some(job) => job(),
+                                None => return,
+                            }
+                        });
+                    }
+                };
+                scan_with_dispatch(call, log, fs, caches, entry_points, options, timer, Some(&dispatch))
+            });
+        }
     }
     scan_with_dispatch(call, log, fs, caches, entry_points, options, timer, None)
 }

@@ -435,41 +435,79 @@ impl Bundle<'_> {
         let file_count = self.files.len();
         let ascii_only = options.ascii_only;
         let exclude_sources_content = options.exclude_sources_content;
+        let compute_one = move |source: &logger::Source,
+                                sm: Option<&sourcemap::SourceMap>,
+                                approximate_line_count: i32|
+              -> DataForSourceMap {
+            let mut result = DataForSourceMap {
+                line_offset_tables: sourcemap::generate_line_offset_tables(&source.contents, approximate_line_count),
+                quoted_contents: Vec::new(),
+            };
+            if !exclude_sources_content {
+                if let Some(sm) = sm {
+                    // Complex case: nested source map
+                    result.quoted_contents = Vec::with_capacity(sm.sources.len());
+                    for i in 0..sm.sources.len() {
+                        // Missing contents become a "null" literal
+                        let mut quoted_contents = None;
+                        if let Some(value) = sm.sources_content.get(i) {
+                            if !value.quoted.is_empty() && (!ascii_only || !is_ascii_only(&value.quoted)) {
+                                // Just use the value directly from the input file
+                                quoted_contents = Some(value.quoted.clone());
+                            } else if let Some(value) = &value.value {
+                                // Re-quote non-ASCII values if output is ASCII-only.
+                                // Also quote values that haven't been quoted yet
+                                // (happens when the entire "sourcesContent" array is
+                                // absent and the source has been found on the file
+                                // system using the "sources" array).
+                                quoted_contents =
+                                    Some(helpers::quote_for_json(&helpers::utf16_to_string(value), ascii_only));
+                            }
+                        }
+                        result.quoted_contents.push(quoted_contents.unwrap_or_else(|| b"null".to_vec()));
+                    }
+                } else {
+                    // Simple case: no nested source map
+                    result.quoted_contents = vec![helpers::quote_for_json(&source.contents, ascii_only)];
+                }
+            }
+            result
+        };
+
         let compute = move || -> Arc<[DataForSourceMap]> {
             let mut results = Vec::with_capacity(file_count);
             results.resize_with(file_count, DataForSourceMap::default);
-            for (source_index, source, sm, approximate_line_count) in tasks {
-                let result = &mut results[source_index as usize];
-                result.line_offset_tables =
-                    sourcemap::generate_line_offset_tables(&source.contents, approximate_line_count);
-                if !exclude_sources_content {
-                    if let Some(sm) = sm {
-                        // Complex case: nested source map
-                        result.quoted_contents = Vec::with_capacity(sm.sources.len());
-                        for i in 0..sm.sources.len() {
-                            // Missing contents become a "null" literal
-                            let mut quoted_contents = None;
-                            if let Some(value) = sm.sources_content.get(i) {
-                                if !value.quoted.is_empty() && (!ascii_only || !is_ascii_only(&value.quoted)) {
-                                    // Just use the value directly from the input file
-                                    quoted_contents = Some(value.quoted.clone());
-                                } else if let Some(value) = &value.value {
-                                    // Re-quote non-ASCII values if output is ASCII-only.
-                                    // Also quote values that haven't been quoted yet
-                                    // (happens when the entire "sourcesContent" array is
-                                    // absent and the source has been found on the file
-                                    // system using the "sources" array).
-                                    quoted_contents =
-                                        Some(helpers::quote_for_json(&helpers::utf16_to_string(value), ascii_only));
-                                }
-                            }
-                            result.quoted_contents.push(quoted_contents.unwrap_or_else(|| b"null".to_vec()));
+            #[cfg(not(target_arch = "wasm32"))]
+            if tasks.len() > 1 {
+                let workers = std::thread::available_parallelism().map_or(1, usize::from).min(tasks.len());
+                if workers > 1 {
+                    let step = tasks.len().div_ceil(workers);
+                    let computed: Vec<Vec<(u32, DataForSourceMap)>> = std::thread::scope(|scope| {
+                        let handles: Vec<_> = tasks
+                            .chunks(step)
+                            .map(|chunk| {
+                                scope.spawn(|| {
+                                    chunk
+                                        .iter()
+                                        .map(|(source_index, source, sm, approximate_line_count)| {
+                                            (*source_index, compute_one(source, sm.as_deref(), *approximate_line_count))
+                                        })
+                                        .collect::<Vec<_>>()
+                                })
+                            })
+                            .collect();
+                        handles.into_iter().map(|h| h.join().unwrap()).collect()
+                    });
+                    for group in computed {
+                        for (source_index, data) in group {
+                            results[source_index as usize] = data;
                         }
-                    } else {
-                        // Simple case: no nested source map
-                        result.quoted_contents = vec![helpers::quote_for_json(&source.contents, ascii_only)];
                     }
+                    return results.into();
                 }
+            }
+            for (source_index, source, sm, approximate_line_count) in tasks {
+                results[source_index as usize] = compute_one(&source, sm.as_deref(), approximate_line_count);
             }
             results.into()
         };
