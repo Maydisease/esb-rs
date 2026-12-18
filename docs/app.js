@@ -186,6 +186,14 @@ function roundMs(ms) {
   return Math.round(ms * 100) / 100;
 }
 
+function formatClockNow() {
+  var d = new Date();
+  var hh = String(d.getHours()).padStart(2, "0");
+  var mm = String(d.getMinutes()).padStart(2, "0");
+  var ss = String(d.getSeconds()).padStart(2, "0");
+  return hh + ":" + mm + ":" + ss;
+}
+
 function applyI18n() {
   var nodes = document.querySelectorAll("[data-i18n]");
   for (var i = 0; i < nodes.length; i++) {
@@ -551,14 +559,16 @@ async function compileAndRun(manual) {
     elStatCss.textContent = formatSize(origCssBytes) + " → " + formatSize(outCssBytes) + " · " + cssMs + " ms";
 
     runCount += 1;
+    var compiledAt = formatClockNow();
     var totalMs = roundMs(jsMs + cssMs);
     var totalInBytes = origJsBytes + origCssBytes;
     var mbPerSec = totalMs > 0 ? Math.round((totalInBytes / (1024 * 1024) / (totalMs / 1000)) * 10) / 10 : 0;
+    elPreviewMeta.textContent = "target: " + target + (minify ? " · minify" : "") + " · " + compiledAt;
     elWasmDot.className = "dot";
     elTelemetryText.textContent =
       totalInBytes >= 100 * 1024
-        ? "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms (" + mbPerSec + " MB/s) · " + formatSize(totalInBytes)
-        : "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms · JS 772 KiB";
+        ? "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms (" + mbPerSec + " MB/s) · " + formatSize(totalInBytes) + " · " + compiledAt
+        : "🦀 #" + runCount + " " + t("compileDone") + " " + totalMs + " ms · " + compiledAt;
 
     var pill = document.getElementById("telemetry-pill");
     if (pill) {
