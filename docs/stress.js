@@ -6,6 +6,9 @@ export const STRESS_PRESETS = [
   { id: "1mb", label: "1 MB", targetTsxBytes: 1024 * 1024, targetCssBytes: 100 * 1024 },
   { id: "3mb", label: "3 MB", targetTsxBytes: 3 * 1024 * 1024, targetCssBytes: 180 * 1024 },
   { id: "5mb", label: "5 MB", targetTsxBytes: 5 * 1024 * 1024, targetCssBytes: 250 * 1024 },
+  { id: "10mb", label: "10 MB", targetTsxBytes: 10 * 1024 * 1024, targetCssBytes: 350 * 1024 },
+  { id: "15mb", label: "15 MB", targetTsxBytes: 15 * 1024 * 1024, targetCssBytes: 450 * 1024 },
+  { id: "20mb", label: "20 MB", targetTsxBytes: 20 * 1024 * 1024, targetCssBytes: 550 * 1024 },
 ];
 
 function makeModuleBlock(idx) {

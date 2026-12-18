@@ -51,8 +51,8 @@ const I18N = {
     compileErr: "编译出错",
     lines: "行",
     stressTitle: "大文件压测",
-    stressDesc: "100 KB ~ 5 MB 实时压测",
-    btnStressBench: "⚡ 10 轮吞吐压测",
+    stressDesc: "100 KB ~ 20 MB 实时压测",
+    btnStressBench: "⚡ 多轮吞吐压测",
     stressRunning: "⏳ 压测中...",
   },
   en: {
@@ -99,8 +99,8 @@ const I18N = {
     compileErr: "Compile error",
     lines: "Ln",
     stressTitle: "Large File Stress",
-    stressDesc: "100 KB – 5 MB Benchmark",
-    btnStressBench: "⚡ Run 10-Round Bench",
+    stressDesc: "100 KB – 20 MB Benchmark",
+    btnStressBench: "⚡ Multi-Round Bench",
     stressRunning: "⏳ Benchmarking...",
   },
 };
@@ -612,27 +612,33 @@ elBtnStressBench.addEventListener("click", async function () {
   var tsxSource = state.files.tsx;
   var cssSource = state.files.css;
   var totalBytes = new TextEncoder().encode(tsxSource).length + new TextEncoder().encode(cssSource).length;
+  var isHuge = totalBytes >= 8 * 1024 * 1024;
+  var warmups = isHuge ? 1 : 2;
+  var rounds = isHuge ? 5 : 10;
 
   elBtnStressBench.disabled = true;
   elBtnStressBench.textContent = t("stressRunning");
   elStressBenchResult.classList.remove("hidden");
   elStressBenchResult.textContent =
     state.lang === "zh"
-      ? "正在预热 2 轮并连续编译 10 轮（总输入 " + formatSize(totalBytes) + "）..."
-      : "Warming up (2 runs) and benchmarking 10 rounds (" + formatSize(totalBytes) + ")...";
+      ? "正在预热 " + warmups + " 轮（总输入 " + formatSize(totalBytes) + "）..."
+      : "Warming up (" + warmups + " runs, " + formatSize(totalBytes) + ")...";
 
   try {
     var jsOpts = { loader: "tsx", format: "esm", target: state.target, minify: state.minify, sourcefile: "App.tsx" };
     var cssOpts = { loader: "css", target: state.target, minify: state.minify, sourcefile: "styles.css" };
 
-    // 2 warmups
-    for (var w = 0; w < 2; w++) {
+    for (var w = 0; w < warmups; w++) {
       await transform(tsxSource, jsOpts);
       await transform(cssSource, cssOpts);
     }
 
     var times = [];
-    for (var r = 0; r < 10; r++) {
+    for (var r = 0; r < rounds; r++) {
+      elStressBenchResult.textContent =
+        state.lang === "zh"
+          ? "⏳ 正在执行第 " + (r + 1) + " / " + rounds + " 轮压测（" + formatSize(totalBytes) + "）..."
+          : "⏳ Running round " + (r + 1) + " / " + rounds + " (" + formatSize(totalBytes) + ")...";
       var t0 = nowMs();
       await transform(tsxSource, jsOpts);
       await transform(cssSource, cssOpts);
@@ -640,12 +646,15 @@ elBtnStressBench.addEventListener("click", async function () {
     }
     times.sort(function (a, b) { return a - b; });
     var best = roundMs(times[0]);
-    var med = roundMs((times[4] + times[5]) / 2);
-    var p95 = roundMs(times[9]);
+    var mid = Math.floor(times.length / 2);
+    var med = roundMs(times.length % 2 === 1 ? times[mid] : (times[mid - 1] + times[mid]) / 2);
+    var p95 = roundMs(times[times.length - 1]);
     var mbps = med > 0 ? Math.round((totalBytes / (1024 * 1024) / (med / 1000)) * 10) / 10 : 0;
 
     elStressBenchResult.textContent =
-      "⚡ 10 轮实测 (" +
+      "⚡ " +
+      rounds +
+      " 轮实测 (" +
       formatSize(totalBytes) +
       " · target=" +
       state.target +
@@ -654,7 +663,7 @@ elBtnStressBench.addEventListener("click", async function () {
       best +
       " ms | Median: " +
       med +
-      " ms | p95: " +
+      " ms | Max: " +
       p95 +
       " ms | 吞吐: " +
       mbps +
