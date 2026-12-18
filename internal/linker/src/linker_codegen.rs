@@ -2,15 +2,15 @@
 #![allow(dead_code)]
 use crate::linker_codegen_js::PrintContext;
 use crate::types::*;
+use go_std::{FxHashMap as HashMap, FxHashSet as HashSet};
 use helpers::Joiner;
-use std::collections::{HashMap, HashSet};
 use OutputPieceIndexKind::*;
 
 impl Default for ChunkInfo<'_> {
     fn default() -> Self {
         Self {
             unique_key: vec![],
-            files_with_parts_in_chunk: HashMap::new(),
+            files_with_parts_in_chunk: HashMap::default(),
             entry_bits: Default::default(),
             cross_chunk_imports: vec![],
             chunk_repr: ChunkRepr::JS(Box::default()),
@@ -365,8 +365,8 @@ impl PrintContext<'_, '_, '_> {
         }
         let mut unique_first_party_comments = vec![];
         let mut third_party_comments = Vec::<ThirdPartyEntry>::new();
-        let mut has_first_party_comment = HashSet::new();
-        let mut identical = HashMap::new();
+        let mut has_first_party_comment = HashSet::default();
+        let mut identical = HashMap::default();
         for entry in list {
             let source = &self.graph.files[entry.source_index as usize].input_file.source;
             let mut package_path = vec![];

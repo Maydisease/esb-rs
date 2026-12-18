@@ -1,5 +1,5 @@
 // Replay the textual scope forests from tools/oracle/renamer/main.go.
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 
 use ast::{Ref, Symbol, SymbolMap};
 use esbuild_renamer::*;
@@ -202,7 +202,7 @@ fn check_invalid(line: usize, fields: &[&str]) {
         link: ast::AtomicRef::new(ast::INVALID_REF),
         ..Default::default()
     });
-    let mut num = new_number_renamer(&symbols, HashMap::new());
+    let mut num = new_number_renamer(&symbols, HashMap::default());
     num.add_top_level_symbol(Ref::default());
     assert_eq!(num.name_for_symbol(Ref::default()), fields[3].as_bytes(), "invalid name at {line}");
 }
@@ -236,14 +236,14 @@ fn assigned(input: &str, histogram: &str) -> (String, String) {
     for (tree, symbols) in f.trees.iter().zip(&mut f.symbols.symbols_for_source) {
         first.union_max(assign_nested_scope_slots(tree, ScopeId(0), symbols));
     }
-    let mut num = new_number_renamer(&f.symbols, HashMap::new());
+    let mut num = new_number_renamer(&f.symbols, HashMap::default());
     for &r in &f.top {
         num.add_top_level_symbol(r);
     }
     num.assign_names_by_scope(
         &f.trees.iter().enumerate().map(|(i, t)| (i as u32, (t, t[ScopeId(0)].children.as_slice()))).collect(),
     );
-    let mut min = new_minify_renamer(&f.symbols, first, HashMap::new());
+    let mut min = new_minify_renamer(&f.symbols, first, HashMap::default());
     let mut top = Vec::new();
     min.accumulate_symbol_use_counts(&mut top, &f.uses, &f.stable);
     top.sort_by_key(StableSymbolCount::sort_key);

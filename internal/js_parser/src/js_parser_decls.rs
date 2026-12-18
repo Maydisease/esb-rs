@@ -1146,7 +1146,7 @@ impl<'a> Parser<'a> {
             // "import './foo.json' assert { type: 'json' }"
             // "import './foo.json' with { type: 'json' }"
             let mut entries = Vec::new();
-            let mut duplicates = HashMap::new();
+            let mut duplicates = HashMap::default();
             let keyword = if self.lexer.token != TWith { ast::AssertKeyword } else { ast::WithKeyword };
             let keyword_loc = self.save_expr_comments_here();
             self.lexer.next()?;

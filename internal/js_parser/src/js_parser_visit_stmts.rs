@@ -352,7 +352,7 @@ impl<'a> Parser<'a> {
         let mut visited = alloc.vec_with_capacity(stmts.len());
         let mut before = alloc.new_vec();
         let mut after = alloc.new_vec();
-        let mut preprocessed_enums = HashMap::new();
+        let mut preprocessed_enums = HashMap::default();
         if !self.scopes_in_order_for_enum.is_empty() {
             // Preprocess TypeScript enums to improve code generation. Otherwise
             // uses of an enum before that enum has been declared won't be inlined:
@@ -424,7 +424,7 @@ impl<'a> Parser<'a> {
             let mut let_decls = alloc.new_vec();
             let mut var_decls = alloc.new_vec();
             let mut non_fn_stmts = alloc.new_vec();
-            let mut fn_stmts = HashMap::new();
+            let mut fn_stmts = HashMap::default();
             for stmt in &mut before {
                 let S::SFunction(s) = &mut stmt.data else {
                     // We may get non-function statements here in certain scenarios such as when "KeepNames" is enabled

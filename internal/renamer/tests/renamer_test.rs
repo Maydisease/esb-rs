@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 use std::thread;
 
 use ast::{Ref, SlotCounts, Symbol};
@@ -34,13 +34,13 @@ fn parallel_symbol_counts() {
     let link2 = symbol("link2");
     link2.set_link(r(2));
     symbols.symbols_for_source[0] = vec![jsx, other, link, link2, symbol("top")];
-    let mut min = new_minify_renamer(&symbols, SlotCounts([2, 0, 0, 0]), HashMap::new());
+    let mut min = new_minify_renamer(&symbols, SlotCounts([2, 0, 0, 0]), HashMap::default());
     let mut top = thread::scope(|scope| {
         let workers: Vec<_> = (0..8)
             .map(|_| {
                 scope.spawn(|| {
                     let mut top = Vec::new();
-                    let uses = HashMap::from([(r(3), SymbolUse { count_estimate: 1 })]);
+                    let uses: HashMap<_, _> = [(r(3), SymbolUse { count_estimate: 1 })].into_iter().collect();
                     for _ in 0..1000 {
                         min.accumulate_symbol_use_counts(&mut top, &uses, &[9]);
                     }
@@ -77,7 +77,7 @@ fn nested_names_in_many_files() {
         tree.new_scope(root);
         trees.push(tree);
     }
-    let mut num = new_number_renamer(&symbols, HashMap::new());
+    let mut num = new_number_renamer(&symbols, HashMap::default());
     num.add_top_level_symbol(Ref::default());
     let roots = [ScopeId(0)];
     let jobs = trees.iter().enumerate().map(|(i, t)| (i as u32, (t, roots.as_slice()))).collect();
@@ -112,7 +112,7 @@ fn ten_thousand_nested_scopes() {
     let slots = assign_nested_scope_slots(&tree, root, &mut symbols.symbols_for_source[0]);
     assert_eq!(slots, SlotCounts([1, 0, 0, 0]));
     let mut num = new_number_renamer(&symbols, reserved);
-    num.assign_names_by_scope(&HashMap::from([(0, (&tree, tree[root].children.as_slice()))]));
+    num.assign_names_by_scope(&[(0, (&tree, tree[root].children.as_slice()))].into_iter().collect());
     assert_eq!(num.name_for_symbol(local), "a2".as_bytes());
 }
 
@@ -120,7 +120,7 @@ fn ten_thousand_nested_scopes() {
 fn zero_and_wrapping_reserved_counts() {
     let mut symbols = ast::new_symbol_map(1);
     symbols.symbols_for_source[0] = vec![symbol("a"), symbol("b")];
-    let reserved = HashMap::from([(b"a".to_vec(), 0), (b"b".to_vec(), u32::MAX)]);
+    let reserved: HashMap<_, _> = [(b"a".to_vec(), 0), (b"b".to_vec(), u32::MAX)].into_iter().collect();
     let a = Ref::default();
     let b = Ref { inner_index: 1, ..a };
     let mut num = new_number_renamer(&symbols, reserved.clone());

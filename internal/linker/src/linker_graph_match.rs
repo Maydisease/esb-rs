@@ -2,8 +2,8 @@
 
 use crate::types::{ImportTracker, LinkerContext};
 use go_std::strconv::quote;
+use go_std::FxHashSet as HashSet;
 use graph::LinkerRepr;
-use std::collections::HashSet;
 
 // Note: These are Go's type assertions on the mutable linker representation.
 // Keep the borrow of that representation independent of the cached AST lifetime.

@@ -1,5 +1,5 @@
 //! The first half of internal/linker/linker.go.
-use std::collections::{HashMap, HashSet};
+use go_std::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Arc, Mutex};
 
 use crate::linker_graph_match::LinkerFileExt;
@@ -154,7 +154,7 @@ fn link_after_clone<'g, 'o>(
         graph,
         chunks: Vec::new(),
         cycle_detector: Vec::new(),
-        mangled_props: HashMap::new(),
+        mangled_props: HashMap::default(),
         unbound_module_ref: ast::INVALID_REF,
         cjs_runtime_ref: ast::INVALID_REF,
         esm_runtime_ref: ast::INVALID_REF,
@@ -186,7 +186,8 @@ fn link_after_clone<'g, 'o>(
     // be consistent across all chunks, or the generated code will break
     c.timer.begin("Waiting for mangle cache");
     {
-        let mut mangle = |cache: Option<&mut config::MangleCache>, used: &mut HashMap<Vec<u8>, bool>| {
+        let mut mangle = |cache: Option<&mut config::MangleCache>,
+                          used: &mut std::collections::HashMap<Vec<u8>, bool>| {
             c.timer.end("Waiting for mangle cache");
             c.mangle_props(cache);
             c.mangle_local_css(used);
@@ -195,7 +196,7 @@ fn link_after_clone<'g, 'o>(
             update(&mut mangle);
         } else {
             // Note: A standalone caller may omit the shared cache callback.
-            mangle(None, &mut HashMap::new());
+            mangle(None, &mut std::collections::HashMap::new());
         }
     }
 
@@ -271,7 +272,7 @@ impl<'g> LinkerContext<'g, '_> {
 
         // Reserve all JS keywords
         // Note: js_lexer::keywords is a match, so query it while generating names.
-        let mut reserved_props = HashSet::new();
+        let mut reserved_props = HashSet::default();
 
         // Reserve all target properties in the cache
         if let Some(cache) = mangle_cache.as_deref() {
@@ -282,7 +283,7 @@ impl<'g> LinkerContext<'g, '_> {
 
         // Merge all mangled property symbols together
         let mut freq = ast::CharFreq::default();
-        let mut merged_props = HashMap::new();
+        let mut merged_props = HashMap::default();
         for &source_index in &self.graph.reachable_files {
             // Don't mangle anything in the runtime code
             if source_index == runtime::SOURCE_INDEX {
@@ -356,10 +357,10 @@ impl<'g> LinkerContext<'g, '_> {
         sorted
     }
 
-    pub(crate) fn mangle_local_css(&mut self, used_local_names: &mut HashMap<Vec<u8>, bool>) {
+    pub(crate) fn mangle_local_css(&mut self, used_local_names: &mut std::collections::HashMap<Vec<u8>, bool>) {
         self.timer.begin("Mangle local CSS");
-        let mut global_names = HashSet::new();
-        let mut local_names = HashSet::new();
+        let mut global_names = HashSet::default();
+        let mut local_names = HashSet::default();
 
         // Collect all local and global CSS names
         let mut freq = ast::CharFreq::default();
@@ -400,7 +401,7 @@ impl<'g> LinkerContext<'g, '_> {
                 used_local_names.insert(name, true);
             }
         } else {
-            let mut name_counts = HashMap::new();
+            let mut name_counts = HashMap::default();
             for symbol_count in sorted {
                 let r = symbol_count.r#ref;
                 let symbol = self.graph.symbols.get(r);
@@ -640,7 +641,7 @@ impl<'g> LinkerContext<'g, '_> {
                 continue;
             }
             // Find all uses in this chunk of symbols from other chunks
-            let mut imports: HashMap<u32, Vec<CrossChunkImportItem>> = HashMap::new();
+            let mut imports: HashMap<u32, Vec<CrossChunkImportItem>> = HashMap::default();
             for r in std::mem::take(&mut metas[index].imports) {
                 // Ignore uses that aren't top-level symbols
                 let other = self.graph.symbols.get(r).chunk_index;

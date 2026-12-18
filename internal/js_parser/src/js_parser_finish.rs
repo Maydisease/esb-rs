@@ -95,7 +95,7 @@ fn parse_impl<'a>(alloc: Alloc<'a>, log: Log, source: &'a Source, mut options: O
     // Insert any injected import statements now that symbols have been declared
     for file in p.options.injected_files {
         let mut exports_no_conflict = StdVec::with_capacity(file.exports.len());
-        let mut symbols = HashMap::new();
+        let mut symbols = HashMap::default();
         if !file.define_name.is_empty() {
             let r = p.new_symbol(ast::SymbolOther, file.define_name.as_bytes());
             p.scopes[p.module_scope].generated.push(r);
@@ -204,7 +204,7 @@ fn parse_impl<'a>(alloc: Alloc<'a>, log: Log, source: &'a Source, mut options: O
         // When tree shaking is disabled, everything comes in a single part
         parts = p.append_part(parts, stmts);
     } else {
-        let mut preprocessed_enums = HashMap::new();
+        let mut preprocessed_enums = HashMap::default();
         if !p.scopes_in_order_for_enum.is_empty() {
             // Preprocess TypeScript enums to improve code generation. Otherwise
             // uses of an enum before that enum has been declared won't be inlined:
@@ -834,8 +834,8 @@ impl<'a> Parser<'a> {
         }
         // Insert imports for each glob pattern
         for glob in take(&mut self.glob_pattern_imports) {
-            let symbols =
-                HashMap::from([(glob.name, ast::LocRef { loc: glob.approximate_range.loc, r#ref: glob.r#ref })]);
+            let mut symbols = HashMap::default();
+            symbols.insert(glob.name, ast::LocRef { loc: glob.approximate_range.loc, r#ref: glob.r#ref });
             let index = self.generate_import_stmt(
                 helpers::glob_pattern_to_string(&glob.parts).into_bytes(),
                 glob.approximate_range,

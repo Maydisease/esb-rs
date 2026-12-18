@@ -1,7 +1,7 @@
 //! Port of esbuild's "internal/js_parser/json_parser.go".
 
+use go_std::FxHashMap as HashMap;
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
 
 use arena::Alloc;
 use go_std::strconv;
@@ -86,7 +86,7 @@ impl<'a> JsonParser<'a, '_> {
                 }
             };
             self.lexer.next()?;
-            parents.push((Expr { loc, data }, HashMap::new()));
+            parents.push((Expr { loc, data }, HashMap::default()));
         }
     }
 

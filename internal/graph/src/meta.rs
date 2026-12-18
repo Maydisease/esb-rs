@@ -3,7 +3,7 @@
 // The code in this file represents data that is required by the compile phase
 // of the bundler but that is not required by the scan phase.
 
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 
 pub use WrapKind::*;
 

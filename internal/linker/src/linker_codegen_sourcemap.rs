@@ -2,8 +2,8 @@
 #![allow(dead_code)]
 
 use crate::linker_codegen_js::PrintContext;
+use go_std::FxHashMap as HashMap;
 use sourcemap::{LineColumnOffset, MappingsBuffer, SourceMapPieces, SourceMapState};
-use std::collections::HashMap;
 
 #[derive(Default)]
 pub(crate) struct CompileResultForSourceMap {
@@ -25,7 +25,7 @@ impl PrintContext<'_, '_, '_> {
         j.add_string("{\n  \"version\": 3");
 
         // Only write out the sources for a given source index once
-        let mut source_index_to_sources_index = HashMap::new();
+        let mut source_index_to_sources_index = HashMap::default();
 
         // Generate the "sources" and "sourcesContent" arrays
         struct Item<'a> {

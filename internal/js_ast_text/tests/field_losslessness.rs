@@ -4,7 +4,7 @@
 
 #![allow(non_snake_case, unused_imports, clippy::all)]
 
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 use std::sync::Arc;
 
 use arena::{Alloc, Arena};
@@ -25,7 +25,7 @@ fn ast_base<'a>(alloc: Alloc<'a>) -> AST<'a> {
         module_type_data: ModuleTypeData::default(),
         parts: vec![Part { stmts: alloc.new_vec(), ..Default::default() }],
         symbols: Vec::new(),
-        expr_comments: HashMap::new(),
+        expr_comments: HashMap::default(),
         scopes,
         module_scope: root,
         char_freq: None,
@@ -33,14 +33,14 @@ fn ast_base<'a>(alloc: Alloc<'a>) -> AST<'a> {
         hashbang: &[],
         directives: Vec::new(),
         url_for_css: String::new(),
-        top_level_symbol_to_parts_from_parser: HashMap::new(),
-        ts_enums: HashMap::new(),
-        const_values: HashMap::new(),
-        mangled_props: HashMap::new(),
-        reserved_props: HashMap::new(),
+        top_level_symbol_to_parts_from_parser: HashMap::default(),
+        ts_enums: HashMap::default(),
+        const_values: HashMap::default(),
+        mangled_props: HashMap::default(),
+        reserved_props: HashMap::default(),
         import_records: Vec::new(),
-        named_imports: HashMap::new(),
-        named_exports: HashMap::new(),
+        named_imports: HashMap::default(),
+        named_exports: HashMap::default(),
         export_star_import_records: Vec::new(),
         source_map_comment: Span::default(),
         export_keyword: Range::default(),
@@ -166,13 +166,13 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
     );
     ast.scopes[ScopeId(0)].ts_namespace = Some(std::boxed::Box::new(TSNamespaceScope {
         exported_members: ns0,
-        lazily_generated_propery_accesses: HashMap::new(),
+        lazily_generated_propery_accesses: HashMap::default(),
         arg_ref: Ref::default(),
         is_enum_scope: false,
     }));
     ast.scopes[ScopeId(1)].ts_namespace = Some(std::boxed::Box::new(TSNamespaceScope {
         exported_members: ns1,
-        lazily_generated_propery_accesses: HashMap::new(),
+        lazily_generated_propery_accesses: HashMap::default(),
         arg_ref: Ref::default(),
         is_enum_scope: false,
     }));
@@ -181,7 +181,7 @@ fn ast_with_ts_namespace<'a>(alloc: Alloc<'a>) -> AST<'a> {
 
 fn ast_with_ts_enum_val<'a>(alloc: Alloc<'a>) -> AST<'a> {
     let mut ast = ast_base(alloc);
-    let mut inner = HashMap::new();
+    let mut inner = HashMap::default();
     inner.insert(alloc.slice(b"k"), TSEnumValue::default());
     ast.ts_enums.insert(Ref::default(), inner);
     ast
@@ -6994,7 +6994,7 @@ fn mutate_scope_ts_namespace() {
     let ns_id = ast.scopes.new_ts_namespace_members();
     ast.scopes[ScopeId(0)].ts_namespace = Some(std::boxed::Box::new(TSNamespaceScope {
         exported_members: ns_id,
-        lazily_generated_propery_accesses: HashMap::new(),
+        lazily_generated_propery_accesses: HashMap::default(),
         arg_ref: Ref::default(),
         is_enum_scope: false,
     }));
@@ -7717,7 +7717,7 @@ fn mutate_ast_ts_enums() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast;
-        let mut m = HashMap::new();
+        let mut m = HashMap::default();
         m.insert(alloc.slice(b"x"), TSEnumValue::default());
         target.ts_enums.insert(Ref::default(), m);
     }
@@ -8460,7 +8460,7 @@ fn mutate_part_import_symbol_property_uses() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast.parts[0];
-        let mut m = HashMap::new();
+        let mut m = HashMap::default();
         m.insert(alloc.slice(b"p"), SymbolUse { count_estimate: 1 });
         target.import_symbol_property_uses.insert(Ref::default(), m);
     }
@@ -9562,7 +9562,7 @@ fn mutate_path_import_attributes() {
     assert_eq!(dump(&ast), base);
     {
         let target = &mut ast.import_records[0].path;
-        let mut m = HashMap::new();
+        let mut m = std::collections::HashMap::new();
         m.insert("k".to_string(), "v".to_string());
         target.import_attributes = encode_import_attributes(&m);
     }

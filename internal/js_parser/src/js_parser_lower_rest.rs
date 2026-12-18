@@ -236,7 +236,7 @@ impl<'a> Parser<'a> {
         // Scan for object rest bindings and initialize rest binding containment
         // Note: As in the Go map, only the identity of the boxed node matters.
         // The pointers below are keys only and are never dereferenced.
-        let mut contains_rest_binding = HashSet::new();
+        let mut contains_rest_binding = HashSet::default();
         let mut scan = vec![&root_expr];
         let mut i = 0;
         while i < scan.len() {

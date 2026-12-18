@@ -2,10 +2,10 @@
 
 use arena::Alloc;
 use ast::Ref;
+use go_std::{FxHashMap as HashMap, FxHashSet as HashSet};
 use js_ast::{Expr, ScopeId, ScopeTree, E};
 use js_lexer::{LexResult, Lexer};
 use logger::{LineColumnTracker, Loc, Log, Range, Source};
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 #[path = "js_parser_finish.rs"]
 mod js_parser_finish;
@@ -1265,8 +1265,8 @@ impl Parser<'_> {
         }
         // Note: Borrow the original UTF-16 keys. This preserves the same
         // distinctions as Go's WTF-8 bytes, including lone surrogates.
-        let mut instance_keys = HashMap::<&[u16], ExistingKey>::new();
-        let mut static_keys = HashMap::<&[u16], ExistingKey>::new();
+        let mut instance_keys = HashMap::<&[u16], ExistingKey>::default();
+        let mut static_keys = HashMap::<&[u16], ExistingKey>::default();
 
         for property in properties {
             if property.kind == js_ast::PropertySpread {
@@ -2617,7 +2617,7 @@ fn new_parser<'a>(
         should_add_key_comment: options.mangle_props.is_some() || options.reserve_props.is_some(),
         suppress_warnings_about_weird_code: helpers::is_inside_node_modules(&source.key_path.text),
         drop_labels_map: options.drop_labels.iter().map(String::as_str).collect(),
-        expr_comments: (!options.minify_whitespace).then(HashMap::new),
+        expr_comments: (!options.minify_whitespace).then(HashMap::default),
         options,
         log,
         source,

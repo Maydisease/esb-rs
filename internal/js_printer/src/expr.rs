@@ -48,7 +48,7 @@ impl<'a> Printer<'a> {
 
     // Print any stored comments that are associated with this location
     pub(super) fn print_expr_comments_at_loc(&mut self, loc: Loc) {
-        if self.options.minify_whitespace {
+        if self.options.minify_whitespace || self.expr_comments.is_empty() {
             return;
         }
         if let Some(comments) = self.expr_comments.get(&loc).filter(|_| !self.printed_expr_comments.contains(&loc)) {
@@ -87,6 +87,9 @@ impl<'a> Printer<'a> {
     }
 
     pub(super) fn print_expr_comments_after_close_token_at_loc(&mut self, loc: Loc) {
+        if self.expr_comments.is_empty() {
+            return;
+        }
         if let Some(comments) = self.expr_comments.get(&loc).filter(|_| !self.printed_expr_comments.contains(&loc)) {
             let flags = self.save_expr_start_flags();
             for &comment in comments {

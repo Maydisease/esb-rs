@@ -13,7 +13,7 @@
 // doesn't have any type system features for immutability so this has to be
 // manually enforced. Please be careful.
 
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 use std::sync::LazyLock;
 
 use crate::{
@@ -219,7 +219,8 @@ pub fn clone_linker_graph<'g>(
                 let named_imports = ast.named_imports.clone();
 
                 // Clone the export map
-                let mut resolved_exports = HashMap::with_capacity(ast.named_exports.len());
+                let mut resolved_exports =
+                    HashMap::with_capacity_and_hasher(ast.named_exports.len(), Default::default());
                 for (&alias, name) in &ast.named_exports {
                     resolved_exports.insert(
                         alias,
@@ -283,8 +284,8 @@ pub fn clone_linker_graph<'g>(
     }
 
     // Do a final quick pass over all files
-    let mut ts_enums = HashMap::new();
-    let mut const_values = HashMap::new();
+    let mut ts_enums = HashMap::default();
+    let mut const_values = HashMap::default();
     let bit_count = entry_points.len();
     for &source_index in &reachable_files {
         let file = &mut files[source_index as usize];

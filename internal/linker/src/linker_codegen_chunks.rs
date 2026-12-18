@@ -1,13 +1,13 @@
 //! Chunk computation and JS dependency order from linker.go:3875–4239.
 #![allow(dead_code)]
 use crate::types::*;
-use std::collections::{HashMap, HashSet};
+use go_std::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 impl<'g> LinkerContext<'g, '_> {
     pub(crate) fn compute_chunks(&mut self) {
         self.timer.begin("Compute chunks");
-        let mut js_chunks = HashMap::new();
-        let mut css_chunks = HashMap::new();
+        let mut js_chunks = HashMap::default();
+        let mut css_chunks = HashMap::default();
         // Create chunks for entry points
         for (i, entry) in self.graph.entry_points().iter().enumerate() {
             let file = &self.graph.files[entry.source_index as usize];
@@ -67,7 +67,7 @@ impl<'g> LinkerContext<'g, '_> {
         // Sort the chunks for determinism. This matters because we use chunk indices
         // as sorting keys in a few places.
         let mut sorted = Vec::with_capacity(js_chunks.len() + css_chunks.len());
-        let mut js_indices = HashMap::new();
+        let mut js_indices = HashMap::default();
         let mut js_chunks: Vec<_> = js_chunks.into_iter().collect();
         js_chunks.sort_by(|a, b| a.0.cmp(&b.0));
         for (key, chunk) in js_chunks {

@@ -1,7 +1,7 @@
 //! Shared linker data structures from "internal/linker/linker.go".
 #![allow(dead_code, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 use std::sync::Arc;
 
 pub(crate) struct LinkerContext<'g, 'o> {

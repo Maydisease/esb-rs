@@ -1,6 +1,5 @@
 //! Compare against Go's Print, including the entire source map chunk. To see
 //! the original output use tools/oracle/js_printer/transcript.sh <row>.
-use std::collections::HashMap;
 use std::io::Write;
 
 use arena::Arena;
@@ -103,14 +102,16 @@ fn inlining(tree: &AST, opts: &mut Options) {
             b"E" => {
                 opts.ts_enums.insert(
                     symbol(i),
-                    HashMap::from([
+                    [
                         (&b"A"[..], TSEnumValue { number: 4., string: None }),
                         (b"B", TSEnumValue { number: 0., string: Some(&[0xe9, 0xd800]) }),
                         (b"*/", TSEnumValue { number: -3., string: None }),
                         // The last two names are lone surrogates the way Go writes them
                         (b"\xed\xa0\x80", TSEnumValue { number: 7., string: None }),
                         (b"\xed\xa0\x80_", TSEnumValue { number: 0., string: Some(&[b'y' as u16]) }),
-                    ]),
+                    ]
+                    .into_iter()
+                    .collect(),
                 );
                 continue;
             }
@@ -207,7 +208,7 @@ fn print_tree(tree: &AST, src: &[u8], encoded: &str) -> PrintResult {
         "number" => {
             let mut num = renamer::new_number_renamer(
                 &symbols,
-                HashMap::from([("longName".into(), 1), ("value".into(), 1), ("first".into(), 1)]),
+                [("longName".into(), 1), ("value".into(), 1), ("first".into(), 1)].into_iter().collect(),
             );
             for i in 0..tree.symbols.len() {
                 num.add_top_level_symbol(symbol(i));

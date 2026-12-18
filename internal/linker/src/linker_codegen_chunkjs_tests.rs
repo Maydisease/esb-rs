@@ -247,7 +247,8 @@ fn check_output(n: usize, input: &str, expected: &[&str]) {
                 (ast::Ref { inner_index: 1, ..Default::default() }, "z".into()),
                 (ast::Ref::default(), "a".into()),
             ]
-            .into(),
+            .into_iter()
+            .collect(),
             ..Default::default()
         };
         if n & 8 != 0 {

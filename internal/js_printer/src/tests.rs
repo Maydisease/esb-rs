@@ -49,7 +49,7 @@ fn private_helpers() {
         symbols.symbols_for_source[0] = tree.symbols.clone();
         let renamer = renamer::new_no_op_renamer(&symbols);
         let scratch = Arena::new();
-        let names = HashMap::new();
+        let names = HashMap::default();
         let mut p = Printer::new(
             scratch.alloc(),
             tree,

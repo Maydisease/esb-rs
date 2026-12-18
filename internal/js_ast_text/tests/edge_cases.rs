@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 
 use arena::{Alloc, Arena};
 use ast::{
@@ -17,7 +17,7 @@ fn base_ast<'a>(alloc: Alloc<'a>) -> AST<'a> {
         module_type_data: ModuleTypeData::default(),
         parts: vec![Part { stmts: alloc.new_vec(), ..Default::default() }],
         symbols: Vec::new(),
-        expr_comments: HashMap::new(),
+        expr_comments: HashMap::default(),
         scopes,
         module_scope: root,
         char_freq: None,
@@ -25,14 +25,14 @@ fn base_ast<'a>(alloc: Alloc<'a>) -> AST<'a> {
         hashbang: &[],
         directives: Vec::new(),
         url_for_css: String::new(),
-        top_level_symbol_to_parts_from_parser: HashMap::new(),
-        ts_enums: HashMap::new(),
-        const_values: HashMap::new(),
-        mangled_props: HashMap::new(),
-        reserved_props: HashMap::new(),
+        top_level_symbol_to_parts_from_parser: HashMap::default(),
+        ts_enums: HashMap::default(),
+        const_values: HashMap::default(),
+        mangled_props: HashMap::default(),
+        reserved_props: HashMap::default(),
         import_records: Vec::new(),
-        named_imports: HashMap::new(),
-        named_exports: HashMap::new(),
+        named_imports: HashMap::default(),
+        named_exports: HashMap::default(),
         export_star_import_records: Vec::new(),
         source_map_comment: Span::default(),
         export_keyword: Range::default(),

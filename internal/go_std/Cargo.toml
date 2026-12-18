@@ -9,3 +9,4 @@ publish.workspace = true
 
 [dependencies]
 memchr = "2.8.4"
+rustc-hash = { workspace = true }

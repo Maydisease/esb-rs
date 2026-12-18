@@ -551,7 +551,7 @@ impl<'a> Parser<'a> {
 
         // Insert any relocated variable statements now
         if !self.relocated_top_level_vars.is_empty() {
-            let mut already_declared = HashSet::new();
+            let mut already_declared = HashSet::default();
             for mut local in std::mem::take(&mut self.relocated_top_level_vars) {
                 // Follow links because "var" declarations may be merged due to hoisting
                 loop {

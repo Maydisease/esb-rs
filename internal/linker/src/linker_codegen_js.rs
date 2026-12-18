@@ -3,10 +3,10 @@
 use crate::types::{LinkerContext, PartRange};
 use arena::Alloc;
 use ast::Ref;
+use go_std::FxHashMap as HashMap;
 use js_ast::*;
 use js_printer::PrintStmt;
 use logger::Loc;
-use std::collections::HashMap;
 
 // Note: Share just the read-only inputs with workers. Each print gets its own
 // scratch arena, so no worker can mutate the linker arena or any cached AST.

@@ -1280,8 +1280,8 @@ impl<'a> LowerClassContext<'a> {
         class_lowering_info: ClassLoweringInfo,
     ) -> (HashMap<usize, Ref>, HashMap<usize, Ref>) {
         let alloc = p.alloc;
-        let mut property_key_temp_refs = HashMap::new();
-        let mut decorator_temp_refs = HashMap::new();
+        let mut property_key_temp_refs = HashMap::default();
+        let mut decorator_temp_refs = HashMap::default();
         // Note: Remember the index instead of retaining a mutable reference
         // to the key while iterating over the other properties.
         let mut next_computed_property_key: Option<usize> = None;

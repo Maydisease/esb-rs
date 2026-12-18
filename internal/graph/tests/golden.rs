@@ -120,13 +120,19 @@ fn js_file(id: u32, targets: &[u32]) -> InputFileRepr {
                 scopes: vec![tree.module_scope],
                 import_record_indices: vec![0],
                 declared_symbols: vec![js_ast::DeclaredSymbol { r#ref: r, is_top_level: true }],
-                symbol_uses: [(r, js_ast::SymbolUse { count_estimate: u32::MAX - 1 })].into(),
+                symbol_uses: [(r, js_ast::SymbolUse { count_estimate: u32::MAX - 1 })].into_iter().collect(),
                 symbol_call_uses: [(
                     r,
                     js_ast::SymbolCallUse { call_count_estimate: 3, single_arg_non_spread_call_count_estimate: 1 },
                 )]
-                .into(),
-                import_symbol_property_uses: [(r, [(ENUM_KEY, js_ast::SymbolUse { count_estimate: 5 })].into())].into(),
+                .into_iter()
+                .collect(),
+                import_symbol_property_uses: [(
+                    r,
+                    [(ENUM_KEY, js_ast::SymbolUse { count_estimate: 5 })].into_iter().collect(),
+                )]
+                .into_iter()
+                .collect(),
                 dependencies: vec![js_ast::Dependency { source_index: id, part_index: 1 }],
                 can_be_removed_if_unused: id == 0,
                 force_tree_shaking: id == 1,
@@ -139,11 +145,12 @@ fn js_file(id: u32, targets: &[u32]) -> InputFileRepr {
             tree.ts_enums.insert(
                 r,
                 [(ENUM_KEY, js_ast::TSEnumValue { string: Some(alloc.slice(&[0xdc00, id as u16])), number: 0.0 })]
-                    .into(),
+                    .into_iter()
+                    .collect(),
             );
             tree.ts_enums.insert(
                 INVALID_REF,
-                [(b"n".as_slice(), js_ast::TSEnumValue { string: None, number: id as f64 })].into(),
+                [(b"n".as_slice(), js_ast::TSEnumValue { string: None, number: id as f64 })].into_iter().collect(),
             );
             tree.const_values.insert(
                 r,

@@ -1,5 +1,5 @@
 //! CSS import order from "internal/linker/linker.go".
-use std::collections::{HashMap, HashSet};
+use go_std::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use css_ast::{media_queries_equal_ignoring_whitespace, tokens_equal_ignoring_whitespace, ImportConditions};
 use graph::LinkerRepr;
@@ -58,7 +58,7 @@ impl<'g> LinkerContext<'g, '_> {
 
         // Include all files reachable from the entry point
         let mut order = Vec::new();
-        visit(&self.graph, entry_point, &mut HashSet::new(), &mut order);
+        visit(&self.graph, entry_point, &mut HashSet::default(), &mut order);
         order
     }
 
@@ -242,8 +242,8 @@ impl<'g> LinkerContext<'g, '_> {
         // file. This works because in CSS, the last instance of a declaration
         // overrides all previous instances of that declaration.
         {
-            let mut source_index_duplicates: HashMap<u32, Vec<usize>> = HashMap::new();
-            let mut external_path_duplicates: HashMap<logger::Path, Vec<usize>> = HashMap::new();
+            let mut source_index_duplicates: HashMap<u32, Vec<usize>> = HashMap::default();
+            let mut external_path_duplicates: HashMap<logger::Path, Vec<usize>> = HashMap::default();
 
             'next_backward: for i in (0..order.len()).rev() {
                 let entry = &order[i];

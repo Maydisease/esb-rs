@@ -12,6 +12,7 @@ ast.workspace = true
 cache.workspace = true
 config.workspace = true
 css_ast.workspace = true
+go_std.workspace = true
 helpers.workspace = true
 js_ast.workspace = true
 logger.workspace = true

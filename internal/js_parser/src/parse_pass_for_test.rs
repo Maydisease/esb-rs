@@ -93,8 +93,8 @@ fn pass_state(p: &Parser<'_>, b: &mut String) {
     b.push_str("\norder");
     // Scope IDs and namespace identities must survive discarded scopes and
     // shared namespace maps. Use the position in scopesInOrder, not addresses.
-    let mut indices = HashMap::new();
-    let mut namespaces = HashMap::new();
+    let mut indices = HashMap::default();
+    let mut namespaces = HashMap::default();
     for (i, s) in p.scopes_in_order.iter().enumerate() {
         indices.insert(s.scope, i + 1);
         write!(b, " {}", s.loc.start).unwrap();

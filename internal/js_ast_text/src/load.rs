@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -160,14 +160,14 @@ impl<'s, 'a> Loader<'s, 'a> {
         let mut module_type_data = ModuleTypeData::default();
         let mut char_freq: Option<Box<CharFreq>> = None;
         let mut manifest_for_yarn_pnp: Option<Expr<'a>> = None;
-        let mut expr_comments: HashMap<Loc, Vec<&'a [u8]>> = HashMap::new();
-        let mut top_level_symbol_to_parts_from_parser: HashMap<Ref, Vec<u32>> = HashMap::new();
-        let mut ts_enums: HashMap<Ref, HashMap<&'a [u8], TSEnumValue<'a>>> = HashMap::new();
-        let mut const_values: HashMap<Ref, ConstValue<'a>> = HashMap::new();
-        let mut mangled_props: HashMap<&'a [u8], Ref> = HashMap::new();
-        let mut reserved_props: HashMap<&'a [u8], bool> = HashMap::new();
-        let mut named_imports: HashMap<Ref, NamedImport<'a>> = HashMap::new();
-        let mut named_exports: HashMap<&'a str, NamedExport> = HashMap::new();
+        let mut expr_comments: HashMap<Loc, Vec<&'a [u8]>> = HashMap::default();
+        let mut top_level_symbol_to_parts_from_parser: HashMap<Ref, Vec<u32>> = HashMap::default();
+        let mut ts_enums: HashMap<Ref, HashMap<&'a [u8], TSEnumValue<'a>>> = HashMap::default();
+        let mut const_values: HashMap<Ref, ConstValue<'a>> = HashMap::default();
+        let mut mangled_props: HashMap<&'a [u8], Ref> = HashMap::default();
+        let mut reserved_props: HashMap<&'a [u8], bool> = HashMap::default();
+        let mut named_imports: HashMap<Ref, NamedImport<'a>> = HashMap::default();
+        let mut named_exports: HashMap<&'a str, NamedExport> = HashMap::default();
         let mut export_star_import_records: Vec<u32> = Vec::new();
         let mut symbols: Vec<Symbol<'a>> = Vec::new();
         let mut scopes = ScopeTree::default();
@@ -338,7 +338,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                         let r = s2.read_ref()?;
                         let m = s2.read_count()?;
                         s2.expect_eol()?;
-                        let mut inner = HashMap::with_capacity(m);
+                        let mut inner = HashMap::with_capacity_and_hasher(m, Default::default());
                         for _ in 0..m {
                             let kl = self.next_line(3)?;
                             let mut s3 = Scanner::new(kl, self.pos);
@@ -536,7 +536,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                         }
                         let m = s2.read_count()?;
                         s2.expect_eol()?;
-                        let mut map = TSNamespaceMembers::with_capacity(m);
+                        let mut map = TSNamespaceMembers::with_capacity_and_hasher(m, Default::default());
                         for _ in 0..m {
                             let ml = self.next_line(3)?;
                             let mut s3 = Scanner::new(ml, self.pos);
@@ -720,7 +720,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                                     }
                                     let exported_members = exported_members
                                         .ok_or_else(|| self.err_prev("missing exported_members in ts_namespace"))?;
-                                    let mut lazily = HashMap::new();
+                                    let mut lazily = HashMap::default();
                                     if let Some(sub4) = self.peek_at(4)? {
                                         self.pos += 1;
                                         let mut s4 = Scanner::new(sub4, self.pos);
@@ -880,7 +880,7 @@ impl<'s, 'a> Loader<'s, 'a> {
             s2.expect_word("import_attributes")?;
             let n = s2.read_count()?;
             s2.expect_eol()?;
-            let mut map = HashMap::with_capacity(n);
+            let mut map = std::collections::HashMap::with_capacity(n);
             for _ in 0..n {
                 let al = self.next_line(indent + 2)?;
                 let mut s3 = Scanner::new(al, self.pos);
@@ -1133,7 +1133,7 @@ impl<'s, 'a> Loader<'s, 'a> {
                         let r = s3.read_ref()?;
                         let m = s3.read_count()?;
                         s3.expect_eol()?;
-                        let mut inner = HashMap::with_capacity(m);
+                        let mut inner = HashMap::with_capacity_and_hasher(m, Default::default());
                         for _ in 0..m {
                             let kl = self.next_line(indent + 3)?;
                             let mut s4 = Scanner::new(kl, self.pos);

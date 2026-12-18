@@ -3,7 +3,7 @@ use super::*;
 use std::fmt::Write;
 
 fn scope_state(p: &Parser<'_>, b: &mut String) {
-    let mut ids = HashMap::from([(NO_SCOPE, -1)]);
+    let mut ids: HashMap<_, _> = [(NO_SCOPE, -1)].into_iter().collect();
     for (i, entry) in p.scopes_in_order.iter().enumerate() {
         ids.insert(entry.scope, i as i32);
     }

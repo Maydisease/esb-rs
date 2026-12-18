@@ -7,7 +7,7 @@
 // extra level of indirection. Instead it's kept in a separate type to keep
 // things organized.
 
-use std::collections::HashMap;
+use go_std::FxHashMap as HashMap;
 use std::sync::Arc;
 
 use crate::JSReprMeta;

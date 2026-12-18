@@ -270,7 +270,7 @@ impl<'a> Parser<'a> {
             stmt.namespace_ref = self.new_symbol(ast::SymbolOther, self.alloc.slice(name.as_bytes()));
             self.scopes[self.current_scope].generated.push(stmt.namespace_ref);
         }
-        let mut item_refs = HashMap::new();
+        let mut item_refs = HashMap::default();
 
         // Link the default item to the namespace
         if let Some(default_name) = &mut stmt.default_name {

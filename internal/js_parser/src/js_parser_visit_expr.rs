@@ -185,7 +185,7 @@ impl<'a> Parser<'a> {
         // strict mode code."
         let mut duplicate_arg_check =
             (opts.is_unique_formal_parameters || use_strict_loc.is_some() || !has_simple_args || self.is_strict_mode())
-                .then(HashMap::new);
+                .then(HashMap::default);
         for arg in args {
             if let Some(scope) = opts.decorator_scope {
                 self.visit_decorators(&mut arg.decorators, scope);

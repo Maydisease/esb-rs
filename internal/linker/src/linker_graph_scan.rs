@@ -1,6 +1,6 @@
 //! Import/export scanning and synthesized parts from internal/linker/linker.go.
 
-use std::collections::{HashMap, HashSet};
+use go_std::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use arena::CloneIn;
 use go_std::strconv::quote;
@@ -216,7 +216,7 @@ impl<'g> LinkerContext<'g, '_> {
                 self.recursively_wrap_dependencies(source_index);
             }
             if !ast.export_star_import_records.is_empty() {
-                self.has_dynamic_exports_due_to_export_star(source_index, &mut HashSet::new());
+                self.has_dynamic_exports_due_to_export_star(source_index, &mut HashSet::default());
             }
 
             // Even if the output file is CommonJS-like, we may still need to wrap
@@ -399,7 +399,7 @@ impl<'g> LinkerContext<'g, '_> {
             self.create_exports_for_file(source_index, slot);
 
             // Each part tracks the other parts it depends on within this file
-            let mut local_dependencies = HashMap::new();
+            let mut local_dependencies = HashMap::default();
             let graph = &mut self.graph;
             let repr = graph.files[i].js_mut();
             for (part_index, part) in repr.parts.iter_mut().enumerate() {
@@ -875,8 +875,8 @@ impl<'g> LinkerContext<'g, '_> {
     fn validate_composes_from_properties(&self, root: usize) {
         let LinkerRepr::CSS(css) = &self.graph.files[root].repr else { return };
         for &local in &css.ast.local_symbols {
-            let mut visited = HashSet::new();
-            let mut properties = HashMap::new();
+            let mut visited = HashSet::default();
+            let mut properties = HashMap::default();
             self.visit_composes(root, local.r#ref, &mut visited, &mut |i, r| {
                 let LinkerRepr::CSS(css) = &self.graph.files[i].repr else { return };
                 let Some(composes) = css.ast.composes.get(&r) else { return };
@@ -987,7 +987,7 @@ impl<'g> LinkerContext<'g, '_> {
                     };
                     let mut value = name_of_symbol(local.r#ref, local.loc);
                     let mut parts = alloc.new_vec();
-                    self.visit_composes(css_index, local.r#ref, &mut HashSet::new(), &mut |_, r| {
+                    self.visit_composes(css_index, local.r#ref, &mut HashSet::default(), &mut |_, r| {
                         if r != local.r#ref {
                             parts.push(
                                 alloc,
@@ -1185,7 +1185,7 @@ impl<'g> LinkerContext<'g, '_> {
         // Generate a getter per export
         let mut properties = alloc.vec_with_capacity(repr.meta.sorted_and_filtered_export_aliases.len());
         let mut dependencies = Vec::new();
-        let mut symbol_uses = HashMap::new();
+        let mut symbol_uses = HashMap::default();
         for &alias in &repr.meta.sorted_and_filtered_export_aliases {
             let export = &repr.meta.resolved_exports[alias];
             let (mut r, mut index) = (export.r#ref, export.source_index);
@@ -1437,7 +1437,7 @@ impl<'g> LinkerContext<'g, '_> {
         let part_index = self.graph.add_part_to_file(
             source_index,
             LinkerPart {
-                symbol_uses: HashMap::from([(ast.wrapper_ref, js_ast::SymbolUse { count_estimate: 1 })]),
+                symbol_uses: [(ast.wrapper_ref, js_ast::SymbolUse { count_estimate: 1 })].into_iter().collect(),
                 declared_symbols,
                 dependencies,
                 ..Default::default()

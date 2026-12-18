@@ -6,8 +6,8 @@ use crate::linker_codegen_chunks::template_path;
 use crate::linker_codegen_js::{print_tree, CompileResultJS, PrintContext};
 use crate::linker_codegen_sourcemap::CompileResultForSourceMap;
 use crate::types::{ChunkInfo, ChunkRepr, LinkerContext};
+use go_std::FxHashMap as HashMap;
 use js_ast::S;
-use std::collections::HashMap;
 
 fn js_repr<'a, 'g>(file: &'a graph::LinkerFile<'g>) -> &'a graph::LinkerJSRepr<'g> {
     let graph::LinkerRepr::JS(repr) = &file.repr else { unreachable!() };
@@ -30,7 +30,7 @@ impl<'g> PrintContext<'_, 'g, '_> {
         // Note: Go copies the top-level scope. The cached AST is immutable here.
         // Include linker-generated names in the reserved names and in CJS scopes,
         // borrowing the parser's original scope tree whenever it is unchanged.
-        let mut overlays = HashMap::new();
+        let mut overlays = HashMap::default();
         for (&i, repr) in files_in_order.iter().zip(&modules) {
             let ast = repr.ast;
             if repr.module_scope_generated != ast.scopes[ast.module_scope].generated {
@@ -162,7 +162,7 @@ impl<'g> PrintContext<'_, 'g, '_> {
 
         // When we're not minifying, just append numbers to symbol names to avoid collisions
         let mut r = renamer::new_number_renamer(&self.graph.symbols, reserved_names);
-        let mut nested_scopes = HashMap::new();
+        let mut nested_scopes = HashMap::default();
 
         timer.begin("Add top-level symbols");
         for stable in sorted_imports_from_other_chunks {
@@ -536,7 +536,7 @@ impl<'g> PrintContext<'_, 'g, '_> {
         let mut source_map_results: Vec<CompileResultForSourceMap> = Vec::new();
         let mut legal_comment_list = Vec::new();
         let mut meta_order = Vec::new();
-        let mut meta_bytes = HashMap::<u32, Vec<_>>::new();
+        let mut meta_bytes = HashMap::<u32, Vec<_>>::default();
         let mut prev_file_name_comment = 0;
         for mut result in compile_results {
             let source_index = result.source_index;

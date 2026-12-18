@@ -1,11 +1,11 @@
 //! Port of esbuild's Go package "internal/renamer".
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
 
 use ast::{Ref, SlotCounts, SymbolMap};
+use go_std::FxHashMap as HashMap;
 use js_ast::{ScopeId, ScopeTree, SymbolUse};
 
 pub fn compute_reserved_names(module_scopes: &[(&ScopeTree, ScopeId)], symbols: &SymbolMap) -> HashMap<Vec<u8>, u32> {
@@ -18,7 +18,7 @@ pub fn compute_reserved_names(module_scopes: &[(&ScopeTree, ScopeId)], symbols: 
         "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while",
         "with", "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield",
     ];
-    let mut names = HashMap::with_capacity(WORDS.len());
+    let mut names = HashMap::with_capacity_and_hasher(WORDS.len(), Default::default());
     for &word in WORDS {
         debug_assert!(js_lexer::keywords(word.as_bytes()).is_some() || js_lexer::strict_mode_reserved_words(word));
         names.insert(word.as_bytes().to_vec(), 1);
@@ -111,7 +111,7 @@ pub fn new_minify_renamer<'a>(
         symbols,
         reserved_names,
         slots: first_top_level_slots.0.map(|n| (0..n).map(|_| SymbolSlot::default()).collect()),
-        top_level_symbol_to_slot: HashMap::new(),
+        top_level_symbol_to_slot: HashMap::default(),
     }
 }
 

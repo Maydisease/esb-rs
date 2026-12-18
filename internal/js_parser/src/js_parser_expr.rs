@@ -3685,7 +3685,7 @@ impl<'a> Parser<'a> {
             // Check for and warn about duplicate attributes
             if properties.len() > 1 && !self.suppress_warnings_about_weird_code {
                 // Note: Borrow the original UTF-16 keys as in warn_about_duplicate_properties.
-                let mut keys = HashMap::new();
+                let mut keys = HashMap::default();
                 for property in &properties {
                     if property.kind != PropertySpread {
                         if let E::EString(string) = &property.key.data {

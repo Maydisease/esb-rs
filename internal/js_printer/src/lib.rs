@@ -10,11 +10,9 @@ mod strings;
 use arena::{Alloc, Arena};
 use ast::{follow_symbols, Ref, INVALID_REF};
 use bindings::*;
-use go_std::go_flags;
-use go_std::utf8;
+use go_std::{go_flags, utf8, FxHashMap as HashMap, FxHashSet as HashSet};
 use js_ast::*;
 use logger::Loc;
-use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use stmt::{CAN_OMIT_STATEMENT, STRIP_EXPORT};
 
@@ -257,6 +255,7 @@ impl<'a> Printer<'a> {
 
     fn will_print_expr_comments_at_loc(&self, loc: Loc) -> bool {
         !self.options.minify_whitespace
+            && !self.expr_comments.is_empty()
             && self.expr_comments.contains_key(&loc)
             && !self.printed_expr_comments.contains(&loc)
     }
@@ -476,8 +475,8 @@ impl<'a> Printer<'a> {
             ast_helpers,
             mangled_props,
             call_target: None,
-            printed_expr_comments: HashSet::new(),
-            has_legal_comment: HashSet::new(),
+            printed_expr_comments: HashSet::default(),
+            has_legal_comment: HashSet::default(),
             extracted_legal_comments: Vec::new(),
             js: Vec::new(),
             json_metadata_imports: Vec::new(),

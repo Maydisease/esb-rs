@@ -1,12 +1,11 @@
 //! Port of esbuild's "internal/js_ast/js_ast.go".
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::vec::Vec as StdVec;
 
 use arena::{Alloc, Box, Vec};
 use ast::{CharFreq, ImportPhase, ImportRecord, LocRef, Ref, SlotCounts, Symbol};
-use go_std::{go_flags, strconv};
+use go_std::{go_flags, strconv, FxHashMap as HashMap};
 use logger::{Loc, Range, Source, Span};
 
 // Every module (i.e. file) is parsed into a separate AST data structure. For

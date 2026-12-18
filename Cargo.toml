@@ -82,6 +82,7 @@ js_ast = { package = "esbuild_js_ast", path = "internal/js_ast" }
 js_lexer = { package = "esbuild_js_lexer", path = "internal/js_lexer" }
 # Note: This can't be called "test" because that name is taken by the Rust test harness
 test_util = { package = "esbuild_test", path = "internal/test" }
+rustc-hash = "2"
 
 [profile.release]
 opt-level = 3

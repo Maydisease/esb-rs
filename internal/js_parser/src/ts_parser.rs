@@ -1481,7 +1481,7 @@ impl<'a> Parser<'a> {
             self.push_scope_for_parse_pass(js_ast::ScopeEntry, loc);
             self.scopes[self.current_scope].ts_namespace = Some(Box::new(js_ast::TSNamespaceScope {
                 exported_members,
-                lazily_generated_propery_accesses: HashMap::new(),
+                lazily_generated_propery_accesses: HashMap::default(),
                 arg_ref,
                 is_enum_scope: true,
             }));
@@ -1804,7 +1804,7 @@ impl<'a> Parser<'a> {
             let exported_members = self.get_or_create_exported_namespace_members(name_text, opts.is_export);
             let ts_namespace = js_ast::TSNamespaceScope {
                 exported_members,
-                lazily_generated_propery_accesses: HashMap::new(),
+                lazily_generated_propery_accesses: HashMap::default(),
                 arg_ref: ast::INVALID_REF,
                 is_enum_scope: false,
             };

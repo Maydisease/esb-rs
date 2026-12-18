@@ -2,9 +2,9 @@
 
 use crate::*;
 use config::Loader::*;
+use go_std::FxHashMap as HashMap;
 use go_std::{base64::std_encode_to_string, strconv::quote, utf8::to_string_like_go};
 use graph::InputFileRepr;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(super) fn parse_file(args: ParseArgs<'_, '_>) -> (ParseResult, config::InjectedFile) {
@@ -420,7 +420,7 @@ fn resolve_imports(
         debug: resolver::DebugMeta,
         did_log_error: bool,
     }
-    let mut resolver_cache = HashMap::new();
+    let mut resolver_cache = HashMap::default();
     let mut tracker = logger::make_line_column_tracker(Some(source));
 
     for (import_record_index, record) in records.iter().enumerate() {
@@ -433,7 +433,7 @@ fn resolve_imports(
         let mut attrs = logger::ImportAttributes::default();
         if let Some(with) = record.assert_or_with.as_ref().filter(|with| with.keyword == ast::WithKeyword) {
             // Note: The logger API takes UTF-8 strings for import attributes.
-            let mut data = HashMap::with_capacity(with.entries.len());
+            let mut data = std::collections::HashMap::with_capacity(with.entries.len());
             for entry in &with.entries {
                 data.insert(
                     to_string_like_go(&helpers::utf16_to_string(&entry.key)).into_owned(),
@@ -1117,12 +1117,16 @@ mod tests {
                 options.stdin = None;
             }
             "attr-unknown" => {
-                path.import_attributes =
-                    logger::encode_import_attributes(&HashMap::from([("other".to_owned(), "value".to_owned())]))
+                path.import_attributes = logger::encode_import_attributes(&std::collections::HashMap::from([(
+                    "other".to_owned(),
+                    "value".to_owned(),
+                )]))
             }
             mode if mode.starts_with("attr-") => {
-                path.import_attributes =
-                    logger::encode_import_attributes(&HashMap::from([("type".to_owned(), mode[5..].to_owned())]))
+                path.import_attributes = logger::encode_import_attributes(&std::collections::HashMap::from([(
+                    "type".to_owned(),
+                    mode[5..].to_owned(),
+                )]))
             }
             mode if mode.starts_with("plugin") => {
                 options.stdin = None;
@@ -1143,8 +1147,10 @@ mod tests {
                 files.push(("/p/in.js", "export default 23".into()))
             }
             "plugin-attr" => {
-                path.import_attributes =
-                    logger::encode_import_attributes(&HashMap::from([("other".into(), "ignored".into())]))
+                path.import_attributes = logger::encode_import_attributes(&std::collections::HashMap::from([(
+                    "other".into(),
+                    "ignored".into(),
+                )]))
             }
             _ => {}
         }

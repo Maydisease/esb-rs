@@ -28,7 +28,7 @@ impl<'a> Parser<'a> {
             SwitchState {
                 found_default: false,
                 switch_scope_start: self.scopes_in_order.len(),
-                case_scope_map: HashSet::new(),
+                case_scope_map: HashSet::default(),
             },
         ))
     }

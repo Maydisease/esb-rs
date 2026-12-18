@@ -47,7 +47,7 @@ fn transcript(op: &str, flags: &str, src: &[u8]) -> String {
     let mut b = String::new();
     match op {
         "substitute" => {
-            let mut refs = HashMap::new();
+            let mut refs = HashMap::default();
             for name in [b"x".as_slice(), b"a", b"b"] {
                 refs.insert(name, p.find_symbol(Loc::default(), name).r#ref);
             }
@@ -150,7 +150,8 @@ fn transcript(op: &str, flags: &str, src: &[u8]) -> String {
         }
         op if op.starts_with("bind") => {
             let len = op[4..].parse().unwrap();
-            let mut seen = HashMap::from([(b"x".as_slice(), Range { len, ..Default::default() })]);
+            let mut seen: HashMap<_, _> =
+                [(b"x".as_slice(), Range { len, ..Default::default() })].into_iter().collect();
             let S::SLocal(s) = &mut stmts[0].data else { panic!() };
             for d in &mut s.decls {
                 p.visit_binding(&mut d.binding, BindingOpts { duplicate_arg_check: Some(&mut seen) });
