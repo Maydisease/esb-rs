@@ -47,6 +47,7 @@
     const React = ReactNamespace.default || ReactNamespace;
     const createRoot = ReactNamespace.createRoot;
     const reactModuleUrl = new URL("./vendor/react.mjs", window.location.href).href;
+    const runtimeModuleUrl = new URL("./vendor/runtime.mjs", window.location.href).href;
     const rootEl = document.getElementById("root");
     let reactRoot = null;
     let renderSeq = 0;
@@ -113,12 +114,13 @@
       }
     }
 
-    function rewriteReactImports(esmCode) {
-      // Rewrite bare specifiers ("react", "react-dom", "react-dom/client") in compiled ESM to our offline React 18 bundle
+    function rewriteSandboxImports(esmCode) {
+      // Rewrite bare specifiers ("react", "react-dom/client", "<runtime>") in compiled ESM to offline vendor bundles
       return esmCode.replace(
-        /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(react|react-dom(?:\/client)?)\2/g,
-        function (_match, prefix, quote) {
-          return prefix + quote + reactModuleUrl + quote;
+        /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(react|react-dom(?:\/client)?|<runtime>)\2/g,
+        function (_match, prefix, quote, spec) {
+          var targetUrl = spec === "<runtime>" ? runtimeModuleUrl : reactModuleUrl;
+          return prefix + quote + targetUrl + quote;
         }
       );
     }
@@ -157,7 +159,7 @@
 
       var blobUrl = "";
       try {
-        var rewritten = rewriteReactImports(data.jsCode || "");
+        var rewritten = rewriteSandboxImports(data.jsCode || "");
         var blob = new Blob([rewritten], { type: "text/javascript; charset=utf-8" });
         blobUrl = URL.createObjectURL(blob);
         var mod = await import(blobUrl);
