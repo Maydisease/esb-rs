@@ -1,0 +1,257 @@
+{
+  "tsx": [
+    {
+      "name": "mod-001.tsx",
+      "bytes": 49087,
+      "lines": 1425
+    },
+    {
+      "name": "mod-002.tsx",
+      "bytes": 48549,
+      "lines": 1425
+    },
+    {
+      "name": "mod-003.tsx",
+      "bytes": 48280,
+      "lines": 1425
+    },
+    {
+      "name": "mod-004.tsx",
+      "bytes": 49087,
+      "lines": 1425
+    },
+    {
+      "name": "mod-005.tsx",
+      "bytes": 48818,
+      "lines": 1425
+    },
+    {
+      "name": "mod-006.tsx",
+      "bytes": 48818,
+      "lines": 1425
+    },
+    {
+      "name": "mod-007.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-008.tsx",
+      "bytes": 49088,
+      "lines": 1425
+    },
+    {
+      "name": "mod-009.tsx",
+      "bytes": 48819,
+      "lines": 1425
+    },
+    {
+      "name": "mod-010.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-011.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-012.tsx",
+      "bytes": 48550,
+      "lines": 1425
+    },
+    {
+      "name": "mod-013.tsx",
+      "bytes": 48550,
+      "lines": 1425
+    },
+    {
+      "name": "mod-014.tsx",
+      "bytes": 48819,
+      "lines": 1425
+    },
+    {
+      "name": "mod-015.tsx",
+      "bytes": 48550,
+      "lines": 1425
+    },
+    {
+      "name": "mod-016.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-017.tsx",
+      "bytes": 48819,
+      "lines": 1425
+    },
+    {
+      "name": "mod-018.tsx",
+      "bytes": 48550,
+      "lines": 1425
+    },
+    {
+      "name": "mod-019.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-020.tsx",
+      "bytes": 48550,
+      "lines": 1425
+    },
+    {
+      "name": "mod-021.tsx",
+      "bytes": 49088,
+      "lines": 1425
+    },
+    {
+      "name": "mod-022.tsx",
+      "bytes": 48550,
+      "lines": 1425
+    },
+    {
+      "name": "mod-023.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-024.tsx",
+      "bytes": 49088,
+      "lines": 1425
+    },
+    {
+      "name": "mod-025.tsx",
+      "bytes": 48819,
+      "lines": 1425
+    },
+    {
+      "name": "mod-026.tsx",
+      "bytes": 48819,
+      "lines": 1425
+    },
+    {
+      "name": "mod-027.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-028.tsx",
+      "bytes": 49088,
+      "lines": 1425
+    },
+    {
+      "name": "mod-029.tsx",
+      "bytes": 48819,
+      "lines": 1425
+    },
+    {
+      "name": "mod-030.tsx",
+      "bytes": 48281,
+      "lines": 1425
+    },
+    {
+      "name": "mod-031.tsx",
+      "bytes": 48282,
+      "lines": 1425
+    },
+    {
+      "name": "mod-032.tsx",
+      "bytes": 48551,
+      "lines": 1425
+    },
+    {
+      "name": "mod-033.tsx",
+      "bytes": 48551,
+      "lines": 1425
+    },
+    {
+      "name": "mod-034.tsx",
+      "bytes": 48820,
+      "lines": 1425
+    },
+    {
+      "name": "mod-035.tsx",
+      "bytes": 48551,
+      "lines": 1425
+    },
+    {
+      "name": "mod-036.tsx",
+      "bytes": 48282,
+      "lines": 1425
+    },
+    {
+      "name": "mod-037.tsx",
+      "bytes": 48820,
+      "lines": 1425
+    },
+    {
+      "name": "mod-038.tsx",
+      "bytes": 48551,
+      "lines": 1425
+    },
+    {
+      "name": "mod-039.tsx",
+      "bytes": 48282,
+      "lines": 1425
+    },
+    {
+      "name": "mod-040.tsx",
+      "bytes": 48551,
+      "lines": 1425
+    }
+  ],
+  "css": [
+    {
+      "name": "style-001.css",
+      "bytes": 24435,
+      "lines": 1052
+    },
+    {
+      "name": "style-002.css",
+      "bytes": 24451,
+      "lines": 1052
+    },
+    {
+      "name": "style-003.css",
+      "bytes": 24451,
+      "lines": 1052
+    },
+    {
+      "name": "style-004.css",
+      "bytes": 24455,
+      "lines": 1052
+    },
+    {
+      "name": "style-005.css",
+      "bytes": 24459,
+      "lines": 1052
+    },
+    {
+      "name": "style-006.css",
+      "bytes": 24459,
+      "lines": 1052
+    },
+    {
+      "name": "style-007.css",
+      "bytes": 24459,
+      "lines": 1052
+    },
+    {
+      "name": "style-008.css",
+      "bytes": 24459,
+      "lines": 1052
+    },
+    {
+      "name": "style-009.css",
+      "bytes": 24459,
+      "lines": 1052
+    },
+    {
+      "name": "style-010.css",
+      "bytes": 24451,
+      "lines": 1052
+    }
+  ],
+  "totalBytes": 2189232
+}

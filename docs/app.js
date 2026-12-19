@@ -1,10 +1,17 @@
 import { initialize, transform, supportsModernWasm } from "./wasm/browser.mjs";
 import { EXAMPLES } from "./examples.js";
 import { STRESS_PRESETS, generateStressPayload } from "./stress.js";
+import {
+  MULTI_STRESS_PRESETS,
+  getDefaultPoolSize,
+  runMultiFileStress,
+  buildMultiStressPreviewBundle,
+} from "./multi-stress.js";
 import { mountMonacoEditor, MONACO_LARGE_FILE_BYTES } from "./editor.js";
 import { ICONS } from "./icons.js";
 
 const STRESS_TEMPLATE_ID = "stress-bench";
+const MULTI_STRESS_TEMPLATE_ID = "multi-stress";
 // Only used for fallback native <textarea> if Monaco is unavailable
 const FALLBACK_TEXTAREA_TRUNCATE_BYTES = 160 * 1024;
 const COMPILED_TRUNCATE_CHARS = 120 * 1024;
@@ -59,6 +66,10 @@ const I18N = {
     stressDesc: "100 KB ~ 20 MB 实时压测",
     btnStressBench: "多轮吞吐压测",
     stressRunning: "压测中...",
+    multiStressTitle: "多文件并发压测",
+    multiStressDesc: "20 ~ 500 真实 HTTP · 多核池",
+    btnRunMultiStress: "重新拉取并压测",
+    multiStressRunning: "压测中...",
   },
   en: {
     navPlayground: "Playground",
@@ -109,6 +120,10 @@ const I18N = {
     stressDesc: "100 KB – 20 MB Benchmark",
     btnStressBench: "Multi-Round Bench",
     stressRunning: "Benchmarking...",
+    multiStressTitle: "Multi-File Stress",
+    multiStressDesc: "20–500 Real HTTP · Pool",
+    btnRunMultiStress: "Fetch & Re-Run",
+    multiStressRunning: "Running...",
   },
 };
 
@@ -117,6 +132,9 @@ const state = {
   view: "playground",
   exampleId: EXAMPLES[0].id,
   stressPresetId: "1mb",
+  multiStressCount: 50,
+  multiStressReport: null,
+  multiStressRunning: false,
   editorTruncated: false,
   editorLargeMode: false,
   stressMeta: null,
@@ -182,6 +200,14 @@ const elStressSizes = document.getElementById("stress-sizes");
 const elStressNote = document.getElementById("stress-note");
 const elStressBenchResult = document.getElementById("stress-bench-result");
 const elBtnStressBench = document.getElementById("btn-stress-bench");
+const elMultiStressBar = document.getElementById("multi-stress-bar");
+const elMultiStressSizes = document.getElementById("multi-stress-sizes");
+const elMultiStressNote = document.getElementById("multi-stress-note");
+const elMultiStressResult = document.getElementById("multi-stress-result");
+const elBtnRunMultiStress = document.getElementById("btn-run-multi-stress");
+
+var runtimeImportMap = null;
+var runtimeReactVendorUrl = "";
 
 function t(key) {
   var dict = I18N[state.lang] || I18N.zh;
@@ -228,6 +254,7 @@ function formatSize(bytes) {
 function renderStressBar() {
   var isStress = state.exampleId === STRESS_TEMPLATE_ID;
   elStressBar.classList.toggle("hidden", !isStress);
+  renderMultiStressBar();
   if (!isStress) return;
 
   elStressSizes.innerHTML = "";
@@ -283,8 +310,11 @@ function renderStressBar() {
 }
 
 function selectStressPreset(presetId) {
+  multiStressSeq++;
+  state.multiStressRunning = false;
   state.exampleId = STRESS_TEMPLATE_ID;
   state.stressPresetId = presetId;
+  state.multiStressReport = null;
   var gen = generateStressPayload(presetId);
   state.files.tsx = gen.tsx;
   state.files.css = gen.css;
@@ -299,6 +329,253 @@ function selectStressPreset(presetId) {
   renderStressBar();
   clearConsole();
   compileAndRun();
+}
+
+function renderMultiStressBar() {
+  if (!elMultiStressBar) return;
+  var isMulti = state.exampleId === MULTI_STRESS_TEMPLATE_ID;
+  elMultiStressBar.classList.toggle("hidden", !isMulti);
+  if (!isMulti) return;
+
+  elMultiStressSizes.innerHTML = "";
+  for (var i = 0; i < MULTI_STRESS_PRESETS.length; i++) {
+    var p = MULTI_STRESS_PRESETS[i];
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stress-size-btn" + (p.count === state.multiStressCount ? " active" : "");
+    btn.textContent = state.lang === "zh" ? p.labelZh : p.labelEn;
+    btn.disabled = state.multiStressRunning;
+    btn.addEventListener("click", (function (cnt) {
+      return function () {
+        selectMultiStressPreset(cnt);
+      };
+    })(p.count));
+    elMultiStressSizes.appendChild(btn);
+  }
+
+  var cores = getDefaultPoolSize();
+  var noteText =
+    state.lang === "zh"
+      ? "真实 HTTP 拉取独立 .tsx (~48 KiB) / .css (~24 KiB) 文件（F12 Network 面板逐条可见）· 1 核 vs " +
+        cores +
+        " 核 Worker 池实测"
+      : "Real HTTP fetch of standalone .tsx (~48 KiB) & .css (~24 KiB) files (visible in DevTools Network) · 1 vs " +
+        cores +
+        " Workers";
+  elMultiStressNote.textContent = noteText;
+  elMultiStressNote.title = noteText;
+
+  if (state.multiStressReport && !state.multiStressRunning) {
+    var r = state.multiStressReport;
+    elMultiStressResult.classList.remove("hidden");
+    elMultiStressResult.textContent =
+      state.lang === "zh"
+        ? "HTTP " +
+          r.fetchWallMs +
+          " ms (" +
+          r.count +
+          " 文件 / " +
+          formatSize(r.totalInBytes) +
+          ") | 1核: " +
+          r.single.wallMs +
+          " ms (" +
+          r.single.mbPerSec +
+          " MB/s) | " +
+          r.poolSize +
+          "核: " +
+          r.multi.wallMs +
+          " ms (" +
+          r.multi.mbPerSec +
+          " MB/s · " +
+          r.speedup +
+          "× 加速)"
+        : "HTTP " +
+          r.fetchWallMs +
+          " ms (" +
+          r.count +
+          " files / " +
+          formatSize(r.totalInBytes) +
+          ") | 1W: " +
+          r.single.wallMs +
+          " ms (" +
+          r.single.mbPerSec +
+          " MB/s) | " +
+          r.poolSize +
+          "W: " +
+          r.multi.wallMs +
+          " ms (" +
+          r.multi.mbPerSec +
+          " MB/s · " +
+          r.speedup +
+          "×)";
+  }
+}
+
+function selectMultiStressPreset(count) {
+  state.exampleId = MULTI_STRESS_TEMPLATE_ID;
+  state.multiStressCount = count || 50;
+  state.stressMeta = null;
+  if (state.view !== "playground") {
+    switchView("playground");
+  }
+  renderExampleList();
+  renderStressBar();
+  clearConsole();
+  executeMultiFileStress(false);
+}
+
+var multiStressSeq = 0;
+
+async function executeMultiFileStress(manual) {
+  if (state.multiStressRunning) return;
+  var runSeq = ++multiStressSeq;
+  compileSeq++; // cancel any pending single-file compile
+
+  state.multiStressRunning = true;
+  renderMultiStressBar();
+  if (elBtnRunMultiStress) {
+    elBtnRunMultiStress.disabled = true;
+    var lbl = elBtnRunMultiStress.querySelector(".multi-stress-label");
+    if (lbl) lbl.textContent = t("multiStressRunning");
+  }
+  if (manual) setRunButtonState("running");
+
+  elErrorBar.classList.add("hidden");
+  elErrorText.textContent = "";
+  elWasmDot.className = "dot loading";
+  elMultiStressResult.classList.remove("hidden");
+  if (elPreviewLoader && elPreviewLoader.classList.contains("is-hidden")) {
+    elPreviewLoader.classList.add("is-compiling");
+    elPreviewLoader.classList.remove("is-hidden");
+  }
+
+  var count = state.multiStressCount || 50;
+  var cores = getDefaultPoolSize();
+
+  function reportProgress(p) {
+    if (runSeq !== multiStressSeq) return;
+    var text = "";
+    if (p.phase === "pool-init") {
+      text =
+        state.lang === "zh"
+          ? "正在初始化 " + cores + " 核零拷贝 WASM Worker 池..."
+          : "Initializing " + cores + "-Worker zero-copy WASM pool...";
+    } else if (p.phase === "fetch") {
+      text =
+        state.lang === "zh"
+          ? "阶段 1/3：真实 HTTP 并发拉取文件 " + p.done + " / " + p.total + "（查看 Network 面板）..."
+          : "Phase 1/3: Real HTTP fetching " + p.done + " / " + p.total + " files...";
+    } else if (p.phase === "single") {
+      text =
+        state.lang === "zh"
+          ? "阶段 2/3：1 核单 Worker 编译 " + p.done + " / " + p.total + "..."
+          : "Phase 2/3: 1-Worker compiling " + p.done + " / " + p.total + "...";
+    } else if (p.phase === "multi") {
+      text =
+        state.lang === "zh"
+          ? "阶段 3/3：" + cores + " 核 Worker 池并发编译 " + p.done + " / " + p.total + "..."
+          : "Phase 3/3: " + cores + "-Worker pool compiling " + p.done + " / " + p.total + "...";
+    }
+    elMultiStressResult.textContent = text;
+    elTelemetryText.textContent = text;
+  }
+
+  try {
+    var report = await runMultiFileStress({
+      count: count,
+      target: state.target,
+      minify: state.minify,
+      importMap: runtimeImportMap,
+      onProgress: reportProgress,
+    });
+    if (runSeq !== multiStressSeq) return;
+
+    state.multiStressReport = report;
+    if (!state.cssLoaded) {
+      state.cssLoaded = true;
+      elKernelCssStatus.textContent = t("cssReady");
+      elKernelCssStatus.classList.add("ready");
+    }
+
+    // Load 1st real HTTP .tsx and .css into Monaco so user can inspect real source
+    state.files.tsx = report.sampleTsxSource;
+    state.files.css = report.sampleCssSource;
+    loadActiveFileIntoEditor();
+
+    // Update Compiled tab with 1st file compiled outputs
+    state.lastCompiledJs = report.sampleCompiledJs;
+    state.lastCompiledCss = report.sampleCompiledCss;
+    elCompiledJs.textContent =
+      report.sampleCompiledJs.length > COMPILED_TRUNCATE_CHARS
+        ? report.sampleCompiledJs.slice(0, COMPILED_TRUNCATE_CHARS) + "\n/* ... truncated ... */"
+        : report.sampleCompiledJs;
+    elCompiledCss.textContent =
+      report.sampleCompiledCss.length > COMPILED_TRUNCATE_CHARS
+        ? report.sampleCompiledCss.slice(0, COMPILED_TRUNCATE_CHARS) + "\n/* ... truncated ... */"
+        : report.sampleCompiledCss;
+    elStatJs.textContent =
+      report.sampleTsxName + " (" + report.tsxCount + " TSX total · " + report.multi.mbPerSec + " MB/s)";
+    elStatCss.textContent =
+      report.sampleCssName + " (" + report.cssCount + " CSS total · " + report.multi.wallMs + " ms pool)";
+
+    // Update topbar telemetry
+    runCount += 1;
+    elWasmDot.className = "dot";
+    elPreviewMeta.textContent =
+      report.count +
+      " files · target: " +
+      report.target +
+      (report.minify ? " · minify" : "") +
+      " · " +
+      report.clock;
+    elTelemetryText.textContent =
+      "#" +
+      runCount +
+      " " +
+      report.count +
+      (state.lang === "zh" ? " 文件 · " : " files · ") +
+      "1W " +
+      report.single.wallMs +
+      "ms → " +
+      report.poolSize +
+      "W " +
+      report.multi.wallMs +
+      "ms (" +
+      report.speedup +
+      "×) · " +
+      report.clock;
+
+    var pill = document.getElementById("telemetry-pill");
+    if (pill) {
+      pill.classList.add("flash");
+      setTimeout(function () { pill.classList.remove("flash"); }, 500);
+    }
+    if (manual) setRunButtonState("ok");
+
+    clearCompatAuditUi();
+    var bundle = buildMultiStressPreviewBundle(report, runtimeReactVendorUrl, state.lang);
+    sendToPreview(bundle.jsCode, bundle.cssCode);
+  } catch (err) {
+    if (runSeq !== multiStressSeq) return;
+    var msg = String(err && err.message ? err.message : err);
+    elErrorBar.classList.remove("hidden");
+    elErrorText.textContent = msg;
+    elMultiStressResult.textContent = "Error: " + msg;
+    elWasmDot.className = "dot error";
+    elTelemetryText.textContent = t("compileErr");
+    hidePreviewLoader();
+    if (manual) setRunButtonState("idle");
+  } finally {
+    if (runSeq === multiStressSeq) {
+      state.multiStressRunning = false;
+      if (elBtnRunMultiStress) {
+        elBtnRunMultiStress.disabled = false;
+        var lblDone = elBtnRunMultiStress.querySelector(".multi-stress-label");
+        if (lblDone) lblDone.textContent = t("btnRunMultiStress");
+      }
+      renderMultiStressBar();
+    }
+  }
 }
 
 function renderExampleList() {
@@ -342,11 +619,33 @@ function renderExampleList() {
     selectStressPreset(state.stressPresetId || "1mb");
   });
   elExampleList.appendChild(stressBtn);
+
+  // 6th item: Multi-File Concurrent HTTP Stress Test
+  var multiBtn = document.createElement("button");
+  multiBtn.type = "button";
+  multiBtn.className = "example-btn" + (state.exampleId === MULTI_STRESS_TEMPLATE_ID ? " active" : "");
+  multiBtn.setAttribute("data-id", MULTI_STRESS_TEMPLATE_ID);
+  multiBtn.innerHTML =
+    '<span class="example-icon">' +
+    ICONS.layers +
+    '</span><span><span class="example-title">' +
+    t("multiStressTitle") +
+    '</span><span class="example-desc">' +
+    t("multiStressDesc") +
+    "</span></span>";
+  multiBtn.addEventListener("click", function () {
+    selectMultiStressPreset(state.multiStressCount || 50);
+  });
+  elExampleList.appendChild(multiBtn);
 }
 
 function selectExample(id) {
   if (id === STRESS_TEMPLATE_ID) {
     selectStressPreset(state.stressPresetId || "1mb");
+    return;
+  }
+  if (id === MULTI_STRESS_TEMPLATE_ID) {
+    selectMultiStressPreset(state.multiStressCount || 50);
     return;
   }
   var found = null;
@@ -357,6 +656,8 @@ function selectExample(id) {
     }
   }
   if (!found) return;
+  multiStressSeq++;
+  state.multiStressRunning = false;
   state.exampleId = found.id;
   state.stressMeta = null;
   state.files.tsx = found.tsx;
@@ -887,17 +1188,36 @@ document.getElementById("brand-link").addEventListener("click", function (ev) {
   switchView("playground");
 });
 
-elBtnRun.addEventListener("click", function () { compileAndRun(true); });
+elBtnRun.addEventListener("click", function () {
+  if (state.exampleId === MULTI_STRESS_TEMPLATE_ID) {
+    executeMultiFileStress(true);
+  } else {
+    compileAndRun(true);
+  }
+});
 elBtnReset.addEventListener("click", function () { selectExample(state.exampleId); });
 elAutoRun.addEventListener("change", function () { state.autoRun = Boolean(elAutoRun.checked); });
 elSelectTarget.addEventListener("change", function () {
   state.target = elSelectTarget.value;
-  compileAndRun();
+  if (state.exampleId === MULTI_STRESS_TEMPLATE_ID) {
+    executeMultiFileStress(false);
+  } else {
+    compileAndRun();
+  }
 });
 elCheckMinify.addEventListener("change", function () {
   state.minify = Boolean(elCheckMinify.checked);
-  compileAndRun();
+  if (state.exampleId === MULTI_STRESS_TEMPLATE_ID) {
+    executeMultiFileStress(false);
+  } else {
+    compileAndRun();
+  }
 });
+if (elBtnRunMultiStress) {
+  elBtnRunMultiStress.addEventListener("click", function () {
+    executeMultiFileStress(true);
+  });
+}
 if (elCheckCompatAudit) {
   elCheckCompatAudit.addEventListener("change", function () {
     state.compatAudit = Boolean(elCheckCompatAudit.checked);
@@ -912,6 +1232,10 @@ elBtnLang.addEventListener("click", function () {
   state.lang = state.lang === "zh" ? "en" : "zh";
   applyI18n();
   renderStressBar();
+  if (state.exampleId === MULTI_STRESS_TEMPLATE_ID && state.multiStressReport && !state.multiStressRunning) {
+    var bundle = buildMultiStressPreviewBundle(state.multiStressReport, runtimeReactVendorUrl, state.lang);
+    sendToPreview(bundle.jsCode, bundle.cssCode);
+  }
 });
 
 elBtnStressBench.addEventListener("click", async function () {
@@ -1130,6 +1454,13 @@ async function boot() {
     var base = new URL("./", window.location.href);
     var reactVendorUrl = new URL("./vendor/react.mjs", base).href;
     var runtimeVendorUrl = new URL("./vendor/runtime.mjs", base).href;
+    runtimeReactVendorUrl = reactVendorUrl;
+    runtimeImportMap = {
+      react: reactVendorUrl,
+      "react-dom": reactVendorUrl,
+      "react-dom/client": reactVendorUrl,
+      "<runtime>": runtimeVendorUrl,
+    };
     await initialize({
       wasmURL: new URL("./wasm/esbuild-js.wasm", base).href,
       wasmCompatURL: new URL("./wasm/esbuild-js-compat.wasm", base).href,
@@ -1139,12 +1470,7 @@ async function boot() {
       workers: 1,
       workerURL: new URL("./wasm/worker.mjs", base).href,
       // Compile-time AST importMap rewrite: outputs Chrome 61+/80+ native URL-ESM directly (zero importmap / shim needed!)
-      importMap: {
-        react: reactVendorUrl,
-        "react-dom": reactVendorUrl,
-        "react-dom/client": reactVendorUrl,
-        "<runtime>": runtimeVendorUrl,
-      },
+      importMap: runtimeImportMap,
     });
     var bootMs = roundMs(nowMs() - t0);
     state.wasmReady = true;

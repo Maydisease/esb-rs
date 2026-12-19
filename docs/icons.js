@@ -51,6 +51,11 @@ export const ICONS = {
     16,
     "icon-flame"
   ),
+  layers: svg(
+    '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    16,
+    "icon-layers"
+  ),
   play: svg('<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>', 13),
   spinner: svg('<path d="M21 12a9 9 0 1 1-6.2-8.56"/>', 13, "icon-spin"),
   check: svg('<polyline points="20 6 9 17 4 12"/>', 13, "icon-check"),

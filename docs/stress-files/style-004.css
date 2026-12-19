@@ -1,0 +1,1051 @@
+/* Realistic nested CSS module #004 — ~12 KB target for esbuild-css.wasm multi-file stress testing */
+
+.mf-sheet-004-card-0 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-0 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(93 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(93 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-0 {
+    font-size: 11px;
+    color: hsl(93 70% 35%);
+    background: hsl(93 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-1 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-1 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(102 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(102 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-1 {
+    font-size: 11px;
+    color: hsl(102 70% 35%);
+    background: hsl(102 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-2 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-2 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(111 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(111 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-2 {
+    font-size: 11px;
+    color: hsl(111 70% 35%);
+    background: hsl(111 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-3 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-3 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(120 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(120 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-3 {
+    font-size: 11px;
+    color: hsl(120 70% 35%);
+    background: hsl(120 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-4 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-4 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(129 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(129 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-4 {
+    font-size: 11px;
+    color: hsl(129 70% 35%);
+    background: hsl(129 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-5 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-5 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(138 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(138 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-5 {
+    font-size: 11px;
+    color: hsl(138 70% 35%);
+    background: hsl(138 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-6 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-6 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(147 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(147 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-6 {
+    font-size: 11px;
+    color: hsl(147 70% 35%);
+    background: hsl(147 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-7 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-7 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(156 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(156 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-7 {
+    font-size: 11px;
+    color: hsl(156 70% 35%);
+    background: hsl(156 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-8 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-8 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(165 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(165 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-8 {
+    font-size: 11px;
+    color: hsl(165 70% 35%);
+    background: hsl(165 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-9 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-9 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(174 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(174 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-9 {
+    font-size: 11px;
+    color: hsl(174 70% 35%);
+    background: hsl(174 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-10 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-10 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(183 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(183 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-10 {
+    font-size: 11px;
+    color: hsl(183 70% 35%);
+    background: hsl(183 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-11 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-11 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(192 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(192 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-11 {
+    font-size: 11px;
+    color: hsl(192 70% 35%);
+    background: hsl(192 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-12 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-12 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(201 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(201 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-12 {
+    font-size: 11px;
+    color: hsl(201 70% 35%);
+    background: hsl(201 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-13 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-13 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(210 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(210 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-13 {
+    font-size: 11px;
+    color: hsl(210 70% 35%);
+    background: hsl(210 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-14 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-14 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(219 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(219 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-14 {
+    font-size: 11px;
+    color: hsl(219 70% 35%);
+    background: hsl(219 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-15 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-15 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(228 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(228 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-15 {
+    font-size: 11px;
+    color: hsl(228 70% 35%);
+    background: hsl(228 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-16 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-16 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(237 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(237 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-16 {
+    font-size: 11px;
+    color: hsl(237 70% 35%);
+    background: hsl(237 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-17 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-17 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(246 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(246 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-17 {
+    font-size: 11px;
+    color: hsl(246 70% 35%);
+    background: hsl(246 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-18 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-18 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(255 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(255 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-18 {
+    font-size: 11px;
+    color: hsl(255 70% 35%);
+    background: hsl(255 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-19 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-19 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(264 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(264 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-19 {
+    font-size: 11px;
+    color: hsl(264 70% 35%);
+    background: hsl(264 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-20 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-20 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(273 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(273 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-20 {
+    font-size: 11px;
+    color: hsl(273 70% 35%);
+    background: hsl(273 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-21 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-21 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(282 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(282 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-21 {
+    font-size: 11px;
+    color: hsl(282 70% 35%);
+    background: hsl(282 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-22 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-22 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(291 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(291 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-22 {
+    font-size: 11px;
+    color: hsl(291 70% 35%);
+    background: hsl(291 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-23 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-23 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(300 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(300 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-23 {
+    font-size: 11px;
+    color: hsl(300 70% 35%);
+    background: hsl(300 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-24 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-24 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(309 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(309 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-24 {
+    font-size: 11px;
+    color: hsl(309 70% 35%);
+    background: hsl(309 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-25 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-25 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(318 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(318 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-25 {
+    font-size: 11px;
+    color: hsl(318 70% 35%);
+    background: hsl(318 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-26 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-26 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(327 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(327 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-26 {
+    font-size: 11px;
+    color: hsl(327 70% 35%);
+    background: hsl(327 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-27 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-27 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(336 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(336 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-27 {
+    font-size: 11px;
+    color: hsl(336 70% 35%);
+    background: hsl(336 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-28 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-28 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(345 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(345 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-28 {
+    font-size: 11px;
+    color: hsl(345 70% 35%);
+    background: hsl(345 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-29 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-29 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(354 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(354 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-29 {
+    font-size: 11px;
+    color: hsl(354 70% 35%);
+    background: hsl(354 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-30 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-30 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(3 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(3 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-30 {
+    font-size: 11px;
+    color: hsl(3 70% 35%);
+    background: hsl(3 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-31 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-31 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(12 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(12 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-31 {
+    font-size: 11px;
+    color: hsl(12 70% 35%);
+    background: hsl(12 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-32 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-32 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(21 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(21 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-32 {
+    font-size: 11px;
+    color: hsl(21 70% 35%);
+    background: hsl(21 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-33 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-33 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(30 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(30 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-33 {
+    font-size: 11px;
+    color: hsl(30 70% 35%);
+    background: hsl(30 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-34 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-34 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(39 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(39 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-34 {
+    font-size: 11px;
+    color: hsl(39 70% 35%);
+    background: hsl(39 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-35 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-35 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(48 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(48 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-35 {
+    font-size: 11px;
+    color: hsl(48 70% 35%);
+    background: hsl(48 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-36 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-36 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(57 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(57 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-36 {
+    font-size: 11px;
+    color: hsl(57 70% 35%);
+    background: hsl(57 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-37 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-37 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(66 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(66 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-37 {
+    font-size: 11px;
+    color: hsl(66 70% 35%);
+    background: hsl(66 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-38 {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-38 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(75 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(75 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-38 {
+    font-size: 11px;
+    color: hsl(75 70% 35%);
+    background: hsl(75 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-39 {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-39 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(84 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(84 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-39 {
+    font-size: 11px;
+    color: hsl(84 70% 35%);
+    background: hsl(84 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-40 {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-40 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(93 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(93 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-40 {
+    font-size: 11px;
+    color: hsl(93 70% 35%);
+    background: hsl(93 90% 94%);
+  }
+}
+
+.mf-sheet-004-card-41 {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 96%);
+  border: 1px solid rgb(226 232 240 / 90%);
+  & .mf-overlay-41 {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(135deg, hsl(102 85% 58% / 8%), transparent 65%);
+  }
+  &:hover {
+    border-color: hsl(102 82% 52%);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+  }
+  & .mf-badge-41 {
+    font-size: 11px;
+    color: hsl(102 70% 35%);
+    background: hsl(102 90% 94%);
+  }
+}

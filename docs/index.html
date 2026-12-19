@@ -155,6 +155,19 @@
           <div class="stress-bench-result hidden" id="stress-bench-result"></div>
         </div>
 
+        <!-- 多文件并发压测工具条（仅选中「多文件并发压测」时显示） -->
+        <div class="stress-bar hidden" id="multi-stress-bar">
+          <div class="stress-bar-top">
+            <div class="stress-sizes" id="multi-stress-sizes"></div>
+            <button type="button" class="btn-stress-bench btn-multi-stress" id="btn-run-multi-stress">
+              <svg class="svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              <span class="multi-stress-label" data-i18n="btnRunMultiStress">重新拉取并压测</span>
+            </button>
+          </div>
+          <div class="stress-note" id="multi-stress-note"></div>
+          <div class="stress-bench-result hidden" id="multi-stress-result"></div>
+        </div>
+
         <div class="editor-wrap">
           <div id="monaco-host" class="monaco-host hidden"></div>
           <pre class="fallback-line-numbers" id="line-numbers" aria-hidden="true">1</pre>

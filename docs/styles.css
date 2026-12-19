@@ -374,6 +374,7 @@ html, body {
 .icon-palette { color: #c084fc; }
 .icon-zap { color: #fbbf24; }
 .icon-flame { color: #fb923c; }
+.icon-layers { color: #22d3ee; }
 
 .example-title {
   display: block;
@@ -666,6 +667,16 @@ html, body {
 .btn-stress-bench:disabled {
   opacity: 0.6;
   cursor: wait;
+}
+
+.btn-multi-stress {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(14, 165, 233, 0.16);
+  color: #38bdf8;
+}
+
+.btn-multi-stress:hover {
+  background: rgba(14, 165, 233, 0.28);
 }
 
 .stress-note {
