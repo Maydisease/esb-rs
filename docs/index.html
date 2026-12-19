@@ -101,6 +101,10 @@
         <input type="checkbox" id="check-minify" />
         <span data-i18n="optMinify">开启 Minify 压缩</span>
       </label>
+      <label class="option-check" title="仅开发态异步加载 MDN BCD 离线数据检测不兼容特性，生产零引入">
+        <input type="checkbox" id="check-compat-audit" checked />
+        <span data-i18n="optCompatAudit">开发态兼容检测</span>
+      </label>
     </div>
 
     <div class="sidebar-section sidebar-wasm-box">
@@ -268,9 +272,10 @@
         <!-- 控制台输出 -->
         <div class="out-panel console-panel" id="panel-console">
           <div class="console-toolbar">
-            <span data-i18n="consoleHint">捕获右侧预览页的 console.log / 报错信息</span>
+            <span data-i18n="consoleHint">捕获右侧预览页的 console.log / 报错信息与 MDN BCD 兼容检测</span>
             <button type="button" class="btn-mini" id="btn-clear-console" data-i18n="btnClear">清空</button>
           </div>
+          <div class="compat-audit-box hidden" id="compat-audit-box"></div>
           <div class="console-list" id="console-list">
             <div class="console-empty" data-i18n="consoleEmpty">暂无日志输出（在 TodoList 中添加任务试试）</div>
           </div>

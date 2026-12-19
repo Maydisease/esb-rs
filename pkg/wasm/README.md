@@ -5,6 +5,7 @@
 - **模块化拆核**：首屏仅加载 `esbuild-js.wasm`（**772.8 KiB Raw / ~332 KiB Gzip**，相比 Go `esbuild.wasm` 11.36 MiB 缩小 **15.05x**），CSS 内核 `esbuild-css.wasm`（**359.0 KiB Raw / ~169 KiB Gzip**）仅在编译 CSS 时按需懒加载。
 - **Chrome 80+ 渐进增强双轨兼容**：自动通过 0ms `WebAssembly.validate()` 微探针在 Chrome 96+ 走 SIMD128 现代轨，在 Chrome 80–95 自动降级至 `*-compat.wasm`（通过严格字节码门禁，不含 `simd` / `multivalue` / `reference-types`）。
 - **编译期 AST `importMap` 重写**：支持在 `initialize({ importMap })` 或单次 `transform(src, { importMap })` 中传入标准映射表（兼容精确匹配与最长 `/` 前缀匹配），直接在 Rust `ast.import_records` 层改写静态 `import`、`export ... from`、动态 `import()`、`<runtime>` 辅助模块与 CSS `@import`，让编译产物直接成为 **Chrome 61+/80+ 原生可执行的标准 URL-ESM**（无需运行时 `<script type="importmap">` 或 `es-module-shims`，内网纯 HTTP 也可稳定运行，微秒级零额外开销）。
+- **开发态独立异步 MDN BCD 兼容检测**（[compat-audit.mjs](./js/compat-audit.mjs) + [bcd-chrome-data.mjs](./js/bcd-chrome-data.mjs)）：基于官方 `@mdn/browser-compat-data` 离线预提取 513 项 Chrome 特性（Gzip 仅 **5.7 KiB**），**生产默认不加载（0 字节、0 耗时）**；开发期传 `compatAudit: true` 后在编译完成后异步懒加载并审计**编译产物**（天然排除已被 `esb-rs` 降级的 `inset` / CSS 嵌套 / `??=`），命中目标版本不支持的特性时自动在 DevTools 折叠打印 `console.table`（刷新数据命令：`node tools/gen_compat_audit_db.mjs`）。
 - **零拷贝 + 多 Worker 池**：通过 `pkg/wasm/js/browser.mjs` 与 `worker.mjs` 直接写入 WASM 线性内存并支持多核并行。
 
 ---

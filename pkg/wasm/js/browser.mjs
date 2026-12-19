@@ -126,8 +126,45 @@ let cssSourceOption = null;
 let cssModulePromise = null;
 let directCssExports = null;
 let defaultImportMap = null;
+let compatAuditConfig = null;
+let compatAuditModulePromise = null;
 let pool = [];
 let nextId = 1;
+
+function loadCompatAuditModule(auditURL) {
+  if (!compatAuditModulePromise) {
+    const resolvedUrl = auditURL || new URL("./compat-audit.mjs", import.meta.url).href;
+    compatAuditModulePromise = import(resolvedUrl).catch((err) => {
+      compatAuditModulePromise = null;
+      throw err;
+    });
+  }
+  return compatAuditModulePromise;
+}
+
+function scheduleAsyncCompatAudit(code, options) {
+  if (!compatAuditConfig || typeof code !== "string" || !code) return;
+  const target = options.target || compatAuditConfig.target;
+  if (!target) return;
+  const loader = options.loader || "js";
+  const file = options.sourcefile || (loader === "css" ? "styles.css" : "index.js");
+  const cfg = compatAuditConfig;
+  // Strictly asynchronous & non-blocking: runs after transform() has already resolved!
+  Promise.resolve()
+    .then(() => loadCompatAuditModule(cfg.auditURL))
+    .then((mod) => {
+      const issues = mod.auditCompiledCode(code, { loader, target, file });
+      if (issues.length > 0 && cfg.logTable !== false) {
+        mod.logCompatAuditTable(issues, { target, file });
+      }
+      if (typeof cfg.onAudit === "function") {
+        cfg.onAudit(issues, { file, loader, target });
+      }
+    })
+    .catch(() => {
+      // Dev-only audit must never break compilation
+    });
+}
 
 async function compileWasmSource(src) {
   if (src instanceof WebAssembly.Module) return src;
@@ -223,6 +260,7 @@ function runDirectTransform(ex, input, sourcefile, config, flags, rawBytes) {
  * @param {number | "auto"} [options.workers=1] - Number of persistent Web Workers in pool
  * @param {string | URL} [options.workerURL] - Optional explicit URL for `worker.mjs`
  * @param {Record<string, string> | { imports: Record<string, string> }} [options.importMap] - Optional default compile-time AST importMap
+ * @param {boolean | { target?: string, logTable?: boolean, auditURL?: string | URL, onAudit?: Function }} [options.compatAudit=false] - Dev-only async MDN BCD audit (never loaded in production when false)
  */
 export async function initialize(options = {}) {
   const {
@@ -234,6 +272,7 @@ export async function initialize(options = {}) {
     workers = 1,
     workerURL,
     importMap,
+    compatAudit = false,
   } = options;
   const isModern = supportsModernWasm();
   const chosenWasm = !isModern && wasmCompatURL ? wasmCompatURL : wasmURL;
@@ -244,6 +283,7 @@ export async function initialize(options = {}) {
   stop();
   cssSourceOption = !isModern && cssWasmCompatURL ? cssWasmCompatURL : (cssWasmURL || null);
   defaultImportMap = normalizeImportMap(importMap);
+  compatAuditConfig = compatAudit ? (typeof compatAudit === "object" ? compatAudit : { logTable: true }) : null;
 
   if (!worker) {
     const inst = new WebAssembly.Instance(compiledModule, {});
@@ -319,7 +359,11 @@ export async function transform(input, options = {}) {
 
   if (directExports) {
     const ex = isCss && directCssExports ? directCssExports : directExports;
-    return runDirectTransform(ex, input, sourcefile, config, flags, rawBytes);
+    const res = runDirectTransform(ex, input, sourcefile, config, flags, rawBytes);
+    if (!rawBytes && options.compatAudit !== false) {
+      scheduleAsyncCompatAudit(res.code, options);
+    }
+    return res;
   }
 
   if (pool.length === 0) {
@@ -331,12 +375,16 @@ export async function transform(input, options = {}) {
   slot.inFlight++;
   return new Promise((resolve, reject) => {
     slot.pending.set(id, {
-      resolve: (msg) =>
+      resolve: (msg) => {
+        if (!rawBytes && options.compatAudit !== false) {
+          scheduleAsyncCompatAudit(msg.code, options);
+        }
         resolve(
           rawBytes
             ? { codeBytes: msg.codeBytes, mapBytes: msg.mapBytes, warnings: [] }
             : { code: msg.code, map: msg.map, warnings: [] }
-        ),
+        );
+      },
       reject,
     });
     const payload = { type: "transform", id, inputBytes: input, sourcefile, config, flags, rawBytes };
@@ -365,4 +413,5 @@ export function stop() {
   cssModulePromise = null;
   cssSourceOption = null;
   defaultImportMap = null;
+  compatAuditConfig = null;
 }

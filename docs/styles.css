@@ -1167,6 +1167,95 @@ html, body {
   overflow-x: auto;
 }
 
+.compat-audit-box {
+  border-bottom: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.06);
+  padding: 10px 14px;
+  flex-shrink: 0;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.compat-audit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.compat-audit-head-left {
+  display: inline-flex;
+  align-items: center;
+}
+
+.compat-audit-head-left svg {
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.compat-audit-meta {
+  font-size: 11px;
+  font-weight: 500;
+  font-family: var(--font-mono);
+  color: #94a3b8;
+}
+
+.compat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+}
+
+.compat-table th {
+  text-align: left;
+  padding: 5px 8px;
+  color: #94a3b8;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  white-space: nowrap;
+}
+
+.compat-table td {
+  padding: 5px 8px;
+  color: #e2e8f0;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.45);
+  vertical-align: top;
+}
+
+.compat-table tr:last-child td {
+  border-bottom: none;
+}
+
+.compat-req {
+  color: #fb923c;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.compat-conf {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+.compat-link {
+  color: #38bdf8;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.compat-link:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 1120px) {
   .brand-ver,
   .btn-run kbd,

@@ -119,5 +119,7 @@ fi
 
 cp "$ROOT/pkg/wasm/js/browser.mjs" "$OUT_DIR/browser.mjs"
 cp "$ROOT/pkg/wasm/js/worker.mjs" "$OUT_DIR/worker.mjs"
+cp "$ROOT/pkg/wasm/js/compat-audit.mjs" "$OUT_DIR/compat-audit.mjs"
+cp "$ROOT/pkg/wasm/js/bcd-chrome-data.mjs" "$OUT_DIR/bcd-chrome-data.mjs"
 
 ls -lh "$OUT_DIR"

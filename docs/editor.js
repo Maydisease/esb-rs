@@ -395,6 +395,22 @@ export async function mountMonacoEditor(options) {
     getValue: function () {
       return editor.getValue();
     },
+    setCompatMarkers: function (fileKey, markers) {
+      var model = models[fileKey];
+      if (!model) return;
+      var formatted = (markers || []).map(function (m) {
+        return {
+          severity: monaco.MarkerSeverity.Warning,
+          startLineNumber: m.line || 1,
+          startColumn: m.column || 1,
+          endLineNumber: m.line || 1,
+          endColumn: (m.column || 1) + Math.max(1, m.length || 8),
+          message: m.message || "",
+          source: "esb-rs (MDN BCD)",
+        };
+      });
+      monaco.editor.setModelMarkers(model, "esb-compat", formatted);
+    },
     layout: function () {
       editor.layout();
     },

@@ -21,6 +21,7 @@ const I18N = {
     sidebarExamples: "示例模板",
     sidebarOptions: "编译选项",
     optMinify: "开启 Minify 压缩",
+    optCompatAudit: "开发态兼容检测",
     sidebarKernel: "WASM 内核状态",
     kernelTrack: "运行轨",
     compileErrorTitle: "编译错误",
@@ -70,6 +71,7 @@ const I18N = {
     sidebarExamples: "Examples",
     sidebarOptions: "Compiler Options",
     optMinify: "Minify Output",
+    optCompatAudit: "Dev Compat Audit",
     sidebarKernel: "WASM Kernel",
     kernelTrack: "Track",
     compileErrorTitle: "Compile Error",
@@ -126,6 +128,7 @@ const state = {
   },
   target: "chrome80",
   minify: false,
+  compatAudit: true,
   autoRun: true,
   wasmReady: false,
   cssLoaded: false,
@@ -134,6 +137,7 @@ const state = {
   lastCompiledJs: "",
   lastCompiledCss: "",
   consoleCount: 0,
+  compatIssues: [],
 };
 
 // DOM references
@@ -160,8 +164,10 @@ const elKernelJsStatus = document.getElementById("kernel-js-status");
 const elKernelCssStatus = document.getElementById("kernel-css-status");
 const elConsoleList = document.getElementById("console-list");
 const elConsoleBadge = document.getElementById("console-badge");
+const elCompatAuditBox = document.getElementById("compat-audit-box");
 const elSelectTarget = document.getElementById("select-target");
 const elCheckMinify = document.getElementById("check-minify");
+const elCheckCompatAudit = document.getElementById("check-compat-audit");
 const elAutoRun = document.getElementById("autorun-checkbox");
 const elBtnRun = document.getElementById("btn-run");
 const elBtnReset = document.getElementById("btn-reset");
@@ -479,10 +485,15 @@ function switchView(viewName) {
   }
 }
 
+function updateConsoleBadge() {
+  var total = state.consoleCount + state.compatIssues.length;
+  elConsoleBadge.textContent = String(total);
+  elConsoleBadge.classList.toggle("hidden", total === 0);
+}
+
 function clearConsole() {
   state.consoleCount = 0;
-  elConsoleBadge.textContent = "0";
-  elConsoleBadge.classList.add("hidden");
+  updateConsoleBadge();
   elConsoleList.innerHTML = '<div class="console-empty">' + t("consoleEmpty") + "</div>";
 }
 
@@ -491,8 +502,7 @@ function appendConsole(level, text) {
     elConsoleList.innerHTML = "";
   }
   state.consoleCount += 1;
-  elConsoleBadge.textContent = String(state.consoleCount);
-  elConsoleBadge.classList.remove("hidden");
+  updateConsoleBadge();
 
   var row = document.createElement("div");
   row.className = "console-entry " + level;
@@ -651,6 +661,7 @@ async function compileAndRun(manual) {
     }
 
     sendToPreview(esmRes.code, cssCode);
+    runAsyncCompatAudit(esmRes.code, cssCode, target, seq);
   } catch (err) {
     if (seq !== compileSeq) return;
     var msg = String(err && err.message ? err.message : err);
@@ -663,6 +674,159 @@ async function compileAndRun(manual) {
       setRunButtonState("idle");
     }
   }
+}
+
+// Lazy dev-only async MDN BCD compatibility audit (never blocks compilation or rendering)
+var compatAuditModPromise = null;
+function loadCompatAudit() {
+  if (!compatAuditModPromise) {
+    compatAuditModPromise = import("./wasm/compat-audit.mjs").catch(function (err) {
+      compatAuditModPromise = null;
+      throw err;
+    });
+  }
+  return compatAuditModPromise;
+}
+
+function escapeHtmlSafe(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function clearCompatAuditUi() {
+  state.compatIssues = [];
+  if (elCompatAuditBox) {
+    elCompatAuditBox.classList.add("hidden");
+    elCompatAuditBox.innerHTML = "";
+  }
+  if (monacoEditor && typeof monacoEditor.setCompatMarkers === "function") {
+    monacoEditor.setCompatMarkers("tsx", []);
+    monacoEditor.setCompatMarkers("css", []);
+  }
+  updateConsoleBadge();
+}
+
+function findFeatureTokenInSource(src, feature) {
+  if (!src) return { line: 1, column: 1, length: 6 };
+  var token = feature
+    .replace(/^flexbox\s+/, "")
+    .replace(/^(?:Array|String|Set)\.prototype\./, ".")
+    .replace(/\(\)$/, "");
+  var idx = src.indexOf(token);
+  if (idx < 0) return { line: 1, column: 1, length: token.length || 6 };
+  var before = src.slice(0, idx);
+  var lines = before.split("\n");
+  return {
+    line: lines.length,
+    column: lines[lines.length - 1].length + 1,
+    length: token.length || 6,
+  };
+}
+
+function renderCompatAuditUi(issues, target, bcdMeta) {
+  state.compatIssues = issues || [];
+  updateConsoleBadge();
+
+  if (monacoEditor && typeof monacoEditor.setCompatMarkers === "function") {
+    var tsxMarkers = [];
+    var cssMarkers = [];
+    for (var i = 0; i < state.compatIssues.length; i++) {
+      var it = state.compatIssues[i];
+      var isCss = it.file === "styles.css";
+      var src = isCss ? state.files.css : state.files.tsx;
+      var pos = findFeatureTokenInSource(src, it.feature);
+      var marker = {
+        line: pos.line,
+        column: pos.column,
+        length: pos.length,
+        message:
+          it.feature +
+          " 需要 " +
+          it.requires +
+          "（当前 target=" +
+          target +
+          " · " +
+          it.confidence +
+          "）：" +
+          it.suggestion,
+      };
+      if (isCss) cssMarkers.push(marker);
+      else tsxMarkers.push(marker);
+    }
+    monacoEditor.setCompatMarkers("tsx", tsxMarkers);
+    monacoEditor.setCompatMarkers("css", cssMarkers);
+  }
+
+  if (!elCompatAuditBox) return;
+  if (state.compatIssues.length === 0) {
+    elCompatAuditBox.classList.add("hidden");
+    elCompatAuditBox.innerHTML = "";
+    return;
+  }
+
+  var bcdVer = bcdMeta && bcdMeta.version ? "MDN BCD " + bcdMeta.version : "MDN BCD";
+  var rowsHtml = state.compatIssues
+    .map(function (it) {
+      var mdnCell = it.mdn
+        ? '<a class="compat-link" href="' + escapeHtmlSafe(it.mdn) + '" target="_blank" rel="noopener">MDN</a>'
+        : "-";
+      return (
+        "<tr>" +
+        "<td>" + escapeHtmlSafe(it.file) + "</td>" +
+        "<td>" + escapeHtmlSafe(it.loc) + "</td>" +
+        "<td>" + escapeHtmlSafe(it.feature) + "</td>" +
+        '<td class="compat-req">' + escapeHtmlSafe(it.requires) + "</td>" +
+        '<td><span class="compat-conf">' + escapeHtmlSafe(it.confidence) + "</span></td>" +
+        "<td>" + escapeHtmlSafe(it.suggestion) + "</td>" +
+        "<td>" + mdnCell + "</td>" +
+        "</tr>"
+      );
+    })
+    .join("");
+
+  elCompatAuditBox.innerHTML =
+    '<div class="compat-audit-head">' +
+    '<span class="compat-audit-head-left">' +
+    (ICONS.alert || "") +
+    "检测到 " +
+    state.compatIssues.length +
+    " 处 target=" +
+    escapeHtmlSafe(target) +
+    " 兼容风险（已同步输出至浏览器 DevTools console.table）</span>" +
+    '<span class="compat-audit-meta">' + escapeHtmlSafe(bcdVer) + " · 异步开发态</span>" +
+    "</div>" +
+    '<table class="compat-table">' +
+    "<thead><tr><th>文件</th><th>位置</th><th>特性</th><th>最低要求</th><th>置信度</th><th>建议</th><th>文档</th></tr></thead>" +
+    "<tbody>" + rowsHtml + "</tbody>" +
+    "</table>";
+  elCompatAuditBox.classList.remove("hidden");
+}
+
+function runAsyncCompatAudit(jsCode, cssCode, target, seq) {
+  if (!state.compatAudit || state.editorLargeMode) {
+    clearCompatAuditUi();
+    return;
+  }
+  Promise.resolve()
+    .then(loadCompatAudit)
+    .then(function (mod) {
+      if (seq !== compileSeq || !state.compatAudit) return;
+      var jsIssues = mod.auditCompiledCode(jsCode, { loader: "js", target: target, file: "App.tsx" });
+      var cssIssues = cssCode
+        ? mod.auditCompiledCode(cssCode, { loader: "css", target: target, file: "styles.css" })
+        : [];
+      var all = jsIssues.concat(cssIssues);
+      renderCompatAuditUi(all, target, mod.getBcdMeta());
+      if (all.length > 0) {
+        mod.logCompatAuditTable(all, { target: target });
+      }
+    })
+    .catch(function () {
+      // ignore optional dev audit failures
+    });
 }
 
 // Debounced auto-run
@@ -734,6 +898,16 @@ elCheckMinify.addEventListener("change", function () {
   state.minify = Boolean(elCheckMinify.checked);
   compileAndRun();
 });
+if (elCheckCompatAudit) {
+  elCheckCompatAudit.addEventListener("change", function () {
+    state.compatAudit = Boolean(elCheckCompatAudit.checked);
+    if (!state.compatAudit) {
+      clearCompatAuditUi();
+    } else if (state.lastCompiledJs || state.lastCompiledCss) {
+      runAsyncCompatAudit(state.lastCompiledJs, state.lastCompiledCss, state.target, compileSeq);
+    }
+  });
+}
 elBtnLang.addEventListener("click", function () {
   state.lang = state.lang === "zh" ? "en" : "zh";
   applyI18n();
