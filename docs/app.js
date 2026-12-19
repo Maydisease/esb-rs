@@ -370,42 +370,50 @@ function renderMultiStressBar() {
     elMultiStressResult.classList.remove("hidden");
     elMultiStressResult.textContent =
       state.lang === "zh"
-        ? "HTTP " +
+        ? "总耗时 " +
+          r.e2eMs +
+          " ms（HTTP " +
           r.fetchWallMs +
-          " ms (" +
-          r.count +
-          " 文件 / " +
-          formatSize(r.totalInBytes) +
-          ") | 1核: " +
-          r.single.wallMs +
-          " ms (" +
-          r.single.mbPerSec +
-          " MB/s) | " +
+          " ms + " +
           r.poolSize +
-          "核: " +
+          "核编译 " +
           r.multi.wallMs +
-          " ms (" +
-          r.multi.mbPerSec +
-          " MB/s · " +
+          " ms）| 总大小 " +
+          formatSize(r.totalInBytes) +
+          "（均 " +
+          formatSize(r.avgFileBytes) +
+          " × " +
+          r.count +
+          " 文件）| 1核 " +
+          r.single.wallMs +
+          " ms → " +
+          r.poolSize +
+          "核 " +
+          r.multi.wallMs +
+          " ms（" +
           r.speedup +
-          "× 加速)"
-        : "HTTP " +
+          "×）"
+        : "Total " +
+          r.e2eMs +
+          " ms (HTTP " +
           r.fetchWallMs +
-          " ms (" +
-          r.count +
-          " files / " +
-          formatSize(r.totalInBytes) +
-          ") | 1W: " +
-          r.single.wallMs +
-          " ms (" +
-          r.single.mbPerSec +
-          " MB/s) | " +
+          " ms + " +
           r.poolSize +
-          "W: " +
+          "W " +
+          r.multi.wallMs +
+          " ms) | Size " +
+          formatSize(r.totalInBytes) +
+          " (" +
+          formatSize(r.avgFileBytes) +
+          " × " +
+          r.count +
+          ") | 1W " +
+          r.single.wallMs +
+          " ms -> " +
+          r.poolSize +
+          "W " +
           r.multi.wallMs +
           " ms (" +
-          r.multi.mbPerSec +
-          " MB/s · " +
           r.speedup +
           "×)";
   }
