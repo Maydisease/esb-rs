@@ -353,15 +353,10 @@ function renderMultiStressBar() {
     elMultiStressSizes.appendChild(btn);
   }
 
-  var cores = getDefaultPoolSize();
   var noteText =
     state.lang === "zh"
-      ? "真实 HTTP 拉取独立 .tsx (~48 KiB) / .css (~24 KiB) 文件（F12 Network 面板逐条可见）· 1 核 vs " +
-        cores +
-        " 核 Worker 池实测"
-      : "Real HTTP fetch of standalone .tsx (~48 KiB) & .css (~24 KiB) files (visible in DevTools Network) · 1 vs " +
-        cores +
-        " Workers";
+      ? "独立 .tsx (~48 KiB) / .css (~24 KiB) 真实 HTTP 拉取（F12 Network 可见）"
+      : "Standalone .tsx (~48 KiB) / .css (~24 KiB) real HTTP fetch (DevTools Network)";
   elMultiStressNote.textContent = noteText;
   elMultiStressNote.title = noteText;
 
@@ -372,50 +367,38 @@ function renderMultiStressBar() {
       state.lang === "zh"
         ? "总耗时 " +
           r.e2eMs +
-          " ms（HTTP " +
+          " ms（网络 " +
           r.fetchWallMs +
-          " ms + " +
-          r.poolSize +
-          "核编译 " +
-          r.multi.wallMs +
-          " ms）| 总大小 " +
-          formatSize(r.totalInBytes) +
-          "（均 " +
-          formatSize(r.avgFileBytes) +
-          " × " +
-          r.count +
-          " 文件）| 1核 " +
-          r.single.wallMs +
-          " ms → " +
+          " + " +
           r.poolSize +
           "核 " +
           r.multi.wallMs +
-          " ms（" +
+          "）| " +
+          formatSize(r.totalInBytes) +
+          "（" +
+          formatSize(r.avgFileBytes) +
+          " × " +
+          r.count +
+          "）| " +
           r.speedup +
-          "×）"
+          "× 加速"
         : "Total " +
           r.e2eMs +
           " ms (HTTP " +
           r.fetchWallMs +
-          " ms + " +
+          " + " +
           r.poolSize +
           "W " +
           r.multi.wallMs +
-          " ms) | Size " +
+          ") | " +
           formatSize(r.totalInBytes) +
           " (" +
           formatSize(r.avgFileBytes) +
           " × " +
           r.count +
-          ") | 1W " +
-          r.single.wallMs +
-          " ms -> " +
-          r.poolSize +
-          "W " +
-          r.multi.wallMs +
-          " ms (" +
+          ") | " +
           r.speedup +
-          "×)";
+          "×";
   }
 }
 

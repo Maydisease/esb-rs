@@ -627,17 +627,17 @@ export default function MultiStressDashboard() {
         React.createElement("div", null,
           React.createElement("h1", { className: "ms-title" },
             React.createElement(IconLayers, null),
-            React.createElement("span", null, IS_ZH ? "多文件并发压测实测报告" : "Multi-File Concurrent Stress Report")
+            React.createElement("span", null, IS_ZH ? "多文件并发压测" : "Multi-File Stress")
           ),
           React.createElement("p", { className: "ms-sub" },
             IS_ZH
-              ? "总大小 " + fmtSize(REPORT.totalInBytes) + " = " + fmtSize(REPORT.avgTsxBytes) + " × " + REPORT.tsxCount + " TSX + " + fmtSize(REPORT.avgCssBytes) + " × " + REPORT.cssCount + " CSS（均 " + fmtSize(REPORT.avgFileBytes) + " × " + REPORT.count + " 文件）"
-              : "Total " + fmtSize(REPORT.totalInBytes) + " = " + fmtSize(REPORT.avgTsxBytes) + " × " + REPORT.tsxCount + " TSX + " + fmtSize(REPORT.avgCssBytes) + " × " + REPORT.cssCount + " CSS (avg " + fmtSize(REPORT.avgFileBytes) + " × " + REPORT.count + " files)"
+              ? REPORT.count + " 个独立文件 · 真实 HTTP 拉取（F12 Network 可见）"
+              : REPORT.count + " standalone files · Real HTTP fetch (visible in DevTools Network)"
           )
         ),
         React.createElement("div", { className: "ms-meta-pill" },
           React.createElement("span", { className: "ms-tag" }, REPORT.track),
-          React.createElement("span", { className: "ms-tag" }, "target=" + REPORT.target + (REPORT.minify ? " · minify" : "")),
+          React.createElement("span", { className: "ms-tag" }, REPORT.target + (REPORT.minify ? " · min" : "")),
           React.createElement("span", { className: "ms-clock" }, REPORT.clock)
         )
       ),
@@ -645,25 +645,19 @@ export default function MultiStressDashboard() {
       React.createElement("section", { className: "ms-summary-card" },
         React.createElement("div", { className: "ms-summary-grid" },
           React.createElement("div", { className: "ms-summary-col" },
-            React.createElement("div", { className: "ms-summary-lbl" },
-              IS_ZH ? "总耗时（HTTP 拉取 + " + REPORT.poolSize + " 核编译）" : "Total Time (HTTP Fetch + " + REPORT.poolSize + "-Core Compile)"
-            ),
+            React.createElement("div", { className: "ms-summary-lbl" }, IS_ZH ? "总耗时" : "Total Time"),
             React.createElement("div", { className: "ms-summary-num ms-orange" }, REPORT.e2eMs + " ms"),
             React.createElement("div", { className: "ms-summary-formula" },
               IS_ZH
-                ? "HTTP 拉取 " + REPORT.fetchWallMs + " ms (" + REPORT.fetchPct + "%) + " + REPORT.poolSize + " 核编译 " + REPORT.multi.wallMs + " ms (" + REPORT.compilePct + "%)"
-                : "HTTP " + REPORT.fetchWallMs + " ms (" + REPORT.fetchPct + "%) + " + REPORT.poolSize + "W Compile " + REPORT.multi.wallMs + " ms (" + REPORT.compilePct + "%)"
+                ? "网络 " + REPORT.fetchWallMs + " ms + " + REPORT.poolSize + "核 " + REPORT.multi.wallMs + " ms"
+                : "HTTP " + REPORT.fetchWallMs + " ms + " + REPORT.poolSize + "W " + REPORT.multi.wallMs + " ms"
             )
           ),
           React.createElement("div", { className: "ms-summary-col ms-summary-div" },
-            React.createElement("div", { className: "ms-summary-lbl" },
-              IS_ZH ? "总大小（单个大小 × 数量）" : "Total Size (Avg Size × Count)"
-            ),
+            React.createElement("div", { className: "ms-summary-lbl" }, IS_ZH ? "总大小" : "Total Size"),
             React.createElement("div", { className: "ms-summary-num ms-slate" }, fmtSize(REPORT.totalInBytes)),
             React.createElement("div", { className: "ms-summary-formula" },
-              IS_ZH
-                ? fmtSize(REPORT.avgFileBytes) + " × " + REPORT.count + " 文件（" + fmtSize(REPORT.avgTsxBytes) + " × " + REPORT.tsxCount + " TSX + " + fmtSize(REPORT.avgCssBytes) + " × " + REPORT.cssCount + " CSS）"
-                : fmtSize(REPORT.avgFileBytes) + " × " + REPORT.count + " files (" + fmtSize(REPORT.avgTsxBytes) + " × " + REPORT.tsxCount + " TSX + " + fmtSize(REPORT.avgCssBytes) + " × " + REPORT.cssCount + " CSS)"
+              fmtSize(REPORT.avgTsxBytes) + " × " + REPORT.tsxCount + " TSX + " + fmtSize(REPORT.avgCssBytes) + " × " + REPORT.cssCount + " CSS"
             )
           )
         ),
@@ -675,69 +669,60 @@ export default function MultiStressDashboard() {
           React.createElement("div", { className: "ms-ratio-legend" },
             React.createElement("span", null,
               React.createElement("i", { className: "ms-dot-net" }),
-              IS_ZH ? "网络拉取 " + REPORT.fetchPct + "%" : "Network " + REPORT.fetchPct + "%",
+              IS_ZH ? "网络 " + REPORT.fetchPct + "%" : "HTTP " + REPORT.fetchPct + "%",
               "  ",
               React.createElement("i", { className: "ms-dot-cmp" }),
-              IS_ZH ? "WASM 编译 " + REPORT.compilePct + "%" : "WASM Compile " + REPORT.compilePct + "%"
+              IS_ZH ? "编译 " + REPORT.compilePct + "%" : "Compile " + REPORT.compilePct + "%"
             ),
             React.createElement("span", { className: "ms-muted" },
-              IS_ZH ? "压测全程耗时 " + REPORT.totalWallMs + " ms（含 1 核对比）" : "Full bench wall " + REPORT.totalWallMs + " ms (incl. 1W)"
+              IS_ZH ? "含 1 核对比 " + REPORT.totalWallMs + " ms" : "With 1W bench " + REPORT.totalWallMs + " ms"
             )
           )
         )
       ),
 
-      React.createElement("div", { className: "ms-net-banner" },
-        React.createElement(IconNet, null),
-        React.createElement("span", null,
-          IS_ZH
-            ? "全部 " + REPORT.count + " 个独立 .tsx / .css 文件均走真实 HTTP GET (no-store)，打开 Chrome F12 Network 面板可逐条核验 200 OK。"
-            : "All " + REPORT.count + " standalone .tsx / .css files fetched via real HTTP GET (no-store). Open Chrome DevTools Network to inspect every 200 OK."
-        )
-      ),
-
       React.createElement("section", { className: "ms-kpi-grid" },
         React.createElement("div", { className: "ms-kpi" },
-          React.createElement("div", { className: "ms-kpi-label" }, IS_ZH ? "HTTP 并发拉取" : "HTTP Fetch"),
+          React.createElement("div", { className: "ms-kpi-label" }, IS_ZH ? "HTTP 拉取" : "HTTP Fetch"),
           React.createElement("div", { className: "ms-kpi-val ms-blue" }, REPORT.fetchWallMs + " ms"),
           React.createElement("div", { className: "ms-kpi-sub" },
-            IS_ZH ? REPORT.count + " 个请求 · 全部 200 OK" : REPORT.count + " requests · all 200 OK"
+            IS_ZH ? REPORT.count + " 个 · 200 OK" : REPORT.count + " files · 200 OK"
           )
         ),
         React.createElement("div", { className: "ms-kpi" },
-          React.createElement("div", { className: "ms-kpi-label" }, IS_ZH ? "1 核单 Worker 编译" : "1-Worker Compile"),
+          React.createElement("div", { className: "ms-kpi-label" }, IS_ZH ? "1 核编译" : "1-Core Compile"),
           React.createElement("div", { className: "ms-kpi-val ms-slate" }, REPORT.single.wallMs + " ms"),
-          React.createElement("div", { className: "ms-kpi-sub" }, REPORT.single.mbPerSec + " MB/s · " + REPORT.single.filesPerSec + " files/s")
+          React.createElement("div", { className: "ms-kpi-sub" }, REPORT.single.mbPerSec + " MB/s · " + REPORT.single.filesPerSec + "/s")
         ),
         React.createElement("div", { className: "ms-kpi ms-kpi-hi" },
           React.createElement("div", { className: "ms-kpi-label" },
-            IS_ZH ? REPORT.poolSize + " 核并发池编译" : REPORT.poolSize + "-Worker Compile"
+            IS_ZH ? REPORT.poolSize + " 核编译" : REPORT.poolSize + "-Core Compile"
           ),
           React.createElement("div", { className: "ms-kpi-val ms-orange" }, REPORT.multi.wallMs + " ms"),
-          React.createElement("div", { className: "ms-kpi-sub" }, REPORT.multi.mbPerSec + " MB/s · " + REPORT.multi.filesPerSec + " files/s")
+          React.createElement("div", { className: "ms-kpi-sub" }, REPORT.multi.mbPerSec + " MB/s · " + REPORT.multi.filesPerSec + "/s")
         ),
         React.createElement("div", { className: "ms-kpi ms-kpi-green" },
           React.createElement("div", { className: "ms-kpi-label" },
-            React.createElement("span", { className: "ms-inline-ico" }, React.createElement(IconBolt, null), IS_ZH ? "多核加速比" : "Multi-Core Speedup")
+            React.createElement("span", { className: "ms-inline-ico" }, React.createElement(IconBolt, null), IS_ZH ? "多核加速" : "Speedup")
           ),
           React.createElement("div", { className: "ms-kpi-val ms-green" }, REPORT.speedup + "×"),
           React.createElement("div", { className: "ms-kpi-sub" },
-            (IS_ZH ? "单文件 P50 " : "Per-file P50 ") + REPORT.multi.p50Ms + " ms · P95 " + REPORT.multi.p95Ms + " ms"
+            "P50 " + REPORT.multi.p50Ms + " ms · P95 " + REPORT.multi.p95Ms + " ms"
           )
         )
       ),
 
       React.createElement("section", { className: "ms-card" },
         React.createElement("div", { className: "ms-card-head" },
-          React.createElement("strong", null, IS_ZH ? "纯 WASM 编译耗时对比（越短越快）" : "Pure WASM Compile Time (Lower is Better)"),
+          React.createElement("strong", null, IS_ZH ? "WASM 编译对比" : "WASM Compile"),
           React.createElement("span", { className: "ms-muted" },
-            (IS_ZH ? "编译产物总计 " : "Output total ") + fmtSize(REPORT.totalOutBytes)
+            (IS_ZH ? "产物 " : "Output ") + fmtSize(REPORT.totalOutBytes)
           )
         ),
         React.createElement("div", { className: "ms-bars" },
           React.createElement("div", { className: "ms-bar-item" },
             React.createElement("div", { className: "ms-bar-top" },
-              React.createElement("span", { className: "ms-bar-lbl" }, IS_ZH ? "1 核单 Worker" : "1 Worker"),
+              React.createElement("span", { className: "ms-bar-lbl" }, IS_ZH ? "1 核" : "1 Core"),
               React.createElement("span", { className: "ms-bar-val" }, REPORT.single.wallMs + " ms · " + REPORT.single.mbPerSec + " MB/s")
             ),
             React.createElement("div", { className: "ms-bar-track" },
@@ -747,7 +732,7 @@ export default function MultiStressDashboard() {
           React.createElement("div", { className: "ms-bar-item" },
             React.createElement("div", { className: "ms-bar-top" },
               React.createElement("span", { className: "ms-bar-lbl" },
-                IS_ZH ? REPORT.poolSize + " 核并发池" : REPORT.poolSize + " Workers"
+                IS_ZH ? REPORT.poolSize + " 核" : REPORT.poolSize + " Cores"
               ),
               React.createElement("span", { className: "ms-bar-val ms-bar-val-hi" },
                 REPORT.multi.wallMs + " ms · " + REPORT.multi.mbPerSec + " MB/s · " + REPORT.speedup + "×"
@@ -760,7 +745,7 @@ export default function MultiStressDashboard() {
         ),
         React.createElement("div", { className: "ms-cores" },
           React.createElement("div", { className: "ms-cores-title" },
-            IS_ZH ? "各 Worker 核心动态负载均衡（Work-Stealing · 单位: 文件数）：" : "Per-Worker Dynamic Work-Stealing Load (files):"
+            IS_ZH ? REPORT.poolSize + " 核负载均衡（文件数）" : REPORT.poolSize + "-Core Load Balance (files)"
           ),
           React.createElement("div", { className: "ms-cores-grid" },
             REPORT.multi.perWorkerCounts.map((cnt, idx) =>
@@ -871,7 +856,7 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
 @media (min-width: 560px) { .ms-summary-grid { grid-template-columns: 1fr 1fr; } .ms-summary-div { border-left: 1px solid #f1f5f9; padding-left: 14px; } }
 .ms-summary-lbl { font-size: 11.5px; font-weight: 700; color: #475569; margin-bottom: 3px; }
 .ms-summary-num { font-size: 24px; font-weight: 800; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; }
-.ms-summary-formula { font-size: 11.5px; color: #64748b; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.45; }
+.ms-summary-formula { font-size: 11.5px; color: #64748b; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms-ratio-wrap { margin-top: 11px; padding-top: 10px; border-top: 1px solid #f1f5f9; }
 .ms-ratio-bar { display: flex; width: 100%; height: 8px; border-radius: 99px; overflow: hidden; background: #e2e8f0; margin-bottom: 6px; }
 .ms-ratio-net { height: 100%; background: #0284c7; }
