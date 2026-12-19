@@ -109,6 +109,31 @@ const { code } = await transform(tsxSource, { loader: "tsx", target: "chrome80",
 
 > **体积与吞吐权衡**：默认 `WASM_MODE=tiny` 以 `-Oz` 极致压缩体积（体积缩小 `2.2×`、冷启动快 `2.7×`），相比 `WASM_MODE=fast`（`-O3`，9.14 MB JS 约 `~310 ms`）热态吞吐回落约 25%–30%。按需调整方式详见 [`pkg/wasm/README.md`](pkg/wasm/README.md)。
 
+### 4. 低算力 ARM 实测 — 树莓派 5（`aarch64` Linux & Chromium 126）
+
+> **测试环境**：Raspberry Pi 5 Model B Rev 1.0（4 核 ARM Cortex-A76 @ 2.4 GHz，8 GiB 内存）、Debian 12 `aarch64`、Chromium `126.0.6478.164`。Linux ARM64 静态二进制体积：`esb-rs` **`6.61 MiB`**（`musl` + `mimalloc` + `bump-nodes`） vs Go `0.28.2` **`9.81 MiB`**（**缩小 32.6%**）。
+
+#### 原生 ARM64 CLI（15 轮交叉压测中位数）
+
+| 测试场景 | Go `0.28.2` | `esb-rs` `0.28.2` | 加速比 | 产物一致性 |
+|---|---:|---:|---:|:---:|
+| `typescript.js`（9.14 MB）默认 | `1,361.0 ms` | **`961.4 ms`** | **`1.42×`** | SHA-256 一致 |
+| `typescript.js`（9.14 MB）`--minify` | `1,121.3 ms` | **`778.4 ms`** | **`1.44×`** | SHA-256 一致 |
+| `typescript.js` `--minify --sourcemap` | `1,743.4 ms` | **`1,060.8 ms`** | **`1.64×`** | SHA-256 一致 |
+| 50 文件（`40 TSX + 10 CSS`，`2.09 MiB`，`chrome80`） | `185.2 ms` | **`161.2 ms`** | **`1.15×`** | SHA-256 一致 |
+| 50 文件（`40 TSX + 10 CSS`，`2.09 MiB`，`--minify`） | `181.1 ms` | **`145.5 ms`** | **`1.24×`** | SHA-256 一致 |
+
+#### 树莓派 5 真实 Chromium 126 浏览器 WASM 对比
+
+| 测试场景（Chromium 126 V8 · ARM Cortex-A76） | Go `esbuild-wasm` (1W) | `esb-rs` (1W) | `esb-rs` (4W 池) | 相对 Go 加速比 |
+|---|---:|---:|---:|---:|
+| WASM 冷启动（`initialize()`） | `107.2 ms` | **`31.8 ms`** | — | **`3.37×`** |
+| 单文件 TSX（`mod-001.tsx`，`47.9 KiB`，10 轮中位数） | `168.3 ms` | **`27.4 ms`** | — | **`6.14×`** |
+| `typescript.js`（`9.14 MB`，5 轮中位数） | `7,232.8 ms` | **`1,876.9 ms`** | — | **`3.85×`** |
+| **50 文件工程（`2.09 MiB`，40 TSX + 10 CSS，5 轮中位数）** | `1,998.2 ms` | **`606.7 ms`**（`3.29×`） | **`222.8 ms`** | **`8.97×`** |
+
+> 即使在树莓派 5 这类 4 核低算力 ARM 设备浏览器中，`esb-rs` WASM 通过 4 Worker 并发池编译 50 个真实 TSX/CSS 模块（`2.09 MiB`）仅需 **`222.8 ms`**——比 Go `esbuild-wasm`（`1.99 s`）快近 **`9×`**，已非常接近同机原生 ARM64 CLI 耗时（`161.2 ms`）。
+
 <details>
 <summary><strong>展开查看：精确字节数、子系统微基准与方法论细节</strong></summary>
 

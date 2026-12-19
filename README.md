@@ -109,6 +109,31 @@ End-to-end wall-clock time comparing `esb-rs 0.28.2` against upstream Go `esbuil
 
 > **Size vs. Speed Note**: `WASM_MODE=tiny` optimizes aggressively for size (`-Oz`), trading ~25%–30% peak throughput for a `2.2×` smaller binary and `2.7×` faster cold start compared to `WASM_MODE=fast` (`-O3`, `~310 ms` on 9.14 MB JS). See [`pkg/wasm/README.md`](pkg/wasm/README.md) to tune per crate.
 
+### 4. Low-Power ARM Verification — Raspberry Pi 5 (`aarch64` Linux & Chromium 126)
+
+> **Environment**: Raspberry Pi 5 Model B Rev 1.0 (4× ARM Cortex-A76 @ 2.4 GHz, 8 GiB RAM), Debian 12 `aarch64`, Chromium `126.0.6478.164`. Static Linux ARM64 binaries: `esb-rs` **`6.61 MiB`** (`musl` + `mimalloc` + `bump-nodes`) vs Go `0.28.2` **`9.81 MiB`** (**32.6% smaller**).
+
+#### Native ARM64 CLI (15 interleaved runs, median)
+
+| Workload | Go `0.28.2` | `esb-rs` `0.28.2` | Speedup | Output Parity |
+|---|---:|---:|---:|:---:|
+| `typescript.js` (9.14 MB) default | `1,361.0 ms` | **`961.4 ms`** | **`1.42×`** | SHA-256 identical |
+| `typescript.js` (9.14 MB) `--minify` | `1,121.3 ms` | **`778.4 ms`** | **`1.44×`** | SHA-256 identical |
+| `typescript.js` `--minify --sourcemap` | `1,743.4 ms` | **`1,060.8 ms`** | **`1.64×`** | SHA-256 identical |
+| 50 files (`40 TSX + 10 CSS`, `2.09 MiB`, `chrome80`) | `185.2 ms` | **`161.2 ms`** | **`1.15×`** | SHA-256 identical |
+| 50 files (`40 TSX + 10 CSS`, `2.09 MiB`, `--minify`) | `181.1 ms` | **`145.5 ms`** | **`1.24×`** | SHA-256 identical |
+
+#### Real Chromium 126 Browser WASM on Raspberry Pi 5
+
+| Workload (Chromium 126 V8 · ARM Cortex-A76) | Go `esbuild-wasm` (1W) | `esb-rs` (1W) | `esb-rs` (4W Pool) | vs Go |
+|---|---:|---:|---:|---:|
+| WASM Cold Init (`initialize()`) | `107.2 ms` | **`31.8 ms`** | — | **`3.37×`** |
+| Single TSX (`mod-001.tsx`, `47.9 KiB`, 10-run median) | `168.3 ms` | **`27.4 ms`** | — | **`6.14×`** |
+| `typescript.js` (`9.14 MB`, 5-run median) | `7,232.8 ms` | **`1,876.9 ms`** | — | **`3.85×`** |
+| **50-File Project (`2.09 MiB`, 40 TSX + 10 CSS, 5-run median)** | `1,998.2 ms` | **`606.7 ms`** (`3.29×`) | **`222.8 ms`** | **`8.97×`** |
+
+> Even on a constrained 4-core ARM SBC, `esb-rs` WASM with a 4-Worker pool compiles 50 real-world TSX/CSS modules (`2.09 MiB`) in **`222.8 ms`** — nearly **`9×` faster** than Go `esbuild-wasm` (`1.99 s`) and within `1.38×` of the native ARM64 CLI (`161.2 ms`).
+
 <details>
 <summary><strong>Detailed Stats, Exact Bytes &amp; In-Process Subsystem Microbenchmarks</strong></summary>
 
